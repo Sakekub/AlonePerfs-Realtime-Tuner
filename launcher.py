@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from j2534 import J2534, TRANSPORTS, PID_DEFS, supported_pids
+from bench_probe import run_interactive
 
 class Session:
     def __init__(self):
@@ -87,7 +88,16 @@ def main():
     p=argparse.ArgumentParser()
     p.add_argument("--no-browser",action="store_true")
     p.add_argument("--port",type=int,default=0)
+    p.add_argument("--bench-probe",action="store_true",help="Isolated Y330 read-only RAM probe")
+    p.add_argument("--bin",type=Path,help="Original reference Y330 BIN")
+    p.add_argument("--report",type=Path,help="New JSON probe report path")
     args=p.parse_args()
+    if args.bench_probe:
+        try:
+            return run_interactive(args.bin,args.report)
+        finally:
+            try: input("Press Enter to close...")
+            except (EOFError,KeyboardInterrupt): pass
     session=Session()
     token=secrets.token_urlsafe(32)
     html=UI.read_bytes()
@@ -145,4 +155,4 @@ def main():
         if session.worker: session.worker.join(timeout=5)
         server.server_close()
 
-if __name__=="__main__": main()
+if __name__=="__main__": raise SystemExit(main())
