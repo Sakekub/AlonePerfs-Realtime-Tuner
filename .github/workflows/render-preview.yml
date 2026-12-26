@@ -1,0 +1,46 @@
+name: Render application preview
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/render-preview.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  screenshot:
+    runs-on: windows-2022
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Render real HTML with Chrome in demo mode
+        shell: pwsh
+        run: |
+          $chrome = @("$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $chrome) { throw "Chrome not found" }
+          New-Item -ItemType Directory -Force docs | Out-Null
+          $out = Join-Path (Get-Location).Path "docs\preview.png"
+          $url = ([uri](Resolve-Path "ui/index.html").Path).AbsoluteUri
+          $profile = Join-Path $env:RUNNER_TEMP "tuner-chrome-preview"
+          $p = Start-Process -FilePath $chrome -ArgumentList @("--headless=new","--disable-gpu","--no-first-run","--no-default-browser-check","--hide-scrollbars","--force-device-scale-factor=1","--window-size=1600,1000","--virtual-time-budget=1700","--user-data-dir=`"$profile`"","--screenshot=`"$out`"","$url") -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Chrome exit code $($p.ExitCode)" }
+          if (-not (Test-Path $out)) { throw "Screenshot not created" }
+          Add-Type -AssemblyName System.Drawing
+          $img = [System.Drawing.Image]::FromFile($out)
+          Write-Output "PREVIEW: $($img.Width)x$($img.Height); $((Get-Item $out).Length) bytes"
+          $img.Dispose()
+      - name: Keep preview image in private repository
+        shell: pwsh
+        run: |
+          git config user.name "AlonePerfs CI"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add docs/preview.png
+          if (git status --porcelain) {
+            git commit -m "Update real application screenshot"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            git push origin HEAD:main
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
