@@ -2,7 +2,7 @@ Unicode true
 !include "MUI2.nsh"
 !define APP "AlonePerfs Realtime Tuner"
 !define EXE "AlonePerfs_Realtime_Tuner.exe"
-!define ROOT "${__FILEDIR__}\.."
+!define ROOT ".."
 !define REGKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\AlonePerfsRealtimeTuner"
 Name "${APP} 0.1"
 OutFile "${ROOT}\release\AlonePerfs_Realtime_Tuner_v0.1_Setup_x86.exe"
