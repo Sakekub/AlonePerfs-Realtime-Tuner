@@ -1,0 +1,87 @@
+name: Build Windows Installer
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/build-windows-installer.yml'
+      - 'installer/**'
+      - 'ci/**'
+      - 'ui/**'
+      - '*.py'
+      - 'test_ui_logic.js'
+      - 'README_TH.txt'
+
+permissions:
+  contents: read
+
+jobs:
+  build-x86:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Install Python x86
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x86
+      - name: Validate architecture and source tests
+        shell: pwsh
+        run: |
+          python -c "import struct; assert struct.calcsize('P') == 4"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m unittest test_tuner.py -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node test_ui_logic.js
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Bundle executable
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check "pyinstaller==6.16.0"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m PyInstaller --noconfirm --clean --onedir --console --name AlonePerfs_Realtime_Tuner --add-data "ui/index.html;ui" launcher.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python ci/smoke_test.py dist/AlonePerfs_Realtime_Tuner/AlonePerfs_Realtime_Tuner.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Compile installer
+        shell: pwsh
+        run: |
+          $roots = @("${env:ProgramFiles(x86)}\NSIS\makensis.exe", "$env:ProgramFiles\NSIS\makensis.exe")
+          $makensis = $roots | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $makensis) {
+            choco install nsis --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $makensis = $roots | Where-Object { Test-Path $_ } | Select-Object -First 1
+          }
+          if (-not $makensis) { throw "NSIS compiler not found" }
+          New-Item -ItemType Directory -Force release | Out-Null
+          & $makensis /V3 "installer\AlonePerfs.nsi"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Install and smoke-test
+        shell: pwsh
+        run: |
+          $setup = (Resolve-Path "release\AlonePerfs_Realtime_Tuner_v0.1_Setup_x86.exe").Path
+          $appdir = Join-Path $env:RUNNER_TEMP "AlonePerfs-tuner-test"
+          $p = Start-Process -FilePath $setup -ArgumentList "/S /D=$appdir" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Setup failed: $($p.ExitCode)" }
+          python ci/smoke_test.py "$appdir\AlonePerfs_Realtime_Tuner.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $uninstaller = Get-Item "$appdir\Uninstall.exe"
+          if (-not $uninstaller) { throw "Uninstaller missing" }
+          $u = Start-Process -FilePath $uninstaller.FullName -ArgumentList "/S" -Wait -PassThru
+          if ($u.ExitCode -ne 0) { throw "Uninstall failed: $($u.ExitCode)" }
+          if (Test-Path "$appdir\AlonePerfs_Realtime_Tuner.exe") { throw "EXE remains after uninstall" }
+          $hash = (Get-FileHash -Algorithm SHA256 $setup).Hash.ToLowerInvariant()
+          "$hash  $(Split-Path $setup -Leaf)" | Set-Content -Encoding ascii "release\SHA256SUMS.txt"
+      - name: Upload Installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: AlonePerfs-Realtime-Tuner-Setup-x86
+          path: |
+            release/AlonePerfs_Realtime_Tuner_v0.1_Setup_x86.exe
+            release/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30

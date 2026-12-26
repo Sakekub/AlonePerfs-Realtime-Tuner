@@ -1,0 +1,73 @@
+Unicode true
+!include "MUI2.nsh"
+!define APP "AlonePerfs Realtime Tuner"
+!define EXE "AlonePerfs_Realtime_Tuner.exe"
+!define ROOT "${__FILEDIR__}\.."
+!define REGKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\AlonePerfsRealtimeTuner"
+Name "${APP} 0.1"
+OutFile "${ROOT}\release\AlonePerfs_Realtime_Tuner_v0.1_Setup_x86.exe"
+InstallDir "$LOCALAPPDATA\Programs\AlonePerfs\Realtime Tuner"
+InstallDirRegKey HKCU "${REGKEY}" "InstallLocation"
+RequestExecutionLevel user
+SetCompressor /SOLID lzma
+VIProductVersion "0.1.0.0"
+VIAddVersionKey "ProductName" "${APP}"
+VIAddVersionKey "CompanyName" "AlonePerfs"
+VIAddVersionKey "FileDescription" "AlonePerfs Realtime Tuner setup"
+VIAddVersionKey "FileVersion" "0.1.0"
+VIAddVersionKey "LegalCopyright" "AlonePerfs"
+
+!define MUI_ABORTWARNING
+!insertmacro MUI_PAGE_WELCOME
+!insertmacro MUI_PAGE_COMPONENTS
+!insertmacro MUI_PAGE_DIRECTORY
+!insertmacro MUI_PAGE_INSTFILES
+!define MUI_FINISHPAGE_RUN "$INSTDIR\${EXE}"
+!define MUI_FINISHPAGE_RUN_NOTCHECKED
+!insertmacro MUI_PAGE_FINISH
+!insertmacro MUI_UNPAGE_CONFIRM
+!insertmacro MUI_UNPAGE_INSTFILES
+!insertmacro MUI_LANGUAGE "English"
+
+Function .onInit
+  SetShellVarContext current
+FunctionEnd
+
+Section "AlonePerfs Realtime Tuner (required)"
+  SectionIn RO
+  SetShellVarContext current
+  SetOutPath "$INSTDIR"
+  File /r "${ROOT}\dist\AlonePerfs_Realtime_Tuner\*"
+  File "${ROOT}\installer\README_INSTALL_TH.txt"
+  WriteUninstaller "$INSTDIR\Uninstall.exe"
+  CreateDirectory "$SMPROGRAMS\AlonePerfs Realtime Tuner"
+  CreateShortcut "$SMPROGRAMS\AlonePerfs Realtime Tuner\AlonePerfs Realtime Tuner.lnk" "$INSTDIR\${EXE}"
+  CreateShortcut "$SMPROGRAMS\AlonePerfs Realtime Tuner\Uninstall.lnk" "$INSTDIR\Uninstall.exe"
+  WriteRegStr HKCU "${REGKEY}" "DisplayName" "${APP}"
+  WriteRegStr HKCU "${REGKEY}" "DisplayVersion" "0.1.0"
+  WriteRegStr HKCU "${REGKEY}" "Publisher" "AlonePerfs"
+  WriteRegStr HKCU "${REGKEY}" "InstallLocation" "$INSTDIR"
+  WriteRegStr HKCU "${REGKEY}" "DisplayIcon" "$INSTDIR\${EXE}"
+  WriteRegStr HKCU "${REGKEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
+  WriteRegDWORD HKCU "${REGKEY}" "NoModify" 1
+  WriteRegDWORD HKCU "${REGKEY}" "NoRepair" 1
+SectionEnd
+
+Section /o "Desktop shortcut"
+  SetShellVarContext current
+  CreateShortcut "$DESKTOP\AlonePerfs Realtime Tuner.lnk" "$INSTDIR\${EXE}"
+SectionEnd
+
+Section "Uninstall"
+  SetShellVarContext current
+  Delete "$DESKTOP\AlonePerfs Realtime Tuner.lnk"
+  Delete "$SMPROGRAMS\AlonePerfs Realtime Tuner\AlonePerfs Realtime Tuner.lnk"
+  Delete "$SMPROGRAMS\AlonePerfs Realtime Tuner\Uninstall.lnk"
+  RMDir "$SMPROGRAMS\AlonePerfs Realtime Tuner"
+  Delete "$INSTDIR\${EXE}"
+  Delete "$INSTDIR\README_INSTALL_TH.txt"
+  Delete "$INSTDIR\Uninstall.exe"
+  RMDir /r "$INSTDIR\_internal"
+  DeleteRegKey HKCU "${REGKEY}"
+  RMDir "$INSTDIR"
+SectionEnd

@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AlonePerfs • Realtime Tuner</title>
+<style>
+:root{--bg:#101214;--panel:#171a1d;--raised:#202428;--line:#30373c;--fg:#e7ebeb;--muted:#8e9ba1;--accent:#ffae55;--cyan:#62d1c4;--red:#ee7774;--green:#82d5a0;--mono:Consolas,"SFMono-Regular",monospace}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:13px/1.4 "Segoe UI",Tahoma,sans-serif}button,input,select{font:inherit;color:inherit}button,select,input[type=number]{border:1px solid var(--line);background:#22272b;border-radius:5px;min-height:31px;padding:5px 9px}button{cursor:pointer}button:hover:not(:disabled){border-color:var(--accent);color:var(--accent)}button:disabled,input:disabled{opacity:.39;cursor:not-allowed}button.primary{background:var(--accent);border-color:var(--accent);color:#21160b;font-weight:750}button.primary:hover:not(:disabled){background:#ffc784;color:#21160b}button.active{background:#35342d;border-color:#b78043;color:var(--accent)}button.danger{color:var(--red)}select{max-width:100%}button:focus-visible,select:focus-visible,input:focus-visible,td:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.topbar{height:67px;padding:0 22px;display:flex;gap:22px;align-items:center;border-bottom:1px solid var(--line);background:#181b1e}.brand{font-size:23px;line-height:1;font-weight:850;letter-spacing:-1.1px;white-space:nowrap}.brand i{font-style:italic;color:var(--accent)}.brand small{display:block;font-size:10px;letter-spacing:2px;color:var(--muted);font-weight:600;margin-top:6px}.topbar .tools{display:flex;align-items:center;gap:8px;margin-left:auto}.status{display:flex;gap:8px;align-items:center;color:var(--muted);margin-right:8px;white-space:nowrap}.dot{width:9px;height:9px;border-radius:100%;background:#869096}.dot.sim{background:var(--accent)}.dot.live{background:var(--green);box-shadow:0 0 10px #70cc8b77}.dot.error{background:var(--red)}
+.workspace{display:grid;grid-template-columns:208px minmax(0,1fr);min-height:calc(100vh - 67px)}aside{background:#15181b;border-right:1px solid var(--line);padding:20px 12px;display:flex;flex-direction:column;gap:20px}.side-title{font-weight:650;color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:1.5px;padding:0 7px 7px}.project{font-weight:700;font-size:14px;padding:0 7px 5px}.sub{font-size:11px;color:var(--muted)}aside .sub{padding:0 7px}aside button{width:100%;background:transparent;border:1px solid transparent;text-align:left;padding:8px 8px;display:flex;align-items:center;justify-content:space-between;gap:5px;min-height:35px}aside button small{color:var(--muted);font-family:var(--mono);font-size:10px}aside button.active{border:1px solid #624b30;background:#32291f;color:var(--accent)}aside button:disabled{opacity:.45}.separator{border-top:1px solid var(--line);padding-top:15px}.sidefoot{margin-top:auto;border-top:1px solid var(--line);padding:12px 7px;color:var(--muted);font-size:11px}
+main{padding:16px 19px 20px;min-width:0;display:flex;flex-direction:column;gap:14px}.connection-strip{display:flex;gap:9px;align-items:center;flex-wrap:wrap;min-height:32px}.connection-strip strong{font-weight:650;color:var(--fg)}.connection-strip .msg{font-size:12px;color:var(--muted);flex:1;min-width:220px}.tag{font-family:var(--mono);font-size:10px;letter-spacing:.7px;padding:4px 6px;border:1px solid #665037;background:#2b251d;color:var(--accent);border-radius:3px}.tag.live{color:var(--green);border-color:#3a6549;background:#203127}.notice{border-left:3px solid var(--accent);padding:9px 12px;background:#27231f;color:#edc9a4;font-size:12px;border-radius:3px}.notice b{color:#fff1d9}
+.telemetry{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:9px}.metric{background:var(--panel);border:1px solid var(--line);padding:11px 12px 8px;min-width:0;border-radius:7px}.metric>span{font-size:11px;color:var(--muted);display:block}.metric .val{font-weight:700;font-family:var(--mono);font-size:clamp(19px,2.25vw,30px);line-height:1.55;white-space:nowrap}.metric small{font:11px "Segoe UI",sans-serif;color:var(--muted);margin-left:4px}.bar{height:3px;background:#343b3f;border-radius:3px;overflow:hidden;margin-top:4px}.bar span{display:block;background:var(--cyan);height:100%;width:0;transition:width .15s}.metric:nth-child(1) .bar span{background:var(--accent)}
+.editor{display:grid;grid-template-columns:minmax(0,1fr) 206px;gap:12px}.pane{background:var(--panel);border:1px solid var(--line);border-radius:7px;min-width:0;overflow:hidden}.panehead{padding:13px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;border-bottom:1px solid var(--line);flex-wrap:wrap}.panehead h2{font-size:17px;margin:0;font-weight:650}.panehead .sub{margin-top:2px}.btns{display:flex;gap:5px;flex-wrap:wrap;align-items:center}.toolrow{padding:8px 12px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;border-bottom:1px solid var(--line)}.toolrow span{color:var(--muted);font-size:11px;margin-left:4px}input[type=number]{width:67px;font-family:var(--mono)}.gridwrap{overflow:auto;max-height:410px;padding:0 0 8px;background:#111517;min-height:310px}
+table{border-collapse:separate;border-spacing:0;font:12px var(--mono);width:100%;min-width:850px;table-layout:fixed;text-align:center;user-select:none}th,td{border-right:1px solid #15212a;border-bottom:1px solid #15212a;height:30px;padding:0 2px}th{height:34px;color:#b0bac0;background:#24292d;position:sticky;top:0;z-index:2;font-size:11px;font-weight:500}th:first-child{width:53px;left:0;z-index:3}tbody th{top:auto;left:0;z-index:1;background:#24292d}td{cursor:cell;font-weight:600;position:relative}td.sel{box-shadow:inset 0 0 0 2px #fff1cf}td.changed::after{content:"";position:absolute;right:2px;top:2px;width:5px;height:5px;background:#101213;border-radius:50%}td.cursor{box-shadow:inset 0 0 0 3px #09131a,inset 0 0 0 5px #ffffff}td.sel.cursor{box-shadow:inset 0 0 0 3px #fff,inset 0 0 0 5px #222}
+.footerrow{padding:9px 12px;color:var(--muted);font-size:11px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}.gradient{display:inline-block;height:8px;width:92px;border-radius:2px;background:linear-gradient(90deg,#2c839c,#66a9b2,#d1c282,#ef9b54,#d56d4e);margin:0 5px;vertical-align:middle}.surface{min-height:310px;width:100%;height:350px;display:block;background:#111517}.hide{display:none!important}
+.inspect{padding:14px;display:flex;flex-direction:column;gap:12px}.inspect h3{font-size:13px;margin:0 0 6px}.kv{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:11px;color:var(--muted);padding:5px 0;border-bottom:1px solid #292e32}.kv b{color:var(--fg);font:12px var(--mono);overflow-wrap:anywhere;text-align:right}.small-btns{display:grid;grid-template-columns:1fr 1fr;gap:5px}.small-btns button{font-size:11px}.inspect .callout{border:1px solid #544535;padding:10px;background:#25201b;border-radius:4px;font-size:11px;color:#dab998}.inspect .callout strong{display:block;color:var(--accent);margin-bottom:4px}.inspect .note{font-size:11px;color:var(--muted)}.inspect .secondary-metrics{display:grid;grid-template-columns:1fr 1fr;gap:8px}.secondary-metrics .mini{padding:8px 6px;background:#202428;border-radius:4px}.mini span{display:block;color:var(--muted);font-size:10px}.mini b{font-family:var(--mono);font-size:16px;overflow-wrap:anywhere}.mini small{font-size:9px;color:var(--muted);margin-left:3px}
+.lower{display:grid;grid-template-columns:minmax(0,1fr) 206px;gap:12px}.plot{width:100%;height:190px;display:block}.legend{display:flex;gap:14px;flex-wrap:wrap;color:var(--muted);font-size:11px}.legend b{font-weight:500}.legend i{display:inline-block;width:14px;height:3px;margin-right:5px;vertical-align:middle;border-radius:3px}.logbox{padding:14px;display:flex;flex-direction:column;gap:9px}.logbox h3{font-size:13px;margin:0}.logcount{font:28px var(--mono);font-weight:bold;line-height:1.1}.logbox .sub{font-size:11px}.record{color:var(--red);border-color:#77504c}.logbox button{width:100%}.logbox .note{font-size:10px;color:var(--muted)}.appfoot{display:flex;justify-content:space-between;color:var(--muted);font-size:10px;gap:8px}
+dialog{background:#212529;border:1px solid #4b5256;border-radius:8px;color:var(--fg);padding:22px;max-width:480px;box-shadow:0 20px 70px #000a}dialog::backdrop{background:#0009}dialog h2{margin-top:0}dialog p{color:var(--muted)}dialog .btns{justify-content:flex-end}#toast{position:fixed;right:18px;bottom:18px;background:#283035;color:#fff;border:1px solid #5e696e;border-radius:5px;box-shadow:0 8px 30px #0009;padding:13px 17px;max-width:min(480px,90vw);z-index:40;font-size:12px}
+@media(max-width:1100px){.workspace{grid-template-columns:168px minmax(0,1fr)}.topbar{padding:0 14px;gap:10px}.editor,.lower{grid-template-columns:minmax(0,1fr) 180px}main{padding:12px}aside{padding:15px 8px}.metric{padding:9px}.telemetry{grid-template-columns:repeat(6,minmax(0,1fr))}}
+@media(max-width:840px){.topbar{height:auto;min-height:67px;flex-wrap:wrap;padding:12px}.topbar .tools{margin-left:0;flex-wrap:wrap}.workspace{grid-template-columns:1fr}aside{border:0;border-bottom:1px solid var(--line);padding:8px 12px;gap:8px}aside .sidefoot,aside .sub,aside .side-title{display:none}aside .side-group{display:flex;gap:5px;overflow:auto;align-items:center}.separator{padding:0;border:0}aside button{width:auto;white-space:nowrap}.telemetry{grid-template-columns:repeat(3,minmax(0,1fr))}.editor,.lower{grid-template-columns:1fr}.inspect{display:grid;grid-template-columns:1fr 1fr}.appfoot{flex-direction:column}}
+</style>
+</head>
+<body>
+<header class="topbar">
+<div class="brand">ALONE<i>PERFS</i><small>REALTIME TUNER / 0.1</small></div>
+<div class="status"><div id="statusDot" class="dot sim"></div><span id="statusText">SIMULATION</span></div>
+<div class="tools">
+<button id="openBin">Open BIN</button><input id="binFile" type="file" accept=".bin,.rom,application/octet-stream" hidden>
+<button id="demo" class="active">Demo workspace</button>
+<button id="help">Help</button>
+<button id="exit" class="danger" title="Close local tuner server">Exit</button>
+</div>
+</header>
+<div class="workspace">
+<aside>
+<div><div class="side-title">Calibration</div><div class="project" id="projectName">Civic FD • R18A</div><div class="sub" id="projectDesc">Y330 / sample map</div></div>
+<div class="side-group" id="navFuel"><div class="side-title">Fuel / ignition</div></div>
+<div class="side-group separator" id="navLambda"><div class="side-title">Lambda target</div></div>
+<div class="sidefoot">Honda CANBUS<br>J2534 / Openport 2.0<br><br><span id="sideMode">Offline map simulator</span></div>
+</aside>
+<main>
+<div class="connection-strip">
+<select id="transport" aria-label="CAN connection profile"><option value="can11">FD / CAN 11-bit · 7E0</option><option value="can11f">CAN 11-bit · 7DF fallback</option><option value="can29">FE / CAN 29-bit · 18DA10F1</option></select>
+<button id="connect" class="primary">Connect ECU</button><button id="disconnect" disabled>Disconnect</button>
+<span class="tag" id="transportTag">DEMO</span><span class="msg" id="connMsg">Demo signals • no hardware attached</span>
+</div>
+<div class="notice" id="notice"><b>SIMULATION</b> — ตารางและค่าดาต้าเป็นตัวอย่างเท่านั้น การแก้ตารางไม่ได้เขียนเข้า ECU</div>
+<section class="telemetry" id="telemetry"></section>
+<section class="editor">
+<div class="pane">
+<div class="panehead"><div><h2 id="mapTitle">Ignition • High cam</h2><div class="sub" id="mapSub">20 × 10 · Demo axis · degrees</div></div><div class="btns"><button id="map2d" class="active">2D map</button><button id="map3d">3D surface</button></div></div>
+<div class="toolrow"><span>Value / step</span><input id="step" type="number" value="1" step="any" aria-label="Value or change"><button data-edit="set">Set</button><button data-edit="minus">−</button><button data-edit="plus">+</button><button data-edit="pctminus">−%</button><button data-edit="pctplus">+%</button><button id="undo">Undo</button><button id="reset">Reset</button><span id="editHint">Click / drag to select cells</span></div>
+<div id="gridwrap" class="gridwrap"><table id="mapGrid" aria-label="Calibration map"></table></div>
+<canvas id="surface" class="surface hide" aria-label="3D calibration surface"></canvas>
+<div class="footerrow"><span id="mapRange">RPM × kPa abs · sample axes</span><span>Low <i class="gradient"></i> High</span><span id="selectionText">1 cell selected</span></div>
+</div>
+<div class="pane inspect">
+<div><h3>Map details</h3><div class="kv">Storage <b id="storage">Simulation</b></div><div class="kv">File offset <b id="offset">—</b></div><div class="kv">Encoding <b id="encoding">16-bit</b></div><div class="kv">Selected <b id="selected">R1:C1</b></div><div class="kv">Value <b id="cellValue">—</b></div><div class="kv">Changed cells <b id="changed">0</b></div></div>
+<div class="small-btns"><button id="exportMap">Map CSV</button><button id="exportEdits">Edit audit</button></div>
+<div class="callout"><strong>RAM WRITE LOCKED</strong>ยังไม่ได้ยืนยันตำแหน่ง RAM และการทำงานของ lookup สำหรับ ECU จริง</div>
+<div><h3>Additional signals</h3><div class="secondary-metrics" id="moreMetrics"></div></div>
+<div class="note">Active table / target lambda / injector PW / knock: ต้องใช้ PID หรือ RAM definition ที่ยืนยันแล้ว</div>
+</div>
+</section>
+<section class="lower">
+<div class="pane"><div class="panehead"><div><h2>Live traces</h2><div class="sub">Recent samples · normalized for comparison</div></div><div class="legend" id="legend"></div></div><canvas class="plot" id="plot" aria-label="Live RPM MAP TPS trend"></canvas></div>
+<div class="pane logbox"><h3>Session logger</h3><div class="logcount" id="logCount">0</div><div class="sub">samples recorded</div><button id="rec">Start recording</button><button id="exportLog">Export CSV</button><div class="note" id="recordType">Demo data is labeled in CSV.</div></div>
+</section>
+<div class="appfoot"><span>AlonePerfs / Honda CANBUS · Mode 01 read-only + offline map workbench</span><span id="footerStatus">No calibration transferred</span></div>
+</main>
+</div>
+<dialog id="helpDlg"><h2>AlonePerfs Realtime Tuner</h2><p>เริ่มด้วย Demo เพื่อทดลองเลือกเซลล์ แก้ค่า และ Export CSV</p><p>เมื่อเปิดผ่าน Launch.cmd ให้ปิด HDS / logger อื่น เปิดกุญแจ ON และเลือก CAN profile ก่อน Connect ECU เพื่ออ่านข้อมูล OBD Mode 01 แบบ read-only</p><p>Open BIN รองรับเฉพาะ SHA-256 ของ Y330/Y730 ต้นฉบับที่อยู่ใน definition เดิม อ่านได้อย่างเดียว; แกนจริงและสเกลไฟจุดระเบิดยังไม่ยืนยัน จึงแสดง row/column และ raw values</p><p>ไม่มีคำสั่ง flash, RAM write, DTC clear, security access หรือการแก้ checksum</p><div class="btns"><button id="closeHelp">Close</button></div></dialog>
+<div id="toast" class="hide" role="status"></div>
+<script>
+"use strict";
+const $=id=>document.getElementById(id), $$=q=>Array.from(document.querySelectorAll(q));
+const clamp=(v,a,b)=>Math.min(Math.max(v,a),b), fmt=(v,d=1)=>typeof v==="number"&&Number.isFinite(v)?v.toFixed(d):"—";
+const params=new URLSearchParams(location.search);
+let token=params.get("token")||"";
+try{if(token){sessionStorage.setItem("apToken",token);history.replaceState({},'','/');}else if(location.protocol!=="file:"){token=sessionStorage.getItem("apToken")||"";}}catch(e){}
+const hasBackend=location.protocol!=="file:"&&!!token;
+const rpmAxis=[500,750,1000,1250,1500,1750,2000,2250,2500,2750,3000,3500,4000,4500,5000,5500,6000,6500,7000,7500];
+const mapAxis=[20,30,40,50,60,70,80,90,100,110];
+const profileDefs={
+"9ec10d4500fea5fa7df89d614ae91741c0dad2e5724b829438f5241023673479":{id:"37805-RNA-Y330",lam:76126,ign:[81044,81484]},
+"dfd3fa0cce5abc5f0071198fb54e939137e3ad854202446a9dea242b81017447":{id:"37805-RNA-Y730",lam:76446,ign:[81364,81804]}
+};
+function demoMaps(){
+let out=[];
+function mk(id,name,encoding,unit,lo,hi,dp,gen){
+let values=Array.from({length:10},(_,r)=>Array.from({length:20},(_,c)=>+clamp(gen(r,c),lo,hi).toFixed(dp)));
+return {id,name,encoding,unit,lo,hi,dp,values,original:values.map(x=>x.slice()),offset:null,editable:true};
+}
+out.push(mk("fuelH","Fuel • High cam","8-bit","raw",0,255,0,(r,c)=>45+r*5+c*2+Math.sin(c*.5)*5));
+out.push(mk("fuelL","Fuel • Low cam","8-bit","raw",0,255,0,(r,c)=>40+r*4+c*2+Math.sin(c*.4)*4));
+out.push(mk("ignH","Ignition • High cam","16-bit","°", -64,63.5,1,(r,c)=>12+(9-r)*1.8+Math.sin(c*.13)*12));
+out.push(mk("ignL","Ignition • Low cam","16-bit","°",-64,63.5,1,(r,c)=>10+(9-r)*1.6+Math.sin(c*.14)*11));
+for(let i=1;i<=6;i++)out.push(mk("lambda"+i,"Lambda target "+i,"8-bit","λ",0.5,1.5,3,(r,c)=>1.02-0.015*r-0.001*c+i*.002));
+return out;
+}
+let maps=demoMaps(), workspace="demo", sourceHash="", mapIndex=2, selection={r1:3,r2:3,c1:2,c2:2}, anchor=null, dragging=false, undoStack=[], surface=false;
+let mode="demo", phase="idle", lastSeq=-1, telemetry={}, historyData=[], log=[], recording=false, logSource="", t0=performance.now(), toastTimer=null, cursor=null, lastDataAt=0, pollBusy=false;
+const mainMetrics=[["rpm","Engine speed","rpm",7500,0],["map","MAP","kPa",255,1],["tps","Throttle","%",100,1],["ign","Ignition","°",60,1],["stft","Short trim","%",25,1],["ect","Coolant","°C",120,0]];
+const more=[["ltft","LTFT","%",1],["maf","MAF","g/s",1],["iat","IAT","°C",0],["load","Load","%",1],["speed","Speed","km/h",0],["loop","Fuel loop","",0]];
+const series=[["rpm","RPM",7500,"#ffae55"],["map","MAP",255,"#62d1c4"],["tps","TPS",100,"#b2a2f5"]];
+function toast(msg){$("toast").textContent=msg;$("toast").classList.remove("hide");clearTimeout(toastTimer);toastTimer=setTimeout(()=>$("toast").classList.add("hide"),4500)}
+function api(path,body){return fetch("/api/"+path,{method:body===undefined?"GET":"POST",headers:{"X-AlonePerfs-Token":token,"Content-Type":"application/json"},...(body===undefined?{}:{body:JSON.stringify(body)})}).then(async r=>{let d=await r.json();if(!r.ok)throw Error(d.error||r.statusText);return d})}
+function initMetrics(){
+$("telemetry").innerHTML=mainMetrics.map(([key,label,unit])=>'<div class="metric"><span>'+label+'</span><div class="val"><b id="v_'+key+'">—</b><small>'+unit+'</small></div><div class="bar"><span id="b_'+key+'"></span></div></div>').join("");
+$("moreMetrics").innerHTML=more.map(([key,label,unit])=>'<div class="mini"><span>'+label+'</span><b id="v_'+key+'">—</b><small>'+unit+'</small></div>').join("");
+$("legend").innerHTML=series.map((s)=>'<b><i style="background:'+s[3]+'"></i>'+s[1]+'</b>').join("");
+}
+function updateMode(){
+$("mapSub").textContent="20 × 10 · "+(workspace==="demo"?"Sample axis / NOT ECU calibration":"Candidate definition • read-only")+" · "+active().unit;
+const live=phase==="live";
+$("statusText").textContent=live?"ECU CONNECTED":mode==="demo"?"SIMULATION":phase.toUpperCase();
+$("statusDot").className="dot "+(live?"live":mode==="demo"?"sim":phase==="error"?"error":"");
+$("transportTag").textContent=live?"READ ONLY":mode==="demo"?"DEMO":"OFFLINE";
+$("transportTag").className="tag "+(live?"live":"");
+$("connect").disabled=!hasBackend||["connecting","live","stopping"].includes(phase);
+$("disconnect").disabled=!hasBackend||!["connecting","live","stopping"].includes(phase);
+$("transport").disabled=["connecting","live","stopping"].includes(phase);
+$("demo").disabled=["connecting","live","stopping"].includes(phase);
+$("exit").disabled=!hasBackend;
+$("notice").innerHTML=live?"<b>LIVE OBD • READ ONLY</b> — MAP ใช้ค่า PID 0B มาตรฐาน (สเกลเฉพาะกล่องยังไม่ยืนยัน); ไม่มีการเขียน RAM หรือ cursor ของตารางจริง":mode==="demo"?"<b>SIMULATION</b> — ตารางและค่าดาต้าเป็นตัวอย่างเท่านั้น การแก้ตารางไม่ได้เขียนเข้า ECU":"<b>OFFLINE</b> — ไม่มีข้อมูลสด; การเขียน ECU ถูกปิดใช้งาน";
+if(!hasBackend)$("connMsg").textContent="Preview only · run Launch.cmd on Windows to connect.";
+$("sideMode").textContent=live?"ECU telemetry / read-only":mode==="demo"?"Offline map simulator":"Offline calibration";
+$("recordType").textContent=(mode==="demo"?"Demo":"ECU Mode 01")+" data is labeled in CSV.";
+updateEditControls();
+}
+function updateMetrics(data){
+for(const [key,,unit,max,dp] of mainMetrics){let val=data[key];$("v_"+key).textContent=fmt(val,dp);$("b_"+key).style.width=(typeof val==="number"?clamp(Math.abs(val)/max*100,0,100):0)+"%";}
+for(const [key,,,dp] of more){$("v_"+key).textContent=typeof data[key]==="string"?data[key]:fmt(data[key],dp);}
+}
+function nav(){
+for(const container of [$("navFuel"),$("navLambda")]){for(const node of [...container.querySelectorAll("button")])node.remove()}
+maps.forEach((m,i)=>{
+const b=document.createElement("button");b.dataset.map=i;b.className=i===mapIndex?"active":"";
+const span=document.createElement("span");span.textContent=m.name.replace(" • "," / ");const s=document.createElement("small");s.textContent=m.encoding.replace("bit","b");b.append(span,s);b.addEventListener("click",()=>selectMap(i));$(m.id.startsWith("lambda")?"navLambda":"navFuel").appendChild(b)
+});
+}
+function active(){return maps[mapIndex]}
+function selectMap(i){mapIndex=i;selection={r1:0,r2:0,c1:0,c2:0};anchor=null;nav();renderMap()}
+function color(t){
+const stops=[[44,131,156],[102,169,178],[209,194,130],[239,155,84],[213,109,78]];
+let q=clamp(t,0,1)*(stops.length-1),a=Math.min(stops.length-2,Math.floor(q)),p=q-a;
+return 'rgb('+stops[a].map((v,j)=>Math.round(v*(1-p)+stops[a+1][j]*p)).join(',')+')'
+}
+function range(m){let v=m.values.flat().filter(Number.isFinite);return v.length?[Math.min(...v),Math.max(...v)]:[0,1]}
+function changed(m,r,c){return m.values[r][c]!==m.original[r][c]}
+function isSelected(r,c){return r>=Math.min(selection.r1,selection.r2)&&r<=Math.max(selection.r1,selection.r2)&&c>=Math.min(selection.c1,selection.c2)&&c<=Math.max(selection.c1,selection.c2)}
+function selectedCells(){let out=[];for(let r=0;r<10;r++)for(let c=0;c<20;c++)if(isSelected(r,c))out.push([r,c]);return out}
+function countChanges(m){let n=0;for(let r=0;r<10;r++)for(let c=0;c<20;c++)if(changed(m,r,c))n++;return n}
+function canEdit(){return workspace==="demo"&&mode==="demo"&&phase==="idle"&&active().editable}
+function updateEditControls(){
+const allow=canEdit();
+$$("[data-edit]").forEach(b=>b.disabled=!allow);
+$("step").disabled=!allow;$("undo").disabled=!allow||!undoStack.length;$("reset").disabled=!allow;
+$("editHint").textContent=allow?"Click / drag to select cells":"Map edits disabled in read-only mode";
+}
+function readCell(m,r,c){let v=m.values[r][c];return Number.isFinite(v)?v.toFixed(m.dp):"—"}
+function updateSelection(){
+let m=active(), cells=selectedCells(), count=countChanges(m);
+$("selectionText").textContent=cells.length+" cell"+(cells.length===1?"":"s")+" selected";
+$("selected").textContent=cells.length===1?"R"+(cells[0][0]+1)+" : C"+(cells[0][1]+1):cells.length+" cells";
+$("cellValue").textContent=cells.length===1?readCell(m,...cells[0])+" "+m.unit:"Multiple";
+$("changed").textContent=count;
+$$("#mapGrid td").forEach(td=>{let r=+td.dataset.r,c=+td.dataset.c;td.classList.toggle("sel",isSelected(r,c));td.classList.toggle("cursor",!!cursor&&workspace==="demo"&&mode==="demo"&&cursor[0]===r&&cursor[1]===c)});
+updateEditControls();
+}
+function renderMap(){
+let m=active(),[lo,hi]=range(m);
+$("mapTitle").textContent=m.name;
+$("mapSub").textContent="20 × 10 · "+(workspace==="demo"?"Sample axis": "Candidate definition • read-only")+" · "+m.unit;
+$("storage").textContent=workspace==="demo"?"Simulation":"BIN read-only";
+$("offset").textContent=m.offset===null?"—":"0x"+m.offset.toString(16).toUpperCase();
+$("encoding").textContent=m.encoding;
+$("mapRange").textContent=workspace==="demo"?"Rows: kPa abs (sample) / columns: RPM (sample)":"Row / column indices only · axes unverified";
+let html='<thead><tr><th>'+(workspace==="demo"?"kPa / rpm":"R / C")+'</th>'+rpmAxis.map((n,c)=>'<th>'+(workspace==="demo"?n:c+1)+'</th>').join("")+'</tr></thead><tbody>';
+for(let r=0;r<10;r++){
+html+='<tr><th>'+(workspace==="demo"?mapAxis[r]:r+1)+'</th>';
+for(let c=0;c<20;c++){const v=m.values[r][c];html+='<td tabindex="0" data-r="'+r+'" data-c="'+c+'" class="'+(changed(m,r,c)?"changed":"")+'" style="background:'+color(Number.isFinite(v)?(hi===lo?.5:(v-lo)/(hi-lo)):0)+';color:#132027">'+readCell(m,r,c)+'</td>'}
+html+='</tr>'
+}
+$("mapGrid").innerHTML=html+'</tbody>';
+updateSelection();drawSurface()
+}
+function selectFrom(td,shift=false){const r=+td.dataset.r,c=+td.dataset.c;if(!shift||!anchor){anchor={r,c};selection={r1:r,r2:r,c1:c,c2:c}}else selection={r1:anchor.r,r2:r,c1:anchor.c,c2:c};updateSelection()}
+$("mapGrid").addEventListener("pointerdown",e=>{let td=e.target.closest("td");if(!td||e.button!==0)return;dragging=true;selectFrom(td,e.shiftKey);td.focus();e.preventDefault()});
+$("mapGrid").addEventListener("pointerover",e=>{let td=e.target.closest("td");if(dragging&&td)selectFrom(td,true)});
+document.addEventListener("pointerup",()=>dragging=false);
+$("mapGrid").addEventListener("keydown",e=>{let td=e.target.closest("td");if(!td)return;let r=+td.dataset.r,c=+td.dataset.c;const dirs={ArrowUp:[-1,0],ArrowDown:[1,0],ArrowLeft:[0,-1],ArrowRight:[0,1]};if(dirs[e.key]){e.preventDefault();r=clamp(r+dirs[e.key][0],0,9);c=clamp(c+dirs[e.key][1],0,19);let n=$("mapGrid").querySelector('td[data-r="'+r+'"][data-c="'+c+'"]');selectFrom(n,e.shiftKey);n.focus()}else if(e.key==="Enter"||e.key===" "){e.preventDefault();selectFrom(td,e.shiftKey)}});
+function edit(op){if(!canEdit())return;let m=active(),step=Number($("step").value);if(!Number.isFinite(step)||$("step").value===""){toast("Enter a valid numeric value");return}undoStack.push({id:m.id,values:m.values.map(x=>x.slice())});if(undoStack.length>100)undoStack.shift();
+for(let [r,c] of selectedCells()){let v=m.values[r][c];let n=op==="set"?step:op==="plus"?v+step:op==="minus"?v-step:op==="pctplus"?v*(1+step/100):v*(1-step/100);m.values[r][c]=+clamp(n,m.lo,m.hi).toFixed(m.dp)}renderMap()}
+$$("[data-edit]").forEach(b=>b.onclick=()=>edit(b.dataset.edit));
+$("undo").onclick=()=>{if(!canEdit()||!undoStack.length)return;let a=undoStack.pop(),i=maps.findIndex(m=>m.id===a.id);if(i>=0){maps[i].values=a.values;selectMap(i)}};
+$("reset").onclick=()=>{if(!canEdit())return;let m=active();undoStack.push({id:m.id,values:m.values.map(x=>x.slice())});m.values=m.original.map(x=>x.slice());renderMap()};
+function view3D(on){surface=on;$("map2d").classList.toggle("active",!on);$("map3d").classList.toggle("active",on);$("gridwrap").classList.toggle("hide",on);$("surface").classList.toggle("hide",!on);if(on)drawSurface()}
+$("map2d").onclick=()=>view3D(false);$("map3d").onclick=()=>view3D(true);
+function canvasCtx(c){let w=c.clientWidth,h=c.clientHeight,d=window.devicePixelRatio||1;if(!w||!h)return null;c.width=Math.round(w*d);c.height=Math.round(h*d);let ctx=c.getContext("2d");ctx.scale(d,d);return {ctx,w,h}}
+function drawSurface(){
+if(!surface)return;let info=canvasCtx($("surface"));if(!info)return;let {ctx,w,h}=info,m=active(),[lo,hi]=range(m);
+const xstep=(w-110)/29,ystep=Math.min(14,(h-105)/18),zscale=h*.36;
+function pt(r,c){let v=m.values[r][c],t=Number.isFinite(v)?(hi===lo?.5:(v-lo)/(hi-lo)):0;return [w*.46+(c-9.5)*xstep+(r-4.5)*xstep*.9,h*.64+(r-4.5)*ystep-(c-9.5)*ystep*.32-t*zscale,t]}
+for(let r=0;r<9;r++){for(let c=0;c<19;c++){let p=[pt(r,c),pt(r,c+1),pt(r+1,c+1),pt(r+1,c)];ctx.beginPath();p.forEach((a,i)=>i?ctx.lineTo(a[0],a[1]):ctx.moveTo(a[0],a[1]));ctx.closePath();ctx.fillStyle=color(p.reduce((sum,a)=>sum+a[2],0)/4);ctx.fill();ctx.strokeStyle="#142027";ctx.stroke()}}
+ctx.fillStyle="#a9b6ba";ctx.font="12px Consolas,monospace";ctx.fillText(workspace==="demo"?"Sample RPM × kPa": "Candidate raw table / row × column",14,22);ctx.fillText("min "+lo.toFixed(m.dp)+"  /  max "+hi.toFixed(m.dp)+" "+m.unit,14,h-14)
+}
+function nearest(axis,v){return axis.reduce((best,n,i)=>Math.abs(n-v)<Math.abs(axis[best]-v)?i:best,0)}
+function addSample(data,stamp,source,raw={}){
+telemetry=data;lastDataAt=performance.now();updateMetrics(data);
+historyData.push({...data});if(historyData.length>180)historyData.shift();
+cursor=source==="simulation"&&workspace==="demo"&&Number.isFinite(data.rpm)&&Number.isFinite(data.map)?[nearest(mapAxis,data.map),nearest(rpmAxis,data.rpm)]:null;updateSelection();drawPlot();
+if(recording&&logSource===source){if(log.length<20000){log.push({stamp,source,...data,map_raw:raw.map||""});$("logCount").textContent=log.length}else{stopRecord();toast("20,000 sample limit reached; export CSV")}}
+}
+function demoTick(){
+if(mode!=="demo"||phase!=="idle")return;let t=(performance.now()-t0)/1000,a=(1+Math.sin(t*.34-1.2))/2,b=(1+Math.sin(t*.34-1.5))/2;
+let rpm=Math.round(800+a*5800+30*Math.sin(t*5)),map=30+b*75,tps=4+a*75;
+addSample({rpm,map,tps,ign:10+Math.sin(t*.3)*5+20*a,stft:1.4+2.8*Math.sin(t*1.1),ltft:1.2,ect:86,iat:31,maf:3.5+a*84,load:18+b*80,speed:0,loop:a>.75?"OPEN":"CLOSED"},new Date().toISOString(),"simulation");
+}
+function drawPlot(){
+let info=canvasCtx($("plot"));if(!info)return;let {ctx,w,h}=info;let L=35,R=15,T=10,B=28,W=w-L-R,H=h-T-B;
+ctx.font="10px Consolas,monospace";ctx.textAlign="right";for(let i=0;i<=4;i++){let y=T+i*H/4;ctx.strokeStyle="#30383c";ctx.beginPath();ctx.moveTo(L,y);ctx.lineTo(w-R,y);ctx.stroke();ctx.fillStyle="#8c999d";ctx.fillText((100-i*25)+"%",L-5,y+3)}
+ctx.textAlign="center";for(let i=0;i<=4;i++){let x=L+i*W/4;ctx.strokeStyle="#222b30";ctx.beginPath();ctx.moveTo(x,T);ctx.lineTo(x,h-B);ctx.stroke();ctx.fillStyle="#829096";ctx.fillText(i===4?"Now":String(180-i*45)+" samples",x,h-9)}
+let n=historyData.length;
+for(let [k,,max,col] of series){ctx.strokeStyle=col;ctx.lineWidth=2;ctx.beginPath();let drawing=false;historyData.forEach((d,i)=>{const v=d[k];if(typeof v!=="number"){drawing=false;return}let x=L+(180-n+i)*W/179,y=T+(1-clamp(v/max,0,1))*H;drawing?ctx.lineTo(x,y):ctx.moveTo(x,y);drawing=true});ctx.stroke()}
+}
+function stopRecord(){recording=false;$("rec").textContent="Start recording";$("rec").classList.remove("record")}
+$("rec").onclick=()=>{
+if(recording){stopRecord();return}
+if(mode!=="demo"&&phase!=="live"){toast("Start a demo or connect ECU first");return}
+if(log.length&&!confirm("Start a new log? Export the current log first if needed."))return;
+log=[];logSource=mode==="demo"?"simulation":"ecu_obd";recording=true;$("logCount").textContent="0";$("rec").textContent="Stop recording";$("rec").classList.add("record")
+};
+function download(name,content,type="text/csv"){let url=URL.createObjectURL(new Blob([content],{type})),a=document.createElement("a");a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),5000)}
+function csvRow(values){return values.map(v=>'"'+String(v??"").replaceAll('"','""')+'"').join(",")}
+$("exportLog").onclick=()=>{if(!log.length){toast("No recorded samples");return}let names=["stamp","source","rpm","map","map_raw","tps","ign","stft","ltft","ect","iat","maf","speed","load","loop"];download("AlonePerfs_"+logSource+"_log.csv",[csvRow(names),...log.map(r=>csvRow(names.map(k=>r[k])))].join("\r\n"))};
+$("exportMap").onclick=()=>{let m=active(),header=[workspace==="demo"?"sample_kPa_abs":"row",...rpmAxis.map((n,c)=>workspace==="demo"?n:"col_"+(c+1))];download("AlonePerfs_"+workspace+"_"+m.id+".csv",[csvRow(header),...m.values.map((row,r)=>csvRow([workspace==="demo"?mapAxis[r]:r+1,...row]))].join("\r\n"))};
+$("exportEdits").onclick=()=>{let changes=[];maps.forEach(m=>m.values.forEach((row,r)=>row.forEach((v,c)=>{if(changed(m,r,c))changes.push({map:m.id,row:r+1,col:c+1,original:m.original[r][c],value:v})})));download("AlonePerfs_edit_audit.json",JSON.stringify({workspace,sourceHash:sourceHash||null,note:"Offline simulation edits only. Not a flash or RAM write file.",changes},null,2),"application/json")};
+$("openBin").onclick=()=>$("binFile").click();
+$("binFile").onchange=async e=>{let file=e.target.files[0];e.target.value="";if(!file)return;if(file.size>16*1024*1024){toast("File exceeds 16 MB");return}
+try{
+if(!crypto.subtle)throw Error("Open via Launch.cmd for SHA-256 verification");
+let arr=await file.arrayBuffer(),sha=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",arr))).map(x=>x.toString(16).padStart(2,"0")).join(""),def=profileDefs[sha];
+if(!def)throw Error("BIN hash does not match known Y330/Y730 original. No map has been loaded.");
+let view=new DataView(arr),list=[];
+function mk(id,name,offset,enc,dp,unit,isLambda){const values=Array.from({length:10},(_,r)=>Array.from({length:20},(_,c)=>{let n=r*20+c;if(isLambda){let raw=view.getUint8(offset+n);return raw?+(128/raw).toFixed(3):null}return view.getUint16(offset+2*n,false)}));return {id,name,offset,encoding:enc,dp,unit,values,original:values.map(x=>x.slice()),editable:false}}
+list.push(mk("ignA","Ignition A",def.ign[0],"16-bit BE",0,"raw",false),mk("ignB","Ignition B",def.ign[1],"16-bit BE",0,"raw",false));
+for(let i=0;i<6;i++)list.push(mk("lambda"+(i+1),"Lambda target "+(i+1),def.lam+i*200,"8-bit",3,"λ",true));
+if(workspace==="demo"&&maps.some(m=>countChanges(m)>0)&&!confirm("Replace current demo edits? Export Edit audit first if needed."))return;
+maps=list;workspace="bin";sourceHash=sha;undoStack=[];cursor=null;$("projectName").textContent="Civic FD • R18A";$("projectDesc").textContent=def.id+" • verified file hash";selectMap(0);toast("BIN recognized. Candidate maps opened read-only.")
+}catch(err){toast(err.message||String(err))}};
+function clearSource(){stopRecord();historyData=[];telemetry={};cursor=null;updateMetrics({});drawPlot();updateSelection()}
+$("demo").onclick=()=>{if(["live","connecting","stopping"].includes(phase))return;if(workspace==="demo"&&maps.some(m=>countChanges(m)>0)&&!confirm("Reset demo edits? Export Edit audit first if needed."))return;clearSource();mode="demo";phase="idle";workspace="demo";maps=demoMaps();sourceHash="";undoStack=[];t0=performance.now();$("projectName").textContent="Civic FD • R18A";$("projectDesc").textContent="Y330 / sample map";$("connMsg").textContent="Demo signals • no hardware attached";selectMap(2);updateMode()};
+$("connect").onclick=async()=>{
+if(!hasBackend)return;if(!confirm("Connect in READ ONLY mode? Close HDS/other loggers first. Test stationary / ignition ON."))return;
+mode="hardware";phase="connecting";lastSeq=-1;clearSource();updateMode();$("connMsg").textContent="Opening J2534...";
+try{await api("connect",{transport:$("transport").value})}catch(e){phase="error";$("connMsg").textContent=e.message;updateMode()}
+};
+$("disconnect").onclick=async()=>{try{await api("disconnect",{});phase="stopping";clearSource();updateMode()}catch(e){toast(e.message)}};
+async function poll(){
+if(!hasBackend||pollBusy)return;pollBusy=true;
+try{let s=await api("status");if(mode==="hardware"||["live","connecting","stopping"].includes(s.phase)){
+if(mode!=="hardware"){clearSource();mode="hardware"}phase=s.phase;$("connMsg").textContent=s.message;
+if(s.phase==="live"&&s.seq!==lastSeq&&s.time){lastSeq=s.seq;addSample(s.data||{},s.time,"ecu_obd",s.raw||{})}
+if(s.phase!=="live"){if(recording)stopRecord();telemetry={};cursor=null;updateMetrics({});updateSelection()}
+else if(performance.now()-lastDataAt>3500){updateMetrics({});$("connMsg").textContent="Waiting for fresh sample…"}
+updateMode();
+}}catch(e){if(mode==="hardware"){phase="error";clearSource();$("connMsg").textContent="Local tuner server disconnected";updateMode()}}finally{pollBusy=false}
+}
+$("help").onclick=()=>$("helpDlg").showModal();$("closeHelp").onclick=()=>$("helpDlg").close();
+$("exit").onclick=async()=>{if(hasBackend&&confirm("Stop ECU polling and close the local tuner server?")){try{await api("shutdown",{});mode="hardware";phase="idle";clearSource();$("connMsg").textContent="Tuner closed. You may close this tab."; $("connect").disabled=true;$("disconnect").disabled=true;clearInterval(pollTimer)}catch(e){toast(e.message)}}};
+window.addEventListener("resize",()=>{drawPlot();drawSurface()});
+initMetrics();nav();renderMap();updateMode();demoTick();
+setInterval(demoTick,350);const pollTimer=setInterval(poll,300);poll();
+</script>
+</body>
+</html>

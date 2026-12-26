@@ -1,0 +1,33 @@
+ALONEPERFS v0.1 SOFTWARE CHECK
+Date: 2026-12-26
+Environment: Linux, Python 3.12, Node.js
+
+PASS (7 Python unit tests):
+- Mode 01 allowlisted request payload and CAN ID
+- Valid single-frame reply parse / RPM decode, 11-bit and 29-bit
+- Wrong PID, TX loopback, malformed, multi-frame and negative response rejection
+- MAP, STFT, ignition and ECT decoding
+- Supported PID bitmask selection
+- Worker lifecycle, fake ECM RPM/MAP and disconnect
+- Unknown transport rejected
+
+PASS (Node.js VM with stub DOM, not visual browser testing):
+- 10 sample maps, 20x10 dimensions
+- Range selection, multi-cell changes, undo
+- Hardware-mode edit lock
+- Candidate profile metadata and demo sample
+
+PASS (actual localhost HTTP server):
+- HTML served, token auth required for API
+- Connect API accepted known transport; no Windows driver error shown by backend
+- Unknown transport rejected, stop/shutdown work
+
+LIMITATIONS:
+- Local Chromium executable was not installed, so actual browser rendering, mouse UI,
+  downloads and full browser integration were not validated here.
+- Windows launch script and optional PyInstaller EXE build not executed here.
+- No Windows J2534 DLL was loaded; no physical CAN/ECU response was obtained.
+- All ECU transports must be verified on the user's bench/vehicle.
+- Candidate BIN hash gate and offsets are derived from previous stored definitions;
+  actual candidate BIN opening in a browser was not exercised in this run.
+- No RAM write transport, ECU flash logic or ECU security access implemented.
