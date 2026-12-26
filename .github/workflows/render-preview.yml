@@ -25,7 +25,7 @@ jobs:
           $out = Join-Path (Get-Location).Path "docs\preview.png"
           $url = ([uri](Resolve-Path "ui/index.html").Path).AbsoluteUri
           $profile = Join-Path $env:RUNNER_TEMP "tuner-chrome-preview"
-          $p = Start-Process -FilePath $chrome -ArgumentList @("--headless=new","--disable-gpu","--no-first-run","--no-default-browser-check","--hide-scrollbars","--force-device-scale-factor=1","--window-size=1600,1000","--virtual-time-budget=1700","--user-data-dir=`"$profile`"","--screenshot=`"$out`"","$url") -Wait -PassThru
+          $p = Start-Process -FilePath $chrome -ArgumentList @("--headless=new","--disable-gpu","--no-first-run","--no-default-browser-check","--hide-scrollbars","--force-device-scale-factor=1","--window-size=1600,1260","--virtual-time-budget=15000","--user-data-dir=`"$profile`"","--screenshot=`"$out`"","$url") -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "Chrome exit code $($p.ExitCode)" }
           if (-not (Test-Path $out)) { throw "Screenshot not created" }
           Add-Type -AssemblyName System.Drawing
