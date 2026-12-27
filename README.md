@@ -1,21 +1,23 @@
-# AlonePerfs Realtime Tuner v0.1
-Windows x86 installer for Tactrix Openport 2.0 / J2534. ECU connection is read-only;
-the calibration editor is simulation-only. No flash or RAM write support.
+# AlonePerfs Realtime Tuner Desktop v0.2
+Native Windows x86 desktop (Tk widgets and Canvas), no browser or localhost
+service in the installed app. Direct in-process J2534 worker keeps ECU requests
+off the UI thread. No ECU memory writes, flash or calibration changes.
 
-## Build using GitHub Actions
-- Open **Actions → Build Windows Installer → Run workflow**.
-- Open **Releases** and download `AlonePerfs_Realtime_Tuner_v0.1_Setup_x86.exe` and `SHA256SUMS.txt` from the completed build's private pre-release.
-- Run the installer. Python is bundled; no Python installation needed.
-- Install the official Tactrix J2534 driver separately if it is not already installed.
+- Dark dashboard, 2D heatmap and 3D view, range edits/undo for simulation only.
+- OBD Mode 01 read-only telemetry and bounded session CSV recording.
+- Exact-hash Y330/Y730 candidate map viewer; Z530 original identification.
+- Separate RNA Y330 / RB7 Z530 read-only RAM Bench probe dialog.
+- Legacy browser source remains in repository for development history, but is
+  not the desktop entry point or bundled HTML.
 
-The installer uses per-user installation, Start menu, optional desktop shortcut,
-and a standard uninstaller. Setup is not digitally signed. Check its SHA-256
-against the checksum uploaded to the same private release. Each build has a distinct pre-release tag.
+## Install
+Download `AlonePerfs_Realtime_Tuner_v0.2_Setup_x86.exe` and `SHA256SUMS.txt`
+from the completed private GitHub release. Python and Tk are bundled. Install
+the official Tactrix Openport 2.0 J2534 driver separately. Setup is unsigned.
+Open the desktop or Start menu shortcut; close all other J2534 tools.
 
 ## Tests
-`python -m unittest test_tuner.py`
-`node test_ui_logic.js`
-
-The CI runs unit tests, checks the x86 PE header, launches the packaged program
-on Windows, tests localhost API, then installs, smoke-tests and uninstalls
-the installer. It cannot verify a real ECU or physical Tactrix.
+`python -m unittest test_tuner.py test_bench_probe.py test_desktop_model.py`
+and the legacy offline JS test. GitHub Actions tests the actual x86 GUI on
+Windows, editing/undo, 3D, telemetry, bench window, installer and uninstall.
+Tests do not establish physical ECU compatibility, writable RAM, or real-world speed.

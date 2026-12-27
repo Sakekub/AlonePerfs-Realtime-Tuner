@@ -16,11 +16,11 @@ if errorlevel 1 (
  pause
  exit /b 1
 )
-py -3-32 -m PyInstaller --noconfirm --clean --onefile --name AlonePerfs_Realtime_Tuner --add-data "ui\index.html;ui" launcher.py
+py -3-32 -m PyInstaller --noconfirm --clean --onedir --windowed --name AlonePerfs_Realtime_Tuner desktop.py
 if errorlevel 1 (
  echo Build failed. See messages above.
  pause
  exit /b 1
 )
-echo EXE built: dist\AlonePerfs_Realtime_Tuner.exe
+echo EXE built: dist\AlonePerfs_Realtime_Tuner\AlonePerfs_Realtime_Tuner.exe
 pause

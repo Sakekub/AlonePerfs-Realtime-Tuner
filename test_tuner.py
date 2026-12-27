@@ -5,7 +5,7 @@ import time
 import unittest
 from unittest.mock import patch
 from j2534 import *
-from launcher import Session
+from logger_session import Session
 
 class ProtocolTests(unittest.TestCase):
     def test_request_mode01(self):
@@ -48,7 +48,7 @@ class ProtocolTests(unittest.TestCase):
                 if pid==0:return ((1<<(32-0x0C))|(1<<(32-0x0B))).to_bytes(4,"big")
                 if pid==0x0B:return bytes([42])
                 return None
-        with patch("launcher.J2534",Fake):
+        with patch("logger_session.J2534",Fake):
             s=Session();s.start("can11")
             limit=time.monotonic()+2
             while not s.snapshot()["seq"] and time.monotonic()<limit: time.sleep(.02)

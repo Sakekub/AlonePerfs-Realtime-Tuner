@@ -1,67 +1,20 @@
-"""Test packaged x86 Windows application without touching actual hardware."""
+"""Verify installed/packaged x86 GUI without contacting an ECU."""
 from pathlib import Path
-import json
-import queue
-import struct
-import subprocess
-import sys
-import threading
-import urllib.request
-import urllib.error
+import json,struct,subprocess,sys,tempfile
 
-exe = Path(sys.argv[1]).resolve()
+exe=Path(sys.argv[1]).resolve()
 with exe.open("rb") as f:
-    assert f.read(2) == b"MZ", "Not a Windows EXE"
-    f.seek(0x3C)
-    off = struct.unpack("<I", f.read(4))[0]
-    f.seek(off)
-    assert f.read(4) == b"PE\0\0", "Invalid PE header"
-    machine = struct.unpack("<H",f.read(2))[0]
-    assert machine == 0x14C, f"Expected x86, got {machine:#x}"
-
-p = subprocess.Popen([str(exe), "--no-browser"], stdout=subprocess.PIPE,
-                     stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
-q = queue.Queue()
-def read_lines():
-    for line in p.stdout:
-        q.put(line)
-threading.Thread(target=read_lines, daemon=True).start()
-try:
-    for _ in range(20):
-        line=q.get(timeout=30)
-        if line.startswith("Local dashboard:"):
-            url=line.split("Local dashboard:",1)[1].strip()
-            break
-        print(line.rstrip())
-    else:
-        raise AssertionError("No dashboard URL")
-    base,token=url.split("/?token=")
-    opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    def req(path, body=None, auth=True):
-        headers={"X-AlonePerfs-Token":token,"Content-Type":"application/json"} if auth else {}
-        r=urllib.request.Request(base+path,data=json.dumps(body).encode() if body is not None else None,headers=headers)
-        with opener.open(r,timeout=15) as response:
-            return response.read()
-    assert b"ALONE" in req("/")
-    try:
-        req("/api/status",auth=False)
-    except urllib.error.HTTPError as e:
-        assert e.code == 403
-    else:
-        raise AssertionError("Unauthenticated API access")
-    data=json.loads(req("/api/status"))
-    assert data["phase"]=="idle",data
-    try:
-        req("/api/connect",{"transport":"INVALID"})
-    except urllib.error.HTTPError as e:
-        assert e.code == 400
-    else:
-        raise AssertionError("Invalid transport accepted")
-    assert json.loads(req("/api/shutdown",{}))["ok"]
-    p.wait(timeout=15)
-    assert p.returncode==0
-    print(f"PASS x86 PE / packaged server / token gate / invalid transport / shutdown: {exe.name}")
-finally:
-    if p.poll() is None:
-        p.kill()
-        p.wait(timeout=10)
+    assert f.read(2)==b"MZ"
+    f.seek(0x3c);off=struct.unpack("<I",f.read(4))[0]
+    f.seek(off);assert f.read(4)==b"PE\0\0"
+    assert struct.unpack("<H",f.read(2))[0]==0x14c,"Expected x86"
+    f.seek(off+24+68);assert struct.unpack("<H",f.read(2))[0]==2,"Expected Windows GUI subsystem"
+with tempfile.TemporaryDirectory() as d:
+    out=Path(d)/"native.json"
+    result=subprocess.run([str(exe),"--self-test",str(out)],timeout=50)
+    assert out.is_file(),"No native GUI test report"
+    data=json.loads(out.read_text(encoding="utf-8"));print(data)
+    assert result.returncode==0 and data["pass_"] and data["native_window"] and not data["hardware_contacted"]
+    assert data["map_count"]==10 and data["canvas_items"]>400
+assert not (exe.parent/"_internal"/"ui"/"index.html").exists(),"Legacy browser asset must not be bundled"
+print("PASS x86 GUI, native window, offline editing, undo, 3D, telemetry, bench dialog; no ECU contact")
