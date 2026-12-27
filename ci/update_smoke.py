@@ -1,0 +1,21 @@
+"""Exercise the packaged update helper on Windows, with a real installed app and setup."""
+from pathlib import Path
+import hashlib, json, shutil, subprocess, sys, tempfile, time
+installer=Path(sys.argv[1]).resolve();appdir=Path(sys.argv[2]).resolve()
+with tempfile.TemporaryDirectory(prefix="AlonePerfs update test ") as d:
+    root=Path(d);helper=root/"AlonePerfs_UpdateHelper.exe";setup=root/installer.name
+    shutil.copy2(appdir/helper.name,helper);shutil.copy2(installer,setup)
+    with setup.open("rb") as f:digest=hashlib.file_digest(f,"sha256").hexdigest()
+    # Parent surrogate holds a process alive briefly. Setup must wait for it.
+    for sha,expected in [("0"*64,False),(digest,True)]:
+        parent=subprocess.Popen([sys.executable,"-c","import time;time.sleep(2)"])
+        begin=time.monotonic()
+        result=subprocess.run([str(helper),"--parent",str(parent.pid),"--installer",str(setup),"--sha256",sha,
+            "--appdir",str(appdir),"--no-relaunch"],timeout=150)
+        parent.wait(timeout=10)
+        assert time.monotonic()-begin>=1.5
+        report=json.loads((root/"update-result.json").read_text(encoding="utf-8"))
+        print("Update helper result",report)
+        assert report["ok"] is expected and (result.returncode==0)==expected
+        assert (appdir/"AlonePerfs_Realtime_Tuner.exe").is_file()
+    print("PASS real silent setup, updater waits for parent and rejects tampered installer")

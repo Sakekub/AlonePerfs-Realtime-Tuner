@@ -1,4 +1,4 @@
-import math,unittest,tempfile,hashlib
+import math,unittest,tempfile,hashlib,json
 from pathlib import Path
 import appearance, updater
 from unittest.mock import patch
@@ -76,7 +76,7 @@ class DesktopModelTests(unittest.TestCase):
     def test_updater_selects_newer_only(self):
         self.assertEqual(updater.version_key("v0.3.0-build.7.1"),(0,3,0,7,1))
         self.assertIsNone(updater.version_key("latest"))
-        with patch("updater.current_key",return_value=(0,3,0,7,1)),patch("updater.gh",return_value='[{"tag_name":"v0.3.0-build.7.2","draft":false,"assets":[{"name":"AlonePerfs_Realtime_Tuner_v0.3_Setup_x86.exe"},{"name":"SHA256SUMS.txt"}]},{"tag_name":"v9.0.0-build.1.1","draft":true,"assets":[]}]'):
+        with patch("updater.current_key",return_value=(0,3,0,7,1)),patch("updater._json",return_value=json.loads('[{"tag_name":"v0.3.0-build.7.2","draft":false,"assets":[{"name":"AlonePerfs_Realtime_Tuner_v0.3_Setup_x86.exe"},{"name":"SHA256SUMS.txt"}]},{"tag_name":"v9.0.0-build.1.1","draft":true,"assets":[]}]')):
             self.assertEqual(updater.find_update(),("v0.3.0-build.7.2","AlonePerfs_Realtime_Tuner_v0.3_Setup_x86.exe"))
     def test_update_hash(self):
         with tempfile.TemporaryDirectory() as d:

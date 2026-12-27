@@ -1,4 +1,4 @@
-AlonePerfs Realtime Tuner Desktop v0.4
+AlonePerfs Realtime Tuner Desktop v0.5
 Windows x86 โปรแกรม Desktop จริง ไม่ต้องใช้ Browser
 แถบด้านบน Modern Title Bar, File / Edit / ECU / Datalog / Tools / Settings
 หากมีปัญหาแถบขอบหน้าต่าง ให้ปิด Modern borderless titlebar ใน Settings
@@ -23,4 +23,7 @@ CALID และ anchor ต้องตรง ถ้าปฏิเสธ/timeout
 Recovery: ตรวจ backup เท่านั้น ยังไม่เปิดคำสั่งกู้จริง Write ECU / RAM Write ยังล็อก
 
 ติดตั้ง official Tactrix Driver แยก ตัวติดตั้งยัง unsigned
-Check for Updates: ใช้ GitHub CLI ที่ล็อกอินบัญชีเจ้าของ repo ถ้าไม่มีให้ดาวน์โหลดจาก Releases
+Settings > Updates: ตรวจและดาวน์โหลดอัปเดตจาก Public GitHub อัตโนมัติ ไม่ต้อง Login หรือ GitHub CLI
+ตรวจ SHA-256 แล้วติดตั้งเงียบและเปิดโปรแกรมใหม่เมื่อยืนยัน (เลือกติดตั้งอัตโนมัติได้)
+ไม่ติดตั้งระหว่างต่อ ECU/Bench/Record หรือมี BIN/ตารางแก้ไข/Log ค้างอยู่
+Settings > Workspace editor: ลากย้าย/ปรับขนาดแผงบน grid, เลือกเกจ, preset และบันทึก layout

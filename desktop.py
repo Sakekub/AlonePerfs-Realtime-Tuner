@@ -1,11 +1,12 @@
 """AlonePerfs Windows desktop tuner. Native Tk window; no browser/HTTP service."""
-import argparse, csv, json, math, queue, threading, time, os, subprocess, webbrowser, traceback
+import argparse, csv, json, math, queue, threading, time, os, traceback
 from collections import deque
 from datetime import datetime, timezone
 from pathlib import Path
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox, colorchooser
-import appearance, updater
+import appearance, updater, workspace_layout
+from workspace_editor import WorkspaceEditor
 from build_info import VERSION, BUILD, ATTEMPT
 
 from logger_session import Session
@@ -69,7 +70,7 @@ def hex_color(t):
 def fmt(v,dp=0):return "—" if v is None else v if isinstance(v,str) else f"{v:.{dp}f}"
 
 class Desktop:
-    def __init__(self,root,simulation=True,preferences=None):
+    def __init__(self,root,simulation=True,preferences=None,auto_updates=True):
         self.root=root;self.prefs=appearance.load() if preferences is None else appearance.normalize(preferences);set_palette(self.prefs)
         self.root.title(f"AlonePerfs  /  Realtime Tuner  ·  {VERSION}")
         self.root.configure(bg=BG);self.root.geometry("1440x840");self.root.minsize(1150,690)
@@ -82,11 +83,13 @@ class Desktop:
         self.plot_dirty=True;self.last_plot=0;self.last_metric=0;self.last_rate=0;self.last_cursor=None;self.trace_cells={};self.trace_key=None;self.last_trace_time=0
         self.ui_frames=deque(maxlen=180);self.demo_samples=deque(maxlen=180)
         self.update_busy=False;self.updates=queue.Queue();self.settings=None;self.programming=None
+        self.update_text='';self.pending_update=None;self.update_manual=False;self.update_pct=0;self.auto_updates=auto_updates
         self.tab="File";self.chrome=Chrome(root,self.close)
         self._widgets()
         self.refresh_workspace();self.refresh_controls();self.root.protocol("WM_DELETE_WINDOW",self.close)
         self.shortcuts();self.chrome.set_enabled(self.prefs["modern_chrome"]);titlebar_theme(self.root,self.prefs)
         self.root.after(16,self.tick)
+        if self.auto_updates:self.root.after(1800,self.auto_check_updates)
 
     def _widgets(self):
         # Integrated application masthead and functional ribbon tabs.
@@ -194,7 +197,7 @@ class Desktop:
         grid=frame(right);grid.pack(fill="both",expand=True,padx=8,pady=(0,8))
         grid.columnconfigure(0,weight=1);grid.columnconfigure(1,weight=1)
         self.metric={}
-        for i,(k,name,unit,dp) in enumerate(METRICS):
+        for i,(k,name,unit,dp) in enumerate(v for v in METRICS if v[0] in self.prefs["telemetry_signals"]):
             tile=frame(grid,CARD,highlightthickness=1,highlightbackground=LINE);tile.grid(row=i//2,column=i%2,sticky="nsew",padx=3,pady=3)
             grid.rowconfigure(i//2,weight=1)
             label(tile,name,8,MUTED,CARD).pack(anchor="w",padx=8,pady=(7,0))
@@ -220,12 +223,20 @@ class Desktop:
         self.log_count=label(logbar,f"{len(self.log):,} samples",9,MUTED);self.log_count.pack(side="left",padx=10)
         button(logbar,"Log CSV",self.export_log).pack(side="right",padx=2)
         button(logbar,"Edit audit",self.export_audit).pack(side="right",padx=2)
+        if self.prefs["workspace"]:
+            for key,pane in (("explorer",side),("map",central),("telemetry",right),("graph",bottom)):
+                pane.grid_forget()
+                rect=self.prefs["workspace"][key]
+                if rect:
+                    x,y,w,h=rect
+                    pane.place(relx=x/24,rely=y/12,relwidth=w/24,relheight=h/12,x=3,y=3,width=-6,height=-6)
         foot=frame(self.root,BG);foot.pack(fill="x",padx=16,pady=(0,8))
         label(foot,"J2534 · Mode 01 READ ONLY  |  Offline reference / demo editing",9,MUTED,BG).pack(side="left")
         grip=tk.Canvas(foot,bg=BG,bd=0,highlightthickness=0,width=18,height=18,cursor="sizing")
         for i in (5,9,13):grip.create_line(i,17,17,i,fill=MUTED)
         grip.pack(side="right",padx=(4,0));grip.bind("<Button-1>",self.chrome.resize_begin);grip.bind("<B1-Motion>",self.chrome.resize);grip.bind("<ButtonRelease-1>",self.chrome.end)
         self.rate=label(foot,"Native desktop",9,MUTED,BG);self.rate.pack(side="right")
+        self.update_label=label(foot,self.update_text,9,ACCENT,BG);self.update_label.pack(side="left",padx=12)
 
     def select_tab(self,tab):
         self.tab=tab;self.draw_ribbon()
@@ -242,7 +253,7 @@ class Desktop:
             "ECU":[("program_btn","ECU Programming",self.open_programming),("bench_btn","RAM Bench",self.open_bench)],
             "Datalog":[("ribbon_rec","Record  R",self.record),("ribbon_pause","Pause  P",self.pause_plot),("ribbon_signals","Signals",self.choose_signals),("ribbon_log","Export CSV",self.export_log)],
             "Tools":[("ribbon_audit","Edit audit",self.export_audit),("program_alt","Firmware / SUM8",self.open_programming),("ribbon_map","Export map CSV",self.export_map)],
-            "Settings":[("appearance_btn","Appearance",self.open_settings),("update_btn","Check for updates",self.check_updates)],
+            "Settings":[("appearance_btn","Appearance",self.open_settings),("workspace_btn","Workspace editor",self.open_workspace_editor),("update_btn","Updates",self.open_update_settings)],
         }
         self.ribbon_buttons={}
         for name,title,fn in all_actions[self.tab]:
@@ -458,6 +469,7 @@ class Desktop:
         busy=self.phase in ("connecting","live","stopping") or bool(self.bench) or bool(self.programming)
         for name,b in self.ribbon_buttons.items():
             enable=not busy and not self.update_busy
+            if name=="update_btn":enable=not busy and not self.update_busy
             if name in ("save_btn","save_as_btn"):enable=enable and self.ws.raw is not None
             if name.startswith("edit_"):enable=self.ws.editable(self.mode,self.phase) and not self.bench and not self.programming
             if name.startswith("ribbon_") and name not in ("ribbon_audit","ribbon_map"):enable=not self.bench and not self.programming and not self.update_busy
@@ -555,42 +567,97 @@ class Desktop:
             try:appearance.save(data)
             except OSError as e:messagebox.showerror("Settings",str(e),parent=win);return
             win.destroy();self.settings=None;self.apply_preferences(data)
-        button(actions,"Restore default",lambda:apply(appearance.DEFAULT)).pack(side="left")
-        button(actions,"Apply & save",lambda:apply({k:v.get() for k,v in vars.items()}),True).pack(side="right")
+        button(actions,"Restore default",lambda:apply({**appearance.DEFAULT,"workspace_profiles":self.prefs["workspace_profiles"],"auto_update":self.prefs["auto_update"],"auto_install":self.prefs["auto_install"]})).pack(side="left")
+        button(actions,"Apply & save",lambda:apply({**self.prefs,**{k:v.get() for k,v in vars.items()},"workspace":None} if not self.prefs["workspace"] or any(vars[k].get()!=self.prefs[k] for k in ("sidebar","telemetry","plot","plot_position","sidebar_width","telemetry_width")) else {**self.prefs,**{k:v.get() for k,v in vars.items()}}),True).pack(side="right")
     def apply_preferences(self,data):
         self.cancel_inline();self.trace_cells.clear();self.trace_key=None;self.saved_transport=self.transport.get();self.prefs=appearance.normalize(data);set_palette(self.prefs)
         for child in self.root.winfo_children():child.destroy()
         self.root.configure(bg=BG);self._widgets();self.refresh_workspace();self.refresh_controls();self.chrome.set_enabled(self.prefs["modern_chrome"])
         self.update_metrics(self.data);self.draw_plot();titlebar_theme(self.root,self.prefs)
-    def check_updates(self):
-        if self.update_busy or self.bench or self.programming or self.phase in ("live","connecting","stopping"):return
-        self.update_busy=True;self.refresh_controls();self.message.config(text="Checking private GitHub releases…")
+    def open_workspace_editor(self):
+        if not self.update_idle() or self.update_busy:return
+        def apply(data):
+            try:appearance.save(data)
+            except OSError as e:messagebox.showerror("Workspace",str(e),parent=self.root);return
+            self.apply_preferences(data)
+        WorkspaceEditor(self.root,self.prefs,appearance.PALETTES[self.prefs["theme"]],apply)
+    def update_idle(self):
+        return not (self.closing or self.bench or self.programming or self.recording or self.phase in ("live","connecting","stopping"))
+    def update_safe_restart(self):
+        return self.update_idle() and not self.log and not self.ws.changes() and self.ws.raw is None and self.inline is None and not self.root.grab_current()
+    def set_update_text(self,text):
+        self.update_text=text
+        if hasattr(self,"update_label"):self.update_label.config(text=text)
+    def open_update_settings(self):
+        if self.update_busy:return
+        win=tk.Toplevel(self.root);win.title("Software updates");win.transient(self.root);win.configure(bg=BG);win.grab_set()
+        label(win,"AUTOMATIC UPDATES",16,ACCENT,BG).pack(anchor="w",padx=18,pady=(14,6))
+        label(win,f"Installed version: {VERSION} · Build {BUILD}.{ATTEMPT}",10,FG,BG).pack(anchor="w",padx=18)
+        label(win,"Public GitHub releases · no login needed",10,MUTED,BG).pack(anchor="w",padx=18,pady=5)
+        auto=tk.BooleanVar(value=self.prefs["auto_update"]);install=tk.BooleanVar(value=self.prefs["auto_install"])
+        for txt,var in (("Check and download automatically",auto),("Install and restart automatically when safe",install)):
+            tk.Checkbutton(win,text=txt,variable=var,bg=BG,fg=FG,selectcolor=CARD,activebackground=BG).pack(anchor="w",padx=18,pady=3)
+        label(win,"Updates are unsigned; SHA-256 is checked. No restart with connected ECU, logs, open BIN or edited tables.",9,MUTED,BG,wraplength=430,justify="left").pack(anchor="w",padx=18,pady=8)
+        def save(check=False):
+            data={**self.prefs,"auto_update":auto.get(),"auto_install":install.get()}
+            try:appearance.save(data)
+            except OSError as e:messagebox.showerror("Updates",str(e),parent=win);return
+            self.prefs=data;win.destroy()
+            if check:self.check_updates()
+        actions=frame(win,BG);actions.pack(fill="x",padx=18,pady=(4,14))
+        button(actions,"Save settings",save).pack(side="left")
+        button(actions,"Install downloaded update" if self.pending_update else "Check now",lambda:save(True),True).pack(side="right")
+    def auto_check_updates(self):
+        if self.closing:return
+        if self.prefs["auto_update"] and self.update_idle() and not self.root.grab_current():
+            if self.pending_update:
+                if self.prefs["auto_install"] and self.update_safe_restart():self.install_update(False)
+            elif not self.update_busy:self.check_updates(False)
+        self.root.after(30*60*1000,self.auto_check_updates)
+    def check_updates(self,manual=True):
+        if self.update_busy or not self.update_idle():return
+        if self.pending_update:
+            if manual:self.install_update(True)
+            return
+        self.update_manual=manual;self.update_busy=True;self.update_pct=0;self.refresh_controls()
+        self.set_update_text("Checking for updates…")
         def work():
-            try:self.updates.put(("check",updater.find_update()))
+            try:
+                found=updater.find_update()
+                if not found:self.updates.put(("current",None));return
+                tag,filename=found;self.updates.put(("downloading",tag))
+                def progress(n,total):self.update_pct=int(n*100/total)
+                self.updates.put(("ready",updater.download(tag,filename,progress)))
             except Exception as e:self.updates.put(("error",str(e)))
         threading.Thread(target=work,daemon=True).start();self.root.after(100,self.poll_update)
     def poll_update(self):
         if self.closing:return
         try:kind,value=self.updates.get_nowait()
-        except queue.Empty:self.root.after(100,self.poll_update);return
+        except queue.Empty:
+            if self.update_text.startswith("Downloading"):self.set_update_text(f"Downloading update · {self.update_pct}%")
+            self.root.after(100,self.poll_update);return
+        if kind=="downloading":
+            self.set_update_text(f"Downloading {value} · 0%");self.root.after(100,self.poll_update);return
         self.update_busy=False;self.refresh_controls()
         if kind=="error":
-            if messagebox.askyesno("Updates",str(value)+"\n\nOpen private Releases page manually?",parent=self.root):webbrowser.open(updater.RELEASES)
-        elif kind=="check":
-            if not value:messagebox.showinfo("Updates","No newer compatible release found.",parent=self.root);return
-            tag,filename=value
-            if not messagebox.askyesno("Update available",f"{tag}\nDownload and verify SHA-256? Installer is unsigned.",parent=self.root):return
-            self.update_busy=True;self.refresh_controls()
-            def work():
-                try:self.updates.put(("ready",updater.download(tag,filename)))
-                except Exception as e:self.updates.put(("error",str(e)))
-            threading.Thread(target=work,daemon=True).start();self.root.after(100,self.poll_update)
+            self.set_update_text("Update check failed · retry in Settings")
+            if self.update_manual:messagebox.showerror("Updates",value,parent=self.root)
+        elif kind=="current":
+            self.set_update_text("Up to date")
+            if self.update_manual:messagebox.showinfo("Updates","No newer release found.",parent=self.root)
         elif kind=="ready":
-            if messagebox.askyesno("Verified installer",f"SHA-256 matched release manifest.\n{value.name}\nClose tuner and start installer now? Save any edits/logs first.",parent=self.root):
-                if self.bench or self.phase in ("live","connecting","stopping"):messagebox.showwarning("Busy","Disconnect before installing.",parent=self.root);return
-                if os.name=="nt":
-                    try:subprocess.Popen([str(value)]);self.close()
-                    except OSError as e:messagebox.showerror("Installer",str(e),parent=self.root)
+            self.pending_update=value;self.set_update_text("Update ready · Settings → Updates")
+            if self.prefs["auto_install"] and self.update_safe_restart():self.install_update(False)
+            elif self.update_manual or self.update_safe_restart():self.install_update(True)
+    def install_update(self,confirm=True):
+        if not self.pending_update or not self.update_idle():return
+        if not self.update_safe_restart():
+            messagebox.showinfo("Update ready","Save/export your work and restart the tuner without open BIN, changed tables or recorded logs before installing. Update will not discard your work.",parent=self.root);return
+        if confirm and not messagebox.askyesno("Update ready","SHA-256 verified. The unsigned installer will close and restart the tuner automatically. Install now?",parent=self.root):return
+        try:
+            updater.launch_install(self.pending_update)
+            self.close()
+        except Exception as e:messagebox.showerror("Update installer",str(e),parent=self.root)
     def connect(self):
         if self.update_busy or self.bench or self.programming or self.phase in ("live","connecting","stopping"):return
         if not messagebox.askyesno("Read-only ECU","Close HDS / WinOLS / PCMflash first. Use stationary ignition ON.\nConnect in OBD read-only mode?",parent=self.root):return
@@ -601,6 +668,7 @@ class Desktop:
         self.session.disconnect();self.phase="stopping";self.recording=False;self.rec_btn.config(text="Record [R]");self.data={};self.refresh_controls()
     def update_metrics(self,data):
         for k,_,_,dp in METRICS:
+            if k not in self.metric:continue
             v=data.get(k);self.metric[k].config(text=fmt(v,dp),fg=TEAL if k=="loop" and v=="CLOSED" else FG)
     def add_sample(self,data,stamp,source,raw=None):
         now=time.monotonic();self.lastsample=now;self.data=dict(data)
@@ -726,7 +794,7 @@ class Desktop:
             try:Path(path).write_text(json.dumps({"sourceHash":self.ws.sha,"note":"Offline simulation edits only; not ECU write data","changes":self.ws.changes()},indent=2),encoding="utf-8")
             except OSError as e:messagebox.showerror("Audit",str(e),parent=self.root)
     def open_bench(self):
-        if self.bench or self.phase in ("live","connecting","stopping"):return
+        if self.update_busy or self.bench or self.phase in ("live","connecting","stopping"):return
         self.bench=BenchWindow(self);self.refresh_controls()
     def close(self):
         if self.programming:
@@ -817,7 +885,7 @@ def main():
         try:
             stage("Tk init");root=tk.Tk()
             root.report_callback_exception=lambda typ,val,tb:callback_errors.append("".join(traceback.format_exception(typ,val,tb)))
-            stage("Desktop init");app=Desktop(root,simulation=not args.bench_probe,preferences=appearance.DEFAULT)
+            stage("Desktop init");app=Desktop(root,simulation=not args.bench_probe,preferences=appearance.DEFAULT,auto_updates=False)
             stage("Initial layout");root.update_idletasks();root.update();result["native_window"]=bool(root.winfo_exists() and root.winfo_viewable())
             assert result["native_window"] and app.canvas.winfo_width()>100
             assert app.ws.active.rows==20 and app.ws.active.bits=="16-bit BE"
@@ -851,15 +919,22 @@ def main():
             app.plot_keys={"rpm","ign"};app.draw_plot()
             assert app.metric["rpm"].cget("text")=="1000"
             app.prefs["trace_delay_ms"]=0;app.update_map_cursor();assert app.canvas.find_withtag("cursor")
+            stage("Workspace");custom={**appearance.DEFAULT,"workspace":workspace_layout.PRESETS["Datalog"],"telemetry_signals":["rpm","map","tps"]}
+            app.apply_preferences(custom);root.update_idletasks()
+            assert set(app.metric)=={"rpm","map","tps"} and app.canvas.winfo_width()>100
+            assert app.plot.winfo_rooty()<app.canvas.winfo_rooty()
+            app.open_workspace_editor();root.update_idletasks()
+            editor=next(w for w in root.winfo_children() if isinstance(w,tk.Toplevel) and "Workspace Editor" in w.title());editor.destroy()
+            app.apply_preferences(appearance.DEFAULT);root.update_idletasks()
             stage("Bench");app.open_bench();root.update();assert app.bench and not app.bench.running;app.bench.close()
             if callback_errors:raise RuntimeError(callback_errors[0])
-            result.update(pass_=True, map_count=len(app.ws.maps), canvas_items=len(app.canvas.find_all()),keyboard_edit=True,interpolate=True,theme_switch=True,record_pause=True,sd_demo=True,ribbon_tabs=True,programming_locked=True,modern_chrome=app.chrome.enabled,trace=True)
+            result.update(pass_=True, map_count=len(app.ws.maps), canvas_items=len(app.canvas.find_all()),keyboard_edit=True,interpolate=True,theme_switch=True,record_pause=True,sd_demo=True,ribbon_tabs=True,programming_locked=True,modern_chrome=app.chrome.enabled,trace=True,workspace_editor=True)
         except Exception as e:result.update(pass_=False,error=str(e),traceback=traceback.format_exc(),callback_errors=callback_errors[:3])
         finally:
             args.self_test.write_text(json.dumps(result),encoding="utf-8")
             if root:root.destroy()
         return 0 if result.get("pass_") else 1
-    root=tk.Tk();app=Desktop(root,simulation=not args.bench_probe)
+    root=tk.Tk();app=Desktop(root,simulation=not args.bench_probe,auto_updates=not args.bench_probe)
     if args.bench_probe:root.after(100,app.open_bench)
     root.mainloop();return 0
 

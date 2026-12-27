@@ -1,0 +1,57 @@
+import hashlib, io, shutil, tempfile, unittest
+from unittest.mock import patch
+from urllib import request
+from pathlib import Path
+import appearance, updater, workspace_layout as layout, update_worker
+
+class UpdateTests(unittest.TestCase):
+    def fixtures(self):
+        tag="v9.5.0-build.1.1";name=updater.installer_name(updater.version_key(tag));data=b"installer"
+        manifest=(hashlib.sha256(data).hexdigest()+"  "+name+"\n").encode()
+        release={"tag_name":tag,"draft":False,"assets":[{"name":name,"id":1,"size":len(data)},{"name":"SHA256SUMS.txt","id":2,"size":len(manifest)}]}
+        return tag,name,data,manifest,release
+    def test_public_download_verified(self):
+        tag,name,data,manifest,release=self.fixtures()
+        with patch("updater._json",return_value=release),patch("updater._open",side_effect=[io.BytesIO(manifest),io.BytesIO(data)]) as op:
+            path=updater.download(tag,name)
+            try:
+                self.assertEqual(path.read_bytes(),data)
+                self.assertEqual(op.call_args_list[1].args[0],updater.RELEASES+"/download/"+tag+"/"+name)
+            finally:shutil.rmtree(path.parent)
+    def test_tamper_and_size_rejected(self):
+        tag,name,data,manifest,release=self.fixtures()
+        for payload in (b"tampered!",b"short"):
+            with patch("updater._json",return_value=release),patch("updater._open",side_effect=[io.BytesIO(manifest),io.BytesIO(payload)]):
+                with self.assertRaises(ValueError):updater.download(tag,name)
+    def test_downgrade_rejected(self):
+        with patch("updater.current_key",return_value=(9,5,0,2,1)):
+            with self.assertRaises(ValueError):updater.download("v9.5.0-build.1.1","AlonePerfs_Realtime_Tuner_v9.5_Setup_x86.exe")
+    def test_redirect_rejects_non_github(self):
+        req=request.Request(updater.RELEASES)
+        with self.assertRaises(RuntimeError):updater.AssetRedirect().redirect_request(req,None,302,"",{},"https://example.com/a")
+        with self.assertRaises(RuntimeError):updater.AssetRedirect().redirect_request(req,None,302,"",{},"http://github.com/a")
+    def test_worker_rejects_tampered(self):
+        tag,name,data,manifest,release=self.fixtures()
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);setup=root/name;setup.write_bytes(data)
+            (root/"AlonePerfs_Realtime_Tuner.exe").touch();(root/"Uninstall.exe").touch()
+            update_worker.validate(setup,hashlib.sha256(data).hexdigest(),root)
+            with self.assertRaises(ValueError):update_worker.validate(setup,"0"*64,root)
+class LayoutTests(unittest.TestCase):
+    def test_presets(self):
+        for name,value in layout.PRESETS.items():self.assertEqual(layout.normalize(value),value,name)
+    def test_collisions_and_bounds(self):
+        p=layout.PRESETS["Tuning"]
+        self.assertIsNone(layout.move(p,"map",[0,0,15,8]))
+        self.assertIsNone(layout.move(p,"map",[4,0,6,8]))
+        self.assertIsNone(layout.move(p,"map",None))
+        self.assertIsNone(layout.move(p,"graph",[4,9,15,4]))
+        self.assertIsNotNone(layout.move(p,"explorer",None))
+    def test_persistence(self):
+        with tempfile.TemporaryDirectory() as d:
+            path=Path(d)/"pref.json";p=layout.PRESETS["Datalog"]
+            appearance.save({**appearance.DEFAULT,"workspace":p,"workspace_profiles":{"Track":p},"telemetry_signals":["rpm","map"],"auto_install":True},path)
+            got=appearance.load(path)
+            self.assertEqual(got["workspace"],p);self.assertEqual(got["workspace_profiles"],{"Track":p})
+            self.assertEqual(got["telemetry_signals"],["rpm","map"]);self.assertTrue(got["auto_install"])
+if __name__=="__main__":unittest.main()

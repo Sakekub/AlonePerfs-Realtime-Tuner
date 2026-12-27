@@ -1,10 +1,12 @@
-# AlonePerfs Realtime Tuner Desktop v0.4
+# AlonePerfs Realtime Tuner Desktop v0.5
 Native x86 Windows desktop without browser or localhost. Modern masthead with optional borderless titlebar, custom controls, real File/Edit/ECU/Datalog/Tools/Settings tabs; toggle native titlebar in settings if needed. Light/Gray/Dark with persistent layout.
 - Demo starts with RNA Y330 SD Direct PW Low/High 16-bit 20×20. RB7 Z530 SD and separate stock Fuel 8-bit profile available. Actual locked archive axes, blank zero values; candidate scaling only; no firmware writes. Edit with keyboard, PgUp/PgDn step, I interpolation, CSV, undo and 2D/3D. Adjustable map trace delay 0–2000 ms, color and 100–5000 ms trail; simulation only.
 - F3 read-only connect/disconnect, R record, P graph pause/review, select signals. Real sample rates not measured.
 - ECU tab: exact-stock preflight, full-file offline SUM8 verify/correct draft, experimental physical J2534 ISO15765 CALID/read probe and two-pass full read only if the probe succeeds. Recovery backup review, no recovery execution.
 - Both stock files match SUM8 zero; only byte 0x8400 correctable, new filename suffix _SUM8_UNVERIFIED_FLASH.bin and report. No proof of other ECU checksums/CVN/signatures. Firmware patching, write ECU, and RAM write remain locked. See bench/FLASH_PHASE3.md.
-- Check for Updates requires authenticated GitHub CLI for private releases; validates release manifest SHA256, user confirms installation. Unsigned. Official Tactrix driver installed separately.
+- Settings → Updates checks public GitHub releases at start and every 30 minutes when idle, downloads and validates SHA-256, then offers installation and restart. Optional hands-free install when idle and no log, BIN or edited map is open. No GitHub CLI or account needed. Unsigned; SHA-256 is integrity checking, not code signing. Official Tactrix driver installed separately.
 
-Source tests: python -m unittest test_tuner.py test_bench_probe.py test_desktop_model.py test_flash_preflight.py
+Settings → Workspace editor: drag and resize non-overlapping panels on a 24×12 grid; choose presets, save named layouts and select telemetry values. Apply & save persists the arrangement.
+
+Source tests: python -m unittest test_tuner.py test_bench_probe.py test_desktop_model.py test_flash_preflight.py test_update_layout.py
 Windows CI checks x86 GUI, SD maps, ribbon, trace, themes, demo edits, locked programming and installer roundtrip. No actual ECU contacted by CI.

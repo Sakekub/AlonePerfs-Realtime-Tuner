@@ -35,7 +35,7 @@ jobs:
         run: |
           python -c "import struct; assert struct.calcsize('P') == 4"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python -m unittest test_tuner.py test_bench_probe.py test_desktop_model.py test_flash_preflight.py -v
+          python -m unittest test_tuner.py test_bench_probe.py test_desktop_model.py test_flash_preflight.py test_update_layout.py -v
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python desktop.py --self-test "$env:RUNNER_TEMP\source-native.json"
           $sourceStatus = $LASTEXITCODE
@@ -49,12 +49,15 @@ jobs:
           python -m pip install --disable-pip-version-check "pyinstaller==6.16.0"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           @"
-          VERSION = "0.4.0"
+          VERSION = "0.5.0"
           BUILD = $env:GITHUB_RUN_NUMBER
           ATTEMPT = $env:GITHUB_RUN_ATTEMPT
           "@ | Set-Content -Encoding ascii build_info.py
           python -m PyInstaller --noconfirm --clean --onedir --windowed --name AlonePerfs_Realtime_Tuner desktop.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m PyInstaller --noconfirm --clean --onefile --windowed --name AlonePerfs_UpdateHelper update_worker.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item dist/AlonePerfs_UpdateHelper.exe dist/AlonePerfs_Realtime_Tuner/
           python ci/smoke_test.py dist/AlonePerfs_Realtime_Tuner/AlonePerfs_Realtime_Tuner.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Compile installer
@@ -74,10 +77,14 @@ jobs:
       - name: Install and smoke-test
         shell: pwsh
         run: |
-          $setup = (Resolve-Path "release\AlonePerfs_Realtime_Tuner_v0.4_Setup_x86.exe").Path
+          $setup = (Resolve-Path "release\AlonePerfs_Realtime_Tuner_v0.5_Setup_x86.exe").Path
           $appdir = Join-Path $env:RUNNER_TEMP "AlonePerfs-tuner-test"
           $p = Start-Process -FilePath $setup -ArgumentList "/S /D=$appdir" -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "Setup failed: $($p.ExitCode)" }
+          python ci/smoke_test.py "$appdir\AlonePerfs_Realtime_Tuner.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python ci/update_smoke.py "$setup" "$appdir"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python ci/smoke_test.py "$appdir\AlonePerfs_Realtime_Tuner.exe"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $uninstaller = Get-Item "$appdir\Uninstall.exe"
@@ -87,15 +94,15 @@ jobs:
           if (Test-Path "$appdir\AlonePerfs_Realtime_Tuner.exe") { throw "EXE remains after uninstall" }
           $hash = (Get-FileHash -Algorithm SHA256 $setup).Hash.ToLowerInvariant()
           "$hash  $(Split-Path $setup -Leaf)" | Set-Content -Encoding ascii "release\SHA256SUMS.txt"
-      - name: Publish installer to private repository release
+      - name: Publish installer to public repository release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = "v0.4.0-build.$env:GITHUB_RUN_NUMBER.$env:GITHUB_RUN_ATTEMPT"
-          $installer = "release/AlonePerfs_Realtime_Tuner_v0.4_Setup_x86.exe"
-          $notes = "Native Windows x86. Modern optional borderless masthead/ribbon tabs, refined light/dark skin, 20x20 U16 SD PW demo tables extracted as blank axes only, adjustable map trace delay/color/hold. Experimental J2534 ISO15765 read-only CALID and ROM probe, two-pass full read conditional on positive exact probe. SUM8 offline correction for exact known stock references with protected-region checks; other checksum/CVN/signature not verified. Recovery backup review only: ECU write/recovery execution remains locked. Official Tactrix driver separate. Unsigned prerelease; hardware transport not tested."
-          gh release create $tag $installer "release/SHA256SUMS.txt" --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --title "AlonePerfs Realtime Tuner Desktop v0.4 x86 (Build $env:GITHUB_RUN_NUMBER)" --notes "$notes" --prerelease
+          $tag = "v0.5.0-build.$env:GITHUB_RUN_NUMBER.$env:GITHUB_RUN_ATTEMPT"
+          $installer = "release/AlonePerfs_Realtime_Tuner_v0.5_Setup_x86.exe"
+          $notes = "Native Windows x86. Public release auto-check/download, SHA-256 verification, separate silent update helper with restart, optional automatic install when idle and no unsaved workspace. Native custom workspace panel drag/resize and saved layouts, telemetry selection. Modern optional borderless masthead/ribbon tabs, refined light/dark skin, 20x20 U16 SD PW demo tables extracted as blank axes only, adjustable map trace delay/color/hold. Experimental J2534 ISO15765 read-only CALID and ROM probe, two-pass full read conditional on positive exact probe. SUM8 offline correction for exact known stock references with protected-region checks; other checksum/CVN/signature not verified. Recovery backup review only: ECU write/recovery execution remains locked. Official Tactrix driver separate. Unsigned prerelease; hardware transport not tested."
+          gh release create $tag $installer "release/SHA256SUMS.txt" --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --title "AlonePerfs Realtime Tuner Desktop v0.5 x86 (Build $env:GITHUB_RUN_NUMBER)" --notes "$notes" --prerelease
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           gh release view $tag --repo "$env:GITHUB_REPOSITORY" --json url,tagName,assets
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -103,7 +110,7 @@ jobs:
           New-Item -ItemType Directory -Force $verifyDir | Out-Null
           gh release download $tag --repo "$env:GITHUB_REPOSITORY" --pattern "*.exe" --dir "$verifyDir"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $downloaded = Join-Path $verifyDir "AlonePerfs_Realtime_Tuner_v0.4_Setup_x86.exe"
+          $downloaded = Join-Path $verifyDir "AlonePerfs_Realtime_Tuner_v0.5_Setup_x86.exe"
           $sourceHash = (Get-FileHash -Algorithm SHA256 $installer).Hash
           $downloadHash = (Get-FileHash -Algorithm SHA256 $downloaded).Hash
           if ($downloadHash -ne $sourceHash) { throw "Uploaded installer checksum mismatch" }

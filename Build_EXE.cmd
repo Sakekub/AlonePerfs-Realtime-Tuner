@@ -22,5 +22,9 @@ if errorlevel 1 (
  pause
  exit /b 1
 )
+py -3-32 -m PyInstaller --noconfirm --clean --onefile --windowed --name AlonePerfs_UpdateHelper update_worker.py
+if errorlevel 1 exit /b 1
+copy /y "dist\AlonePerfs_UpdateHelper.exe" "dist\AlonePerfs_Realtime_Tuner\AlonePerfs_UpdateHelper.exe"
+if errorlevel 1 exit /b 1
 echo EXE built: dist\AlonePerfs_Realtime_Tuner\AlonePerfs_Realtime_Tuner.exe
 pause
