@@ -37,6 +37,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m unittest test_tuner.py test_bench_probe.py test_desktop_model.py test_flash_preflight.py -v
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python desktop.py --self-test "$env:RUNNER_TEMP\source-native.json"
+          $sourceStatus = $LASTEXITCODE
+          Get-Content "$env:RUNNER_TEMP\source-native.json"
+          if ($sourceStatus -ne 0) { exit $sourceStatus }
           node test_ui_logic.js
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Bundle executable

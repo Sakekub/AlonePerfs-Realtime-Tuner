@@ -1,5 +1,5 @@
 """AlonePerfs Windows desktop tuner. Native Tk window; no browser/HTTP service."""
-import argparse, csv, json, math, queue, threading, time, os, subprocess, webbrowser
+import argparse, csv, json, math, queue, threading, time, os, subprocess, webbrowser, traceback
 from collections import deque
 from datetime import datetime, timezone
 from pathlib import Path
@@ -809,21 +809,27 @@ class BenchWindow:
 def main():
     p=argparse.ArgumentParser();p.add_argument("--bench-probe",action="store_true")
     p.add_argument("--self-test",type=Path,help="GUI simulation smoke test report path; never contacts ECU")
-    args=p.parse_args();root=tk.Tk();app=Desktop(root,simulation=not args.bench_probe,preferences=appearance.DEFAULT if args.self_test else None)
+    args=p.parse_args()
     if args.self_test:
-        result={"native_window":False,"hardware_contacted":False}
+        result={"native_window":False,"hardware_contacted":False};root=None;callback_errors=[]
+        def stage(name):
+            result["stage"]=name;args.self_test.write_text(json.dumps(result),encoding="utf-8")
         try:
-            root.update_idletasks();root.update();result["native_window"]=bool(root.winfo_exists() and root.winfo_viewable())
+            stage("Tk init");root=tk.Tk()
+            root.report_callback_exception=lambda typ,val,tb:callback_errors.append("".join(traceback.format_exception(typ,val,tb)))
+            stage("Desktop init");app=Desktop(root,simulation=not args.bench_probe,preferences=appearance.DEFAULT)
+            stage("Initial layout");root.update_idletasks();root.update();result["native_window"]=bool(root.winfo_exists() and root.winfo_viewable())
             assert result["native_window"] and app.canvas.winfo_width()>100
             assert app.ws.active.rows==20 and app.ws.active.bits=="16-bit BE"
             assert set(app.ws.active.cells)=={0.0}
-            app.ws.select(19,19,19,19);app.ws.edit("set",2.123);assert app.ws.active.cells[-1]==2.123;app.ws.revert()
+            stage("SD demo");app.ws.select(19,19,19,19);app.ws.edit("set",2.123);assert app.ws.active.cells[-1]==2.123;app.ws.revert()
             app.ws.demo("RB7-Z530 SD PW");app.refresh_workspace();assert app.ws.active.offset==0x7EF00
+            stage("Ribbon tabs");
             for tab in ("File","Edit","ECU","Datalog","Tools","Settings"):app.select_tab(tab);root.update_idletasks()
             assert app.tabs.keys()=={"File","Edit","ECU","Datalog","Tools","Settings"}
-            app.select_tab("ECU");app.open_programming();root.update_idletasks()
+            stage("Programming panel");app.select_tab("ECU");app.open_programming();root.update_idletasks()
             assert app.programming.buttons["write"].cget("state")=="disabled";app.programming.close()
-            app.select_tab("File");app.reset_demo("Stock Honda");root.update_idletasks()
+            stage("Stock demo");app.select_tab("File");app.reset_demo("Stock Honda");root.update_idletasks()
             app.ws.select(1,2,2,3);app.edit("plus");assert len(app.ws.changes())==4
             app.edit("undo");assert not app.ws.changes()
             app.set_view("3D");root.update();assert len(app.canvas.find_all())>100
@@ -837,20 +843,23 @@ def main():
             app.ws.select(0,0,0,2);app.ws.paste_text("0.9\t1.2\t1.1");app.interpolate()
             assert app.ws.active.cells[1]==1.0
             app.ws.revert();app.ws.revert();assert not app.ws.changes()
-            app.apply_preferences({**appearance.DEFAULT,"theme":"Dark"});root.update_idletasks();assert app.root.cget("bg")==appearance.PALETTES["Dark"][0]
+            stage("Themes");app.apply_preferences({**appearance.DEFAULT,"theme":"Dark"});root.update_idletasks();assert app.root.cget("bg")==appearance.PALETTES["Dark"][0]
             app.apply_preferences(appearance.DEFAULT);root.update_idletasks()
-            app.record();app.add_sample({"rpm":1000,"map":40,"tps":10},"test","simulation")
+            stage("Record / trace");app.record();app.add_sample({"rpm":1000,"map":40,"tps":10},"test","simulation")
             app.update_metrics(app.data);app.pause_plot();assert app.plot_frozen and app.recording and app.review
             app.pause_plot();app.record();assert not app.recording
             app.plot_keys={"rpm","ign"};app.draw_plot()
             assert app.metric["rpm"].cget("text")=="1000"
             app.prefs["trace_delay_ms"]=0;app.update_map_cursor();assert app.canvas.find_withtag("cursor")
-            app.open_bench();root.update();assert app.bench and not app.bench.running;app.bench.close()
+            stage("Bench");app.open_bench();root.update();assert app.bench and not app.bench.running;app.bench.close()
+            if callback_errors:raise RuntimeError(callback_errors[0])
             result.update(pass_=True, map_count=len(app.ws.maps), canvas_items=len(app.canvas.find_all()),keyboard_edit=True,interpolate=True,theme_switch=True,record_pause=True,sd_demo=True,ribbon_tabs=True,programming_locked=True,modern_chrome=app.chrome.enabled,trace=True)
-        except Exception as e:result.update(pass_=False,error=str(e))
+        except Exception as e:result.update(pass_=False,error=str(e),traceback=traceback.format_exc(),callback_errors=callback_errors[:3])
         finally:
-            args.self_test.write_text(json.dumps(result),encoding="utf-8");root.destroy()
+            args.self_test.write_text(json.dumps(result),encoding="utf-8")
+            if root:root.destroy()
         return 0 if result.get("pass_") else 1
+    root=tk.Tk();app=Desktop(root,simulation=not args.bench_probe)
     if args.bench_probe:root.after(100,app.open_bench)
     root.mainloop();return 0
 

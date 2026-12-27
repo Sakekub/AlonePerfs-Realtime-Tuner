@@ -11,7 +11,10 @@ with exe.open("rb") as f:
     f.seek(off+24+68);assert struct.unpack("<H",f.read(2))[0]==2,"Expected Windows GUI subsystem"
 with tempfile.TemporaryDirectory() as d:
     out=Path(d)/"native.json"
-    result=subprocess.run([str(exe),"--self-test",str(out)],timeout=50)
+    try:result=subprocess.run([str(exe),"--self-test",str(out)],timeout=50)
+    except subprocess.TimeoutExpired:
+        if out.exists():print(out.read_text(encoding="utf-8"))
+        raise
     assert out.is_file(),"No native GUI test report"
     data=json.loads(out.read_text(encoding="utf-8"));print(data)
     assert result.returncode==0 and data["pass_"] and data["native_window"] and not data["hardware_contacted"]
