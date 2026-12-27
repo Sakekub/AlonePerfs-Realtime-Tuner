@@ -88,8 +88,8 @@ def main():
     p=argparse.ArgumentParser()
     p.add_argument("--no-browser",action="store_true")
     p.add_argument("--port",type=int,default=0)
-    p.add_argument("--bench-probe",action="store_true",help="Isolated Y330 read-only RAM probe")
-    p.add_argument("--bin",type=Path,help="Original reference Y330 BIN")
+    p.add_argument("--bench-probe",action="store_true",help="Isolated RNA Y330 / RB7 Z530 read-only RAM probe")
+    p.add_argument("--bin",type=Path,help="Exact original Y330 or Z530 reference BIN")
     p.add_argument("--report",type=Path,help="New JSON probe report path")
     args=p.parse_args()
     if args.bench_probe:
