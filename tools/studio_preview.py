@@ -20,7 +20,10 @@ def capture(root,path):
     # On CI the virtual screen is often only 1024x768. PrintWindow of a
     # larger Tk canvas leaves off-screen pixels black. Capture each visible
     # tile at a verified window position and stitch a single native frame.
-    sw,sh=u.GetSystemMetrics(0),u.GetSystemMetrics(1)
+    work=W.RECT()
+    if not u.SystemParametersInfoW(0x0030,0,C.byref(work),0):raise RuntimeError("Cannot get desktop work area")
+    sw,sh=work.right-work.left,work.bottom-work.top
+    origin_x,origin_y=work.left,work.top
     pos=setup(u,"SetWindowPos",[W.HWND,W.HWND,C.c_int,C.c_int,C.c_int,C.c_int,W.UINT],W.BOOL)
     getrect=setup(u,"GetWindowRect",[W.HWND,C.POINTER(W.RECT)],W.BOOL)
     getdc=setup(u,"GetDC",[W.HWND],W.HDC)
@@ -36,14 +39,14 @@ def capture(root,path):
     for oy in range(0,height,sh):
         for ox in range(0,width,sw):
             tw,th=min(sw,width-ox),min(sh,height-oy)
-            if not pos(hwnd,W.HWND(-1),-ox,-oy,0,0,0x0011):raise RuntimeError("Could not reposition preview")
+            if not pos(hwnd,W.HWND(-1),origin_x-ox,origin_y-oy,0,0,0x0011):raise RuntimeError("Could not reposition preview")
             root.update();time.sleep(.15);root.update()
             actual=W.RECT();getrect(hwnd,C.byref(actual))
-            if (actual.left,actual.top)!=(-ox,-oy) or actual.right-actual.left!=width or actual.bottom-actual.top!=height:
+            if (actual.left,actual.top)!=(origin_x-ox,origin_y-oy) or actual.right-actual.left!=width or actual.bottom-actual.top!=height:
                 raise RuntimeError(f"Window position changed: {actual.left},{actual.top}, expected {-ox},{-oy}")
             dc=getdc(None);mem=create_dc(dc);bmp=create_bitmap(dc,tw,th);old=select(mem,bmp)
             try:
-                if not bitblt(mem,0,0,tw,th,dc,0,0,0x00CC0020|0x40000000):raise RuntimeError("BitBlt failed")
+                if not bitblt(mem,0,0,tw,th,dc,origin_x,origin_y,0x00CC0020|0x40000000):raise RuntimeError("BitBlt failed")
                 select(mem,old)
                 info=C.create_string_buffer(struct.pack("<IiiHHIIiiII",40,tw,-th,1,32,0,tw*th*4,0,0,0,0))
                 pixels=C.create_string_buffer(tw*th*4)
