@@ -1,0 +1,303 @@
+[
+  {
+    "profile": "RNA-Y330",
+    "sha256": "9ec10d4500fea5fa7df89d614ae91741c0dad2e5724b829438f5241023673479",
+    "size_bytes": 1048576,
+    "ram_start": "0xFFFF0000",
+    "ram_end_inclusive": "0xFFFFBFFF",
+    "ram_bytes": 49152,
+    "literal32_unique_targets": 4475,
+    "pc_relative32_unique_targets": 3366,
+    "pc_relative32_matches": 9978,
+    "pc_relative16_possible_targets": 1287,
+    "pc_relative16_matches": 3010,
+    "reset_and_ranges": {
+      "reset_pc": "0x00003370",
+      "reset_sp": "0xFFFF1000",
+      "startup_test_start": "0xFFFF0000",
+      "startup_test_end": "0xFFFF1000",
+      "startup_test_pattern_pcs": [
+        "0x000033DA",
+        "0x000033E4"
+      ],
+      "range_table_rom": "0x0001CA98",
+      "range_table_words": [
+        "0xFFFF1000",
+        "0xFFFF7AD4",
+        "0xFFFFBFFC",
+        "0xFFFFBFFE",
+        "0xFFFFB700",
+        "0xFFFFB829",
+        "0xFFFF9000",
+        "0xFFFFB00A",
+        "0xFFFFB82C",
+        "0xFFFFBFF8"
+      ],
+      "range_reference_code": [
+        "0x0001CF04",
+        "0x0001CF08",
+        "0x0001CF78",
+        "0x0001CF7C"
+      ]
+    },
+    "reference_gaps": [
+      {
+        "start": "0xFFFF8001",
+        "end_inclusive": "0xFFFF8FFF",
+        "bytes": 4095,
+        "raw_32bit_targets": 0,
+        "status": "UNQUALIFIED_DO_NOT_WRITE",
+        "possible_sign_extended_targets": 92,
+        "overlaps_other_startup_range_information": null
+      }
+    ],
+    "pages": [
+      {
+        "start": "0xFFFF0000",
+        "end_inclusive": "0xFFFF0FFF",
+        "raw32_unique": 33,
+        "pc32_unique": 2,
+        "pc16_possible_unique": 0
+      },
+      {
+        "start": "0xFFFF1000",
+        "end_inclusive": "0xFFFF1FFF",
+        "raw32_unique": 49,
+        "pc32_unique": 44,
+        "pc16_possible_unique": 0
+      },
+      {
+        "start": "0xFFFF2000",
+        "end_inclusive": "0xFFFF2FFF",
+        "raw32_unique": 953,
+        "pc32_unique": 915,
+        "pc16_possible_unique": 0
+      },
+      {
+        "start": "0xFFFF3000",
+        "end_inclusive": "0xFFFF3FFF",
+        "raw32_unique": 524,
+        "pc32_unique": 515,
+        "pc16_possible_unique": 0
+      },
+      {
+        "start": "0xFFFF4000",
+        "end_inclusive": "0xFFFF4FFF",
+        "raw32_unique": 1030,
+        "pc32_unique": 990,
+        "pc16_possible_unique": 0
+      },
+      {
+        "start": "0xFFFF5000",
+        "end_inclusive": "0xFFFF5FFF",
+        "raw32_unique": 238,
+        "pc32_unique": 238,
+        "pc16_possible_unique": 0
+      },
+      {
+        "start": "0xFFFF6000",
+        "end_inclusive": "0xFFFF6FFF",
+        "raw32_unique": 124,
+        "pc32_unique": 124,
+        "pc16_possible_unique": 0
+      },
+      {
+        "start": "0xFFFF7000",
+        "end_inclusive": "0xFFFF7FFF",
+        "raw32_unique": 602,
+        "pc32_unique": 520,
+        "pc16_possible_unique": 0
+      },
+      {
+        "start": "0xFFFF8000",
+        "end_inclusive": "0xFFFF8FFF",
+        "raw32_unique": 1,
+        "pc32_unique": 0,
+        "pc16_possible_unique": 93
+      },
+      {
+        "start": "0xFFFF9000",
+        "end_inclusive": "0xFFFF9FFF",
+        "raw32_unique": 118,
+        "pc32_unique": 1,
+        "pc16_possible_unique": 382
+      },
+      {
+        "start": "0xFFFFA000",
+        "end_inclusive": "0xFFFFAFFF",
+        "raw32_unique": 758,
+        "pc32_unique": 4,
+        "pc16_possible_unique": 679
+      },
+      {
+        "start": "0xFFFFB000",
+        "end_inclusive": "0xFFFFBFFF",
+        "raw32_unique": 45,
+        "pc32_unique": 13,
+        "pc16_possible_unique": 133
+      }
+    ],
+    "qualified_free_bytes": 0,
+    "live_write_enabled": false,
+    "limitations": "Two-byte aligned raw 32-bit values and possible SH PC-relative operands; includes data false positives. Missing xrefs do not rule out GBR/base-offset, sign extension, stack, DMA, indirect tables, or asynchronous access. Range tests do not establish persistent availability. No physical RAM was read or written."
+  },
+  {
+    "profile": "RB7-Z530",
+    "sha256": "25101257303dc855dead7601e5e444e73473dba66f1a225d7d8c039071dd60f5",
+    "size_bytes": 1048576,
+    "ram_start": "0xFFFF0000",
+    "ram_end_inclusive": "0xFFFFBFFF",
+    "ram_bytes": 49152,
+    "literal32_unique_targets": 4446,
+    "pc_relative32_unique_targets": 3669,
+    "pc_relative32_matches": 10845,
+    "pc_relative16_possible_targets": 1209,
+    "pc_relative16_matches": 2860,
+    "reset_and_ranges": {
+      "reset_pc": "0x000032DC",
+      "reset_sp": "0xFFFF1000",
+      "startup_test_start": "0xFFFF0000",
+      "startup_test_end": "0xFFFF1000",
+      "startup_test_pattern_pcs": [
+        "0x000033A6",
+        "0x000033B0"
+      ],
+      "additional_range_test_helper": "0x000007E8",
+      "additional_ranges": [
+        {
+          "start": "0xFFFF1000",
+          "end_parameter": "0xFFFF871C",
+          "caller_pc": "0x00001A70",
+          "mode_argument": 0
+        },
+        {
+          "start": "0xFFFF871C",
+          "end_parameter": "0xFFFFBE80",
+          "caller_pc": "0x00001A7A",
+          "mode_argument": 1
+        },
+        {
+          "start": "0xFFFFBE80",
+          "end_parameter": "0xFFFFBFB2",
+          "caller_pc": "0x00001A82",
+          "mode_argument": 1
+        },
+        {
+          "start": "0xFFFFBFBC",
+          "end_parameter": "0xFFFFBFFE",
+          "caller_pc": "0x00001A8A",
+          "mode_argument": 1
+        }
+      ]
+    },
+    "reference_gaps": [
+      {
+        "start": "0xFFFFA201",
+        "end_inclusive": "0xFFFFAC93",
+        "bytes": 2707,
+        "raw_32bit_targets": 0,
+        "status": "UNQUALIFIED_DO_NOT_WRITE",
+        "possible_sign_extended_targets": 36,
+        "overlaps_other_startup_range_information": true
+      },
+      {
+        "start": "0xFFFFB173",
+        "end_inclusive": "0xFFFFBE7F",
+        "bytes": 3341,
+        "raw_32bit_targets": 0,
+        "status": "UNQUALIFIED_DO_NOT_WRITE",
+        "possible_sign_extended_targets": 7,
+        "overlaps_other_startup_range_information": true
+      }
+    ],
+    "pages": [
+      {
+        "start": "0xFFFF0000",
+        "end_inclusive": "0xFFFF0FFF",
+        "raw32_unique": 33,
+        "pc32_unique": 5,
+        "pc16_possible_unique": 0
+      },
+      {
+        "start": "0xFFFF1000",
+        "end_inclusive": "0xFFFF1FFF",
+        "raw32_unique": 81,
+        "pc32_unique": 78,
+        "pc16_possible_unique": 0
+      },
+      {
+        "start": "0xFFFF2000",
+        "end_inclusive": "0xFFFF2FFF",
+        "raw32_unique": 964,
+        "pc32_unique": 834,
+        "pc16_possible_unique": 0
+      },
+      {
+        "start": "0xFFFF3000",
+        "end_inclusive": "0xFFFF3FFF",
+        "raw32_unique": 759,
+        "pc32_unique": 741,
+        "pc16_possible_unique": 0
+      },
+      {
+        "start": "0xFFFF4000",
+        "end_inclusive": "0xFFFF4FFF",
+        "raw32_unique": 520,
+        "pc32_unique": 501,
+        "pc16_possible_unique": 0
+      },
+      {
+        "start": "0xFFFF5000",
+        "end_inclusive": "0xFFFF5FFF",
+        "raw32_unique": 938,
+        "pc32_unique": 923,
+        "pc16_possible_unique": 0
+      },
+      {
+        "start": "0xFFFF6000",
+        "end_inclusive": "0xFFFF6FFF",
+        "raw32_unique": 144,
+        "pc32_unique": 139,
+        "pc16_possible_unique": 0
+      },
+      {
+        "start": "0xFFFF7000",
+        "end_inclusive": "0xFFFF7FFF",
+        "raw32_unique": 421,
+        "pc32_unique": 419,
+        "pc16_possible_unique": 0
+      },
+      {
+        "start": "0xFFFF8000",
+        "end_inclusive": "0xFFFF8FFF",
+        "raw32_unique": 477,
+        "pc32_unique": 8,
+        "pc16_possible_unique": 655
+      },
+      {
+        "start": "0xFFFF9000",
+        "end_inclusive": "0xFFFF9FFF",
+        "raw32_unique": 83,
+        "pc32_unique": 0,
+        "pc16_possible_unique": 379
+      },
+      {
+        "start": "0xFFFFA000",
+        "end_inclusive": "0xFFFFAFFF",
+        "raw32_unique": 5,
+        "pc32_unique": 1,
+        "pc16_possible_unique": 148
+      },
+      {
+        "start": "0xFFFFB000",
+        "end_inclusive": "0xFFFFBFFF",
+        "raw32_unique": 21,
+        "pc32_unique": 20,
+        "pc16_possible_unique": 27
+      }
+    ],
+    "qualified_free_bytes": 0,
+    "live_write_enabled": false,
+    "limitations": "Two-byte aligned raw 32-bit values and possible SH PC-relative operands; includes data false positives. Missing xrefs do not rule out GBR/base-offset, sign extension, stack, DMA, indirect tables, or asynchronous access. Range tests do not establish persistent availability. No physical RAM was read or written."
+  }
+]
