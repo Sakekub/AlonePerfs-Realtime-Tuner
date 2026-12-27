@@ -27,6 +27,17 @@ class Tests(unittest.TestCase):
         with self.assertRaises(ValueError): memory_request(TRANSPORTS["can11f"],"rpm")
     def frame(self,payload,rx=0x7e8,flags=0):
         m=make_msg(struct.pack(">I",rx)+bytes(payload),0);m.RxStatus=flags;return m
+    def test_z530_fixed_allowlist(self):
+        self.assertEqual(memory_request(PHYSICAL,"rpm","RB7-Z530").hex(),"000007e0072314ffff2a6a02")
+        self.assertEqual(memory_request(PHYSICAL,"map","RB7-Z530").hex(),"000007e0072314ffff2b9a02")
+        for name, profile in [("0xFFFFA400", "RB7-Z530"), ("rpm", "unknown"), ("map", "RB7-Z530-modified")]:
+            with self.assertRaises(ValueError): memory_request(PHYSICAL,name,profile)
+        f=Fake()
+        sample=capture(f, "RB7-Z530")
+        self.assertEqual([r["address"] for r in sample["signals"]],["0xFFFF2A6A","0xFFFF2B9A"])
+        self.assertEqual(classify([sample,capture(Fake(),"RNA-Y330")]),"STOP_PROFILE_MISMATCH")
+        f.profile="RNA-Y330"
+        with self.assertRaises(ValueError):capture(f,"RB7-Z530")
     def test_parser_strict(self):
         self.assertEqual(parse_memory_reply(self.frame([3,0x63,0x12,0x34]))["data"],"1234")
         self.assertEqual(parse_memory_reply(self.frame([3,0x7f,0x23,0x31]))["nrc"],"0x31")
