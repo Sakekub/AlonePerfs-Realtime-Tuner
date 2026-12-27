@@ -2,7 +2,7 @@
 import json, os, re, tempfile
 import workspace_layout
 from pathlib import Path
-DEFAULT = {"theme":"Light","accent":"#1676d2","font":10,"face":"Segoe UI","heatmap":"Spectrum","sidebar":True,"telemetry":True,"plot":True,"plot_position":"Bottom","sidebar_width":208,"telemetry_width":300,"cell_font":10,"modern_chrome":True,"trace_color":"#FC1688","trace_delay_ms":0,"trace_hold_ms":650,"trace_enabled":True,"workspace":None,"workspace_profiles":{},"telemetry_signals":["rpm","map","tps","ign","stft","ect","ltft","maf","iat","load","speed","loop"],"auto_update":True,"auto_install":False,"layout_revision":2,"active_page":"Tuning"}
+DEFAULT = {"theme":"Light","accent":"#1676d2","font":10,"face":"Segoe UI","heatmap":"Spectrum","sidebar":True,"telemetry":True,"plot":True,"plot_position":"Bottom","sidebar_width":208,"telemetry_width":300,"cell_font":10,"modern_chrome":True,"trace_color":"#FC1688","trace_delay_ms":0,"trace_hold_ms":650,"trace_enabled":True,"workspace":None,"workspace_profiles":{},"telemetry_signals":["rpm","map","tps","ign","stft","ect","ltft","maf","iat","load","speed","loop"],"auto_update":True,"auto_install":False,"layout_revision":2,"active_page":"Tuning","plot_fps":60,"plot_window_s":10}
 PALETTES={
  "Light":("#e9eef5","#ffffff","#f3f6fa","#d7e0ec","#14263c","#596c82","#1676d2","#087c69","#b23c32"),
  "Soft Gray":("#dce1e7","#f2f4f7","#e3e8ee","#c4cdd8","#253347","#566478","#1676d2","#168173","#b23c32"),
@@ -43,6 +43,8 @@ def normalize(data):
         if selected:out["telemetry_signals"]=selected
     if out["workspace"]:
         for flag,panel in (("sidebar","explorer"),("telemetry","telemetry"),("plot","graph")):out[flag]=out["workspace"][panel] is not None
+    for k,allowed in (("plot_fps",(30,45,60)),("plot_window_s",(5,10,20))):
+        if type(data.get(k)) is int and data[k] in allowed:out[k]=data[k]
     return out
 
 def load(path=None):

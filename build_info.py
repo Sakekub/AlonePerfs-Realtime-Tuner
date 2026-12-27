@@ -1,3 +1,3 @@
-VERSION = "0.5.1"
+VERSION = "0.5.2"
 BUILD = 0
 ATTEMPT = 0

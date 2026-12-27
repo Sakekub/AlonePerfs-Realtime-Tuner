@@ -14,6 +14,7 @@ from j2534 import TRANSPORTS
 from desktop_model import Workspace, RPM, LOAD, SD_DEMOS
 from modern_ui import FlatButton, FlatTimeline, Chrome, rounded, RuntimeBoard
 from ui_geometry import tuning_rectangles
+from realtime_plot import RetainedPlot,window_samples,series_paths,next_deadline
 from tkinter import font as tkfont
 from programming_ui import ProgrammingWindow
 from bench_probe import validate_bin, PROFILE_NAMES, BenchPort, capture, classify
@@ -82,15 +83,15 @@ class Desktop:
         self.logsource="";self.lastseq=-1;self.starttime=time.monotonic();self.lastsample=0
         self.view="2D";self.map_geom=None;self.drag=None;self.bench=None;self.closing=False
         self.inline=None;self.bin_path=None;self.plot_frozen=False;self.review=[];self.plot_keys=set(METRIC_DEFAULT)
-        self.plot_dirty=True;self.last_plot=0;self.last_metric=0;self.last_rate=0;self.last_cursor=None;self.trace_cells={};self.trace_key=None;self.last_trace_time=0
-        self.ui_frames=deque(maxlen=180);self.demo_samples=deque(maxlen=180)
+        self.plot_dirty=True;self.next_plot=0.;self.next_demo=0.;self.last_metric=0;self.last_rate=0;self.last_log_label=0;self.last_cursor=None;self.trace_cells={};self.trace_key=None;self.last_trace_time=0
+        self.ui_frames=deque(maxlen=360);self.demo_samples=deque(maxlen=180);self.plot_frames=deque(maxlen=180)
         self.update_busy=False;self.updates=queue.Queue();self.settings=None;self.programming=None
         self.update_text='';self.pending_update=None;self.update_manual=False;self.update_pct=0;self.auto_updates=auto_updates
         self.tab="File";self.chrome=Chrome(root,self.close)
         self._widgets()
         self.refresh_workspace();self.refresh_controls();self.root.protocol("WM_DELETE_WINDOW",self.close)
         self.shortcuts();self.chrome.set_enabled(self.prefs["modern_chrome"]);titlebar_theme(self.root,self.prefs)
-        self.root.after(16,self.tick)
+        self.root.after(8,self.tick)
         if self.auto_updates:self.root.after(1800,self.auto_check_updates)
 
     def _widgets(self):
@@ -212,6 +213,7 @@ class Desktop:
         button(phead,"Signals",self.choose_signals).pack(side="right",padx=2)
         self.plot_legend=frame(phead);self.plot_legend.pack(side="right",padx=5);self.graph_legend_keys=None
         self.plot=tk.Canvas(bottom,bg=CARD,highlightthickness=0,bd=0,height=80)
+        self.plot_renderer=RetainedPlot(self.plot,LINE,MUTED,(MONO,8));self.banner_state=None
         self.plot.pack(fill="both",expand=True,padx=8);self.plot.bind("<Configure>",lambda e:self.draw_plot())
         self.review_pos=tk.DoubleVar(value=0)
         self.timeline=FlatTimeline(bottom,self.review_pos,lambda _:self.mark_plot(),LINE,ACCENT,FG)
@@ -470,7 +472,8 @@ class Desktop:
         self.trace_cells.clear();self.last_cursor=None;self.last_trace_time=0;self.canvas.delete("cursor");self.update_map_cursor()
     def update_map_cursor(self):
         if not self.map_geom or self.ws.sha is not None or self.mode!="demo" or not self.prefs["trace_enabled"]:
-            self.canvas.delete("cursor");return
+            if self.last_cursor is not None:self.canvas.delete("cursor");self.last_cursor=None
+            return
         now=time.monotonic();target=now-self.prefs["trace_delay_ms"]/1000
         m=self.ws.active;key=(self.ws.demo_profile,m.id)
         if self.trace_key!=key:self.trace_cells.clear();self.last_cursor=None;self.trace_key=key;self.last_trace_time=0
@@ -483,7 +486,7 @@ class Desktop:
         old=set(self.trace_cells)
         for cell,stamp in list(self.trace_cells.items()):
             if now-stamp>self.prefs["trace_hold_ms"]/1000:self.trace_cells.pop(cell,None)
-        if self.last_cursor==(r,k) and old==set(self.trace_cells) and now-self.last_trace_time<.10:return
+        if self.last_cursor==(r,k) and old==set(self.trace_cells):return
         self.last_cursor=(r,k);self.last_trace_time=now;self.canvas.delete("cursor")
         a,b,cw,ch=self.map_geom;color=self.prefs["trace_color"]
         for rr,kk in self.trace_cells:
@@ -521,7 +524,7 @@ class Desktop:
         self.rec_btn.config(state="normal" if self.mode=="demo" or self.phase=="live" else "disabled")
     def _clear_data(self):
         self.recording=False;self.rec_btn.config(text="Record [R]");self.history.clear();self.data={};self.last_cursor=None;self.plot_frozen=False;self.review=[];self.pause_btn.config(text="Pause [P]");self.timeline.config(state="disabled");self.demo_samples.clear();self.trace_cells.clear();self.trace_key=None
-        self.update_metrics({});self.draw_plot();self.lastseq=-1;self.lastsample=0
+        self.update_metrics({});self.draw_plot();self.lastseq=-1;self.lastsample=0;self.next_demo=0.;self.next_plot=0.;self.plot_frames.clear()
     def reset_demo(self,profile="Stock Honda"):
         if self.ws.changes() and not messagebox.askyesno("Reset demo","Discard current demo edits?",parent=self.root):return
         self.mode="demo";self.phase="idle";self.ws.demo(profile);self.bin_path=None;self._clear_data();self.starttime=time.monotonic()
@@ -710,12 +713,15 @@ class Desktop:
             v=data.get(k);self.metric[k].config(text=fmt(v,dp),fg=TEAL if k=="loop" and v=="CLOSED" else FG)
     def add_sample(self,data,stamp,source,raw=None):
         now=time.monotonic();self.lastsample=now;self.data=dict(data)
-        self.history.append({"_t":now,**data});self.plot_dirty=True
+        self.history.append({"_t":now,**data})
+        if not self.plot_frozen:self.plot_dirty=True
         if source=="simulation":self.demo_samples.append(now)
         if self.recording and self.logsource==source:
             if len(self.log)>=20000:self.recording=False;self.rec_btn.config(text="Record [R]")
             else:self.log.append({"_t":now,"stamp":stamp,"source":source,**data,"map_raw":(raw or {}).get("map","")})
-            self.log_count.config(text=f"{len(self.log):,} samples")
+            # The samples themselves are retained immediately. Counter paint is throttled separately.
+            if now-self.last_log_label>=.2 or not self.recording:
+                self.log_count.config(text=f"{len(self.log):,} samples");self.last_log_label=now
     def mark_plot(self):self.plot_dirty=True
     def choose_signals(self):
         win=tk.Toplevel(self.root);win.title("Graph signals");win.configure(bg=BG);win.transient(self.root);win.grab_set()
@@ -728,7 +734,19 @@ class Desktop:
                 else:self.plot_keys.discard(k)
                 self.plot_dirty=True
             tk.Checkbutton(win,text=f"{name}  /  {scale}",variable=var,command=apply,bg=BG,fg=FG,activebackground=BG,selectcolor=CARD).pack(anchor="w",padx=15)
-        button(win,"Done",win.destroy).pack(anchor="e",padx=12,pady=10)
+        settings=frame(win);settings.pack(fill="x",padx=15,pady=8)
+        refresh=tk.IntVar(value=self.prefs["plot_fps"]);window=tk.IntVar(value=self.prefs["plot_window_s"])
+        for text,var,choices in (("Display refresh (FPS)",refresh,(30,45,60)),("Time window (seconds)",window,(5,10,20))):
+            row=frame(settings);row.pack(fill="x",pady=3)
+            label(row,text,9,MUTED).pack(side="left",padx=(0,6))
+            ttk.Combobox(row,textvariable=var,values=choices,width=6,state="readonly").pack(side="right")
+        def done():
+            self.prefs["plot_fps"]=refresh.get();self.prefs["plot_window_s"]=window.get()
+            if self.persist_preferences:
+                try:appearance.save(self.prefs)
+                except OSError:pass
+            self.next_plot=0.;self.plot_dirty=True;win.destroy()
+        button(win,"Done",done).pack(anchor="e",padx=12,pady=10)
     def pause_plot(self):
         if not self.plot_frozen:
             self.plot_frozen=True;self.review=list(self.log) if self.log else list(self.history)
@@ -737,69 +755,70 @@ class Desktop:
         else:
             self.plot_frozen=False;self.review=[];self.timeline.config(state="disabled");self.pause_btn.config(text="Pause [P]")
         self.plot_dirty=True
-    def draw_plot(self):
+    def draw_plot(self,now=None):
         if not hasattr(self,"plot"):return
-        self.plot_dirty=False;c=self.plot;c.delete("all");w=c.winfo_width();h=c.winfo_height()
-        if w<20 or h<20:return
-        left=33;right=w-8;top=9;bottom=h-18
-        data=self.review if self.plot_frozen else list(self.history)
-        end=min(len(data),int(self.review_pos.get())+1) if self.plot_frozen else len(data)
-        data=data[max(0,end-300):end];n=len(data)
-        t1=data[-1]["_t"] if data else 0;t0=data[0]["_t"] if data else 0
-        span=max(.001,t1-t0)
-        for i in range(5):
-            y=top+(bottom-top)*i/4;c.create_line(left,y,right,y,fill=LINE);c.create_text(left-4,y,text=str(100-i*25),anchor="e",fill=MUTED,font=(MONO,8))
-            x=left+(right-left)*i/4;c.create_line(x,top,x,bottom,fill=LINE)
-        for key,_,scale,color in SERIES:
-            if key not in self.plot_keys:continue
-            points=[]
-            for i,d in enumerate(data):
-                v=d.get(key)
-                if not isinstance(v,(int,float)):
-                    if len(points)>=4:c.create_line(*points,fill=color,width=2)
-                    points=[];continue
-                x=left+(d["_t"]-t0)*(right-left)/span
-                fraction=(v+scale)/(2*scale) if key in ("stft","ltft","ign") else v/scale
-                y=bottom-max(0,min(1,fraction))*(bottom-top)
-                points.extend((x,y))
-            if len(points)>=4:c.create_line(*points,fill=color,width=2)
-        keys=tuple(key for key,_,_,_ in SERIES if key in self.plot_keys)
+        self.plot_dirty=False
+        if not self.plot_renderer.prepare(self.plot.winfo_width(),self.plot.winfo_height()):return
+        now=time.monotonic() if now is None else now
+        seconds=self.prefs["plot_window_s"]
+        data=self.review if self.plot_frozen else self.history
+        index=min(len(data),max(0,int(self.review_pos.get())+1)) if self.plot_frozen else None
+        active=self.mode=="demo" or self.phase=="live"
+        if self.plot_frozen:
+            end=data[index-1]["_t"] if index else now
+        elif active:end=max(now,data[-1]["_t"]) if data else now
+        else:end=data[-1]["_t"] if data else now
+        selected=[series for series in SERIES if series[0] in self.plot_keys]
+        rows=window_samples(data,end,seconds,index)
+        paths=series_paths(rows,selected,end,seconds,self.plot_renderer.rect)
+        keys=tuple(key for key,_,_,_ in selected)
         if keys!=self.graph_legend_keys:
             self.graph_legend_keys=keys
             for item in self.plot_legend.winfo_children():item.destroy()
-            shown=[(name,color) for key,name,_,color in SERIES if key in keys]
+            shown=[(name,color) for key,name,_,color in selected]
             for name,color in shown[:4]:
                 label(self.plot_legend,"● "+name,9,color).pack(side="left",padx=3)
             if len(shown)>4:label(self.plot_legend,f"+{len(shown)-4}",9,MUTED).pack(side="left")
-
-        c.create_text(right,bottom+10,text=("Review" if self.plot_frozen else "Live")+f"  ·  {span:.1f}s  ·  normalized %",anchor="e",fill=MUTED,font=(MONO,8))
+        self.plot_renderer.render(paths,{key:color for key,_,_,color in selected},
+                                  ("Review" if self.plot_frozen else "Live")+f"  ·  {seconds}s  ·  normalized %")
+        self.plot_frames.append(time.monotonic())
+    def set_banner(self,mast,status,msg,color):
+        state=(mast,status,msg,color)
+        if state==self.banner_state:return
+        self.banner_state=state
+        self.mast_status.config(text=mast);self.status.config(text=status,fg=color);self.message.config(text=msg)
     def tick(self):
         if self.closing:return
         now=time.monotonic();self.ui_frames.append(now)
         source=""
         if self.mode=="demo":
             source="SIM";t=now-self.starttime
-            if now-self.lastsample>=.016:
+            if now>=self.next_demo:
+                self.next_demo=next_deadline(self.next_demo,now,1/60)
                 a=(1+math.sin(t*.34-1.2))/2;b=(1+math.sin(t*.34-1.5))/2
                 self.add_sample({"rpm":round(800+a*5800),"map":30+b*75,"tps":4+a*75,"ign":10+20*a,
                   "stft":1.4+2.8*math.sin(t),"ltft":1.2,"ect":86,"iat":31,"maf":3.5+a*84,
                   "load":18+b*80,"speed":0,"loop":"OPEN" if a>.75 else "CLOSED"},
                   datetime.now(timezone.utc).isoformat(),"simulation")
-            self.mast_status.config(text="SIMULATION");self.status.config(text="SIMULATION",fg=ACCENT);self.message.config(text="Demo signals — no ECU attached")
+            self.set_banner("SIMULATION","SIMULATION","Demo signals — no ECU attached",ACCENT)
         elif self.mode=="hardware":
             source="OBD";s=self.session.snapshot()
             if s["phase"]!=self.phase:self.phase=s["phase"];self.refresh_controls()
-            self.mast_status.config(text=s["phase"].upper());self.status.config(text=s["phase"].upper()+" / READ ONLY",fg=TEAL if s["phase"]=="live" else MUTED)
-            self.message.config(text=s["message"])
+            self.set_banner(s["phase"].upper(),s["phase"].upper()+" / READ ONLY",s["message"],TEAL if s["phase"]=="live" else MUTED)
             if s["phase"]=="live" and s["seq"]!=self.lastseq and s["time"]:
                 self.lastseq=s["seq"];self.add_sample(s["data"],s["time"],"ecu_obd",s["raw"])
             elif s["phase"]!="live" or now-self.lastsample>3.5:self.data={}
-            if s["phase"]!="live":self.recording=False;self.rec_btn.config(text="Record [R]")
-        else:self.mast_status.config(text="OFFLINE");self.status.config(text="OFFLINE",fg=MUTED);self.message.config(text="Reference BIN / no connection")
+            if s["phase"]!="live" and self.recording:self.recording=False;self.rec_btn.config(text="Record [R]");self.log_count.config(text=f"{len(self.log):,} samples")
+        else:self.set_banner("OFFLINE","OFFLINE","Reference BIN / no connection",MUTED)
         if now-self.last_metric>=.033:
             self.last_metric=now;self.update_metrics(self.data);self.update_map_cursor()
-        if self.plot_dirty and now-self.last_plot>=.032 and self.prefs["plot"]:
-            self.last_plot=now;self.draw_plot()
+        # Acquisition continues regardless of graph state. Advance a fixed deadline,
+        # not "interval after work", and stop painting if frozen or hidden.
+        if self.prefs["plot"] and self.plot.winfo_ismapped():
+            moving=not self.plot_frozen and bool(self.history) and (self.mode=="demo" or self.phase=="live")
+            if (self.plot_dirty or moving) and now>=self.next_plot:
+                self.next_plot=next_deadline(self.next_plot,now,1/self.prefs["plot_fps"])
+                self.draw_plot(now)
         if now-self.last_rate>=.5:
             self.last_rate=now
             def rate(q):
@@ -810,13 +829,14 @@ class Desktop:
             elif source=="OBD":
                 rates=s.get("rates",{});detail=f"ECU RPM {rates.get('rpm',0):.1f} Hz  MAP {rates.get('map',0):.1f} Hz  TPS {rates.get('tps',0):.1f} Hz"
             else:detail="Offline"
-            self.rate.config(text=f"{detail}  |  UI loop {ui:.0f} Hz")
-        self.root.after(16,self.tick)
+            graph=f"  |  Graph {rate(self.plot_frames):.0f} FPS" if self.prefs["plot"] and self.plot.winfo_ismapped() and not self.plot_frozen else ""
+            self.rate.config(text=f"{detail}{graph}  |  UI loop {ui:.0f} Hz")
+        self.root.after(8,self.tick)
     def record(self):
-        if self.recording:self.recording=False;self.rec_btn.config(text="Record [R]");return
+        if self.recording:self.recording=False;self.rec_btn.config(text="Record [R]");self.log_count.config(text=f"{len(self.log):,} samples");return
         if self.mode!="demo" and self.phase!="live":return
         if self.log and not messagebox.askyesno("Recording","Replace current log?",parent=self.root):return
-        self.log=[];self.recording=True;self.logsource="simulation" if self.mode=="demo" else "ecu_obd"
+        self.log=[];self.last_log_label=0;self.recording=True;self.logsource="simulation" if self.mode=="demo" else "ecu_obd"
         self.rec_btn.config(text="Stop recording");self.log_count.config(text="0 samples")
     def export_csv(self,initial,rows):
         path=filedialog.asksaveasfilename(parent=self.root,defaultextension=".csv",initialfile=initial,filetypes=[("CSV","*.csv")])
@@ -959,6 +979,33 @@ def main():
             app.ws.revert();app.ws.revert();assert not app.ws.changes()
             stage("Themes");app.apply_preferences({**appearance.DEFAULT,"theme":"Dark"});root.update_idletasks();assert app.root.cget("bg")==appearance.PALETTES["Dark"][0]
             app.apply_preferences(appearance.DEFAULT);root.update_idletasks()
+            stage("Retained graph renderer")
+            app.plot_keys={key for key,_,_,_ in SERIES};root.update_idletasks()
+            end=time.monotonic();app.history.clear()
+            for i in range(1300):
+                t=end-12.99+i/100
+                app.history.append({"_t":t,**{key:scale*(.5+.4*math.sin(i/30+j)) for j,(key,_,scale,_) in enumerate(SERIES)}})
+            app.draw_plot(end);root.update_idletasks()
+            renderer=app.plot_renderer;ids={k:tuple(v) for k,v in renderer.pool.items()}
+            rebuilds=renderer.axis_rebuilds;creates=renderer.created_lines
+            paint=[]
+            for i in range(60):
+                start=time.perf_counter();app.draw_plot(end+i/60);root.update_idletasks();paint.append((time.perf_counter()-start)*1000)
+            assert renderer.axis_rebuilds==rebuilds and renderer.created_lines==creates
+            assert ids=={k:tuple(v) for k,v in renderer.pool.items()}
+            assert len(app.history)==1300
+            result["graph_draw_p95_ms"]=round(sorted(paint)[56],2)
+            result["graph_draw_median_ms"]=round(sorted(paint)[30],2)
+            # Exercise the native event loop (all 11 signals, real demo timer) and report actual display cadence.
+            app.history.clear();app.plot_frames.clear();app.demo_samples.clear();app.next_plot=0.;app.next_demo=0.
+            deadline=time.monotonic()+1.8
+            while time.monotonic()<deadline:root.update();time.sleep(.001)
+            frames=list(app.plot_frames);samples=list(app.demo_samples)
+            assert len(frames)>20 and len(samples)>20
+            result["graph_measured_fps"]=round((len(frames)-1)/(frames[-1]-frames[0]),1)
+            result["demo_measured_hz"]=round((len(samples)-1)/(samples[-1]-samples[0]),1)
+            result["graph_item_reuse"]=True
+            app.plot_keys=set(METRIC_DEFAULT);app._clear_data()
             stage("Record / trace");app.record();app.add_sample({"rpm":1000,"map":40,"tps":10},"test","simulation")
             app.update_metrics(app.data);app.pause_plot();assert app.plot_frozen and app.recording and app.review
             app.pause_plot();app.record();assert not app.recording
@@ -988,7 +1035,7 @@ def main():
             app.apply_preferences(appearance.DEFAULT);root.update_idletasks()
             stage("Bench");app.open_bench();root.update();assert app.bench and not app.bench.running;app.bench.close()
             if callback_errors:raise RuntimeError(callback_errors[0])
-            result.update(pass_=True, map_count=len(app.ws.maps), canvas_items=len(app.canvas.find_all()),keyboard_edit=True,interpolate=True,theme_switch=True,record_pause=True,sd_demo=True,ribbon_tabs=True,programming_locked=True,modern_chrome=app.chrome.enabled,trace=True,workspace_editor=True,responsive_runtime=True,workspace_pages=True)
+            result.update(pass_=True, map_count=len(app.ws.maps), canvas_items=len(app.canvas.find_all()),keyboard_edit=True,interpolate=True,theme_switch=True,record_pause=True,sd_demo=True,ribbon_tabs=True,programming_locked=True,modern_chrome=app.chrome.enabled,trace=True,workspace_editor=True,responsive_runtime=True,workspace_pages=True,retained_graph=True)
         except Exception as e:result.update(pass_=False,error=str(e),traceback=traceback.format_exc(),callback_errors=callback_errors[:3])
         finally:
             args.self_test.write_text(json.dumps(result),encoding="utf-8")

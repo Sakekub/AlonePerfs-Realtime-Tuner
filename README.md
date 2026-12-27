@@ -16,3 +16,8 @@ Windows CI checks x86 GUI, SD maps, ribbon, trace, themes, demo edits, locked pr
 - Responsive runtime board with width-based columns, minimum tile height and vertical scroll; values never intentionally squeezed below their font.
 - On migration, active custom layout is saved as Previous layout (when room is available) and balanced tuning layout opens instead. Existing named layouts remain.
 - The tables, graph, demo and ECU read/write safety gates are unchanged; no actual ECU write support.
+
+## v0.5.2 smooth graph
+- Time-based 5/10/20-second live/review plot; 30/45/60 FPS display target (actual graph FPS shown separately from ECU rates).
+- Retained native canvas traces, cached axes, bounded visible history, display-only peak-preserving thinning. No graph smoothing or fabricated/extrapolated samples; Datalog raw values unchanged.
+- Source and installed native tests exercise all 11 channels and report measured frame cadence and render timing (simulation, not hardware).
