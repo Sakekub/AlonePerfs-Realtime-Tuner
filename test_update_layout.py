@@ -3,6 +3,7 @@ from unittest.mock import patch
 from urllib import request
 from pathlib import Path
 import appearance, updater, workspace_layout as layout, update_worker
+from ui_geometry import tuning_rectangles,telemetry_geometry
 
 class UpdateTests(unittest.TestCase):
     def fixtures(self):
@@ -47,6 +48,26 @@ class LayoutTests(unittest.TestCase):
         self.assertIsNone(layout.move(p,"map",None))
         self.assertIsNone(layout.move(p,"graph",[4,9,15,4]))
         self.assertIsNotNone(layout.move(p,"explorer",None))
+    def test_responsive_runtime(self):
+        for w,h in ((270,750),(1800,150),(1100,60),(190,150)):
+            rects=telemetry_geometry(w,h,12)
+            self.assertEqual(len(rects),12)
+            for x,y,cw,ch in rects:
+                self.assertGreaterEqual(ch,66)
+                self.assertGreater(cw,0)
+                self.assertLessEqual(x+cw,w)
+            self.assertFalse(any(layout.overlap(a,b) for i,a in enumerate(rects) for b in rects[i+1:]))
+    def test_three_column_tuning(self):
+        for w,h in ((1920,850),(1440,650),(1150,480)):
+            panes=[r for r in tuning_rectangles(w,h,appearance.DEFAULT).values() if r]
+            self.assertEqual(len(panes),4)
+            self.assertFalse(any(layout.overlap(a,b) for i,a in enumerate(panes) for b in panes[i+1:]))
+            self.assertTrue(all(x>=0 and y>=0 and x+cw<=w and y+ch<=h for x,y,cw,ch in panes))
+    def test_legacy_layout_migration(self):
+        legacy={**appearance.DEFAULT,"layout_revision":1,"workspace":layout.PRESETS["Datalog"]}
+        got=appearance.normalize(legacy)
+        self.assertIsNone(got["workspace"]);self.assertEqual(got["workspace_profiles"]["Previous layout"],legacy["workspace"])
+        self.assertEqual(got["active_page"],"Tuning")
     def test_persistence(self):
         with tempfile.TemporaryDirectory() as d:
             path=Path(d)/"pref.json";p=layout.PRESETS["Datalog"]

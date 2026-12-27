@@ -15,7 +15,7 @@ class WorkspaceEditor:
         tk.Label(self.win,text="WORKSPACE EDITOR",font=("Segoe UI",18,"bold"),bg=bg,fg=fg).pack(anchor="w",padx=18,pady=(12,2))
         tk.Label(self.win,text="Drag panels to move · drag their bottom-right corner to resize · snap to grid",bg=bg,fg=muted).pack(anchor="w",padx=18,pady=(0,9))
         tools=tk.Frame(self.win,bg=bg);tools.pack(fill="x",padx=18)
-        self.profile=tk.StringVar(value="Tuning")
+        self.profile=tk.StringVar(value=prefs.get("active_page","Tuning"))
         self.combo=ttk.Combobox(tools,textvariable=self.profile,values=list(model.PRESETS)+list(self.profiles),state="readonly",width=24)
         self.combo.pack(side="left");self.combo.bind("<<ComboboxSelected>>",self.load_profile)
         self.btn(tools,"Save as layout",self.save_profile).pack(side="left",padx=5)
@@ -53,7 +53,33 @@ class WorkspaceEditor:
             if r is None:continue
             x,y,w,h=r;x0,y0,x1,y1=8+x*sx,8+y*sy,8+(x+w)*sx,8+(y+h)*sy
             c.create_rectangle(x0+2,y0+2,x1-2,y1-2,fill=self.card,outline=self.accent if k=="map" else self.muted,width=2)
-            c.create_text((x0+x1)/2,(y0+y1)/2,text=model.NAMES[k],font=("Segoe UI",10,"bold"),fill=self.fg,width=max(20,x1-x0-12))
+            c.create_text(x0+8,y0+7,text=model.NAMES[k],font=("Segoe UI",9,"bold"),fill=self.fg,anchor="nw",width=max(10,x1-x0-16))
+            # Simple schematic of actual panel contents, not invented ECU measurements.
+            a,b,u,v=x0+8,y0+33,x1-8,y1-18
+            if u>a+50 and v>b+24:
+                if k=="map":
+                    for rr in range(6):
+                        for cc in range(10):
+                            color=("#bce0d0","#cfe1ad","#f2daa0","#f1bb90")[(rr+cc)//4%4]
+                            c.create_rectangle(a+(u-a)*cc/10,b+(v-b)*rr/6,a+(u-a)*(cc+1)/10,b+(v-b)*(rr+1)/6,fill=color,outline=self.panel)
+                elif k=="telemetry":
+                    cols=max(1,min(6,int((u-a)/45)));rows=min(6,max(1,int((v-b)/25)))
+                    for rr in range(rows):
+                        for cc in range(cols):
+                            l=a+(u-a)*cc/cols;t=b+(v-b)*rr/rows;rw=(u-a)/cols;rh=(v-b)/rows
+                            c.create_rectangle(l+2,t+2,l+rw-2,t+rh-2,fill=self.panel,outline=self.line)
+                            c.create_line(l+7,t+rh*.65,l+rw*.65,t+rh*.65,fill=self.accent,width=2)
+                elif k=="graph":
+                    import math
+                    for i in range(4):c.create_line(a,b+(v-b)*i/3,u,b+(v-b)*i/3,fill=self.line)
+                    for i,color in enumerate(("#d08b24","#008e9d","#9165d3")):
+                        p=[]
+                        for j in range(31):p.extend((a+(u-a)*j/30,b+(v-b)*(.5+.19*math.sin(j*.13+i))))
+                        c.create_line(*p,fill=color,width=2)
+                else:
+                    for i in range(min(9,int((v-b)/14))):
+                        c.create_line(a+4+(i%3)*5,b+i*14+5,u-8,b+i*14+5,fill=self.muted,width=2)
+
             c.create_rectangle(x1-13,y1-13,x1-3,y1-3,fill=self.accent,outline="")
         if self.candidate:
             k,r,valid=self.candidate;x,y,w,h=r
@@ -107,6 +133,6 @@ class WorkspaceEditor:
     def apply(self):
         selected=[k for k,v in self.tv.items() if v.get()]
         if not selected:messagebox.showwarning("Telemetry","Select at least one signal.",parent=self.win);return
-        prefs={**self.prefs,"workspace":self.layout,"workspace_profiles":self.profiles,"telemetry_signals":selected,
+        prefs={**self.prefs,"workspace":self.layout,"active_page":"Custom","workspace_profiles":self.profiles,"telemetry_signals":selected,
                "sidebar":self.layout["explorer"] is not None,"telemetry":self.layout["telemetry"] is not None,"plot":self.layout["graph"] is not None}
         self.win.destroy();self.on_apply(prefs)

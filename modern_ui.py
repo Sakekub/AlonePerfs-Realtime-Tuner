@@ -1,6 +1,6 @@
 """Native Tk chrome and flat controls; no embedded web engine."""
 import tkinter as tk
-from tkinter import font as tkfont
+from tkinter import font as tkfont, ttk
 import os
 
 def rounded(c,x1,y1,x2,y2,r,**kw):
@@ -162,3 +162,82 @@ class FlatTimeline(tk.Canvas):
         if self.status!="disabled":
             self.var.set(max(self.low,min(self.high,self.var.get()+step)));self.command(self.var.get())
         return "break"
+
+class _Metric:
+    """Tiny text adapter so existing acquisition callbacks only update changed canvas items."""
+    def __init__(self,board,key,fg):
+        self.board=board;self.key=key;self.text="—";self.fg=fg
+    def config(self,**kw):
+        text=str(kw.get("text",self.text));fg=kw.get("fg",self.fg)
+        if (text,fg)==(self.text,self.fg):return
+        self.text=text;self.fg=fg;self.board.update_value(self.key)
+    def cget(self,key):return getattr(self,key)
+
+class RuntimeBoard(tk.Frame):
+    """Responsive, scrollable runtime tiles with size-aware text layout."""
+    def __init__(self,parent,signals,palette,face="Segoe UI",size=10,scroll_style="Modern.TScrollbar"):
+        from ui_geometry import telemetry_geometry
+        self.geometry_for=telemetry_geometry
+        self.bg,self.panel,self.card,self.line,self.fg,self.muted,self.accent,self.teal,self.red=palette
+        super().__init__(parent,bg=self.panel)
+        self.canvas=tk.Canvas(self,background=self.panel,bd=0,highlightthickness=0)
+        self.canvas.pack(fill="both",expand=True,side="left")
+        self.scrollbar=ttk.Scrollbar(self,orient="vertical",command=self.canvas.yview,style=scroll_style)
+        if self.scrollbar:self.scrollbar.pack(side="right",fill="y");self.canvas.configure(yscrollcommand=self.scrollbar.set)
+        self.signals=list(signals);self.views={key:_Metric(self,key,self.fg) for key,_,_,_ in signals}
+        self.items={};self.fonts={};self.rects={};self.face=face;self.size=size
+        self.scale=max(.85,min(1.6,float(self.winfo_fpixels("1p"))/1.3333))
+        self.canvas.bind("<Configure>",lambda e:self.paint())
+        self.canvas.bind("<MouseWheel>",lambda e:self.canvas.yview_scroll(-int(e.delta/120),"units"))
+        self.canvas.bind("<Button-4>",lambda e:self.canvas.yview_scroll(-1,"units"))
+        self.canvas.bind("<Button-5>",lambda e:self.canvas.yview_scroll(1,"units"))
+    def _face(self,size,bold=False):
+        key=(size,bold)
+        if key not in self.fonts:self.fonts[key]=tkfont.Font(family=self.face,size=size,weight="bold" if bold else "normal")
+        return self.fonts[key]
+    def fit_font(self,text,width,start,minimum=7,bold=False):
+        for p in range(start,minimum-1,-1):
+            ft=self._face(p,bold)
+            if ft.measure(text)<=width:return ft
+        return self._face(minimum,bold)
+    def paint(self):
+        c=self.canvas;w=c.winfo_width();h=c.winfo_height()
+        if w<5 or h<5:return
+        c.delete("all");self.items.clear();self.rects.clear()
+        rects=self.geometry_for(w,h,len(self.signals),self.scale)
+        for (key,name,unit,_),(x,y,ww,hh) in zip(self.signals,rects):
+            self.rects[key]=(x,y,ww,hh)
+            rounded(c,x+1,y+1,x+ww-1,y+hh-1,7,fill=self.card,outline=self.line,width=1)
+            color={"rpm":"#d08b24","map":"#008e9d","tps":"#9165d3"}.get(key,self.line)
+            c.create_line(x+7,y+9,x+7,y+hh-9,width=3,fill=color,capstyle="round")
+            label_font=self.fit_font(name,max(10,ww-25),max(8,self.size-1),7,True)
+            c.create_text(x+15,y+8,text=name,anchor="nw",font=label_font,fill=self.muted,tags=("metric_label",key))
+            unit_font=self._face(max(8,self.size-1))
+            unit_id=c.create_text(x+ww-10,y+hh-10,text=unit,anchor="se",fill=self.muted,font=unit_font,tags=("metric_unit",key))
+            val=c.create_text(x+15,y+hh-8,text="",anchor="sw",fill=self.fg,tags=("metric_value",key))
+            self.items[key]=(val,unit_id,unit)
+            self.update_value(key)
+        self.canvas.configure(scrollregion=(0,0,w,max(h,max((y+hh for x,y,ww,hh in rects),default=h))),yscrollincrement=20)
+    def update_value(self,key):
+        if key not in self.items:return
+        val,unit_id,unit=self.items[key];x,y,w,h=self.rects[key];view=self.views[key]
+        unit_width=self._face(max(8,self.size-1)).measure(unit)+4 if unit else 0
+        max_size=min(24,max(12,int(h/self.scale*.30)+self.size-10))
+        ft=self.fit_font(view.text,max(12,w-27-unit_width),max_size,8,True)
+        # Fit vertically too so the name and value never collide.
+        available=h-23-self._face(max(8,self.size-1)).metrics("linespace")
+        size=int(ft.cget("size"))
+        while size>8 and ft.metrics("linespace")>available:size-=1;ft=self._face(size,True)
+        self.canvas.itemconfigure(val,text=view.text,fill=view.fg,font=ft)
+    def geometry_ok(self):
+        """Check text bounds inside tile and label/value non-overlap for CI."""
+        for key,(x,y,w,h) in self.rects.items():
+            c=self.canvas;value,unit_id,_=self.items[key]
+            for tag in ("metric_label","metric_value","metric_unit"):
+                for item in c.find_withtag(tag):
+                    if key not in c.gettags(item):continue
+                    b=c.bbox(item)
+                    if b and c.itemcget(item,"text") and not(x<=b[0] and b[2]<=x+w and y<=b[1] and b[3]<=y+h):return False
+            labels=[i for i in c.find_withtag("metric_label") if key in c.gettags(i)]
+            if labels and c.bbox(labels[0])[3]>c.bbox(value)[1]:return False
+        return bool(self.rects)

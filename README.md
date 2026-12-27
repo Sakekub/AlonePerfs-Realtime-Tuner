@@ -10,3 +10,9 @@ Settings → Workspace editor: drag and resize non-overlapping panels on a 24×1
 
 Source tests: python -m unittest test_tuner.py test_bench_probe.py test_desktop_model.py test_flash_preflight.py test_update_layout.py
 Windows CI checks x86 GUI, SD maps, ribbon, trace, themes, demo edits, locked programming and installer roundtrip. No actual ECU contacted by CI.
+
+## Studio v0.5.1
+- Tuning / Datalog / Dyno / Wide map / Full table quick pages.
+- Responsive runtime board with width-based columns, minimum tile height and vertical scroll; values never intentionally squeezed below their font.
+- On migration, active custom layout is saved as Previous layout (when room is available) and balanced tuning layout opens instead. Existing named layouts remain.
+- The tables, graph, demo and ECU read/write safety gates are unchanged; no actual ECU write support.

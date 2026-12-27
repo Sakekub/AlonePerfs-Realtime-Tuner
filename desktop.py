@@ -12,19 +12,21 @@ from build_info import VERSION, BUILD, ATTEMPT
 from logger_session import Session
 from j2534 import TRANSPORTS
 from desktop_model import Workspace, RPM, LOAD, SD_DEMOS
-from modern_ui import FlatButton, FlatTimeline, Chrome, rounded
+from modern_ui import FlatButton, FlatTimeline, Chrome, rounded, RuntimeBoard
+from ui_geometry import tuning_rectangles
+from tkinter import font as tkfont
 from programming_ui import ProgrammingWindow
 from bench_probe import validate_bin, PROFILE_NAMES, BenchPort, capture, classify
 
 BG="#10151a"; PANEL="#192129"; CARD="#202a33"; LINE="#35434d"
 FG="#e3e9ed"; MUTED="#9bacb7"; ACCENT="#f5ab57"; TEAL="#5bd1bf"; RED="#ff967f"
 FONT="Segoe UI"; MONO="Consolas"; FONT_DELTA=0; HEATMAP="Spectrum"
-METRICS=[("rpm","ENGINE SPEED","rpm",0),("map","MANIFOLD PRESS.","kPa",1),
-         ("tps","THROTTLE","%",1),("ign","IGNITION","°",1),
-         ("stft","SHORT TRIM","%",1),("ect","COOLANT","°C",0),
-         ("ltft","LONG TRIM","%",1),("maf","AIR FLOW","g/s",1),
-         ("iat","INTAKE TEMP","°C",0),("load","ENGINE LOAD","%",1),
-         ("speed","SPEED","km/h",0),("loop","FUEL LOOP","",0)]
+METRICS=[("rpm","Engine RPM","rpm",0),("map","MAP","kPa",1),
+         ("tps","Throttle","%",1),("ign","Ignition","°",1),
+         ("stft","STFT","%",1),("ect","Coolant","°C",0),
+         ("ltft","LTFT","%",1),("maf","Air flow","g/s",1),
+         ("iat","Intake temp","°C",0),("load","Engine load","%",1),
+         ("speed","Speed","km/h",0),("loop","Fuel loop","",0)]
 SERIES=[("rpm","RPM",8000,"#df8c2b"),("map","MAP",255,"#009e9e"),("tps","TPS",100,"#8e6ad2"),
         ("ign","Ignition",64,"#d05475"),("stft","STFT",100,"#4799d0"),("ltft","LTFT",100,"#368e49"),
         ("ect","ECT",150,"#df6350"),("iat","IAT",100,"#a18042"),("maf","MAF",150,"#7d6bdd"),
@@ -62,7 +64,7 @@ def button(parent,text,command,primary=False):
                       "#377bc2" if primary else LINE,MUTED,FONT,max(8,10+FONT_DELTA),primary)
 def frame(parent,bg=None,**kw):return tk.Frame(parent,bg=bg or PANEL,**kw)
 def hex_color(t):
-    stops=((52,137,159),(107,177,167),(218,200,137),(243,158,82),(222,106,82))
+    stops=((137,205,195),(186,222,163),(246,221,143),(245,167,108),(234,121,113))
     if HEATMAP=="Cool":stops=((190,227,245),(123,200,221),(80,172,191),(106,149,204),(161,128,216))
     elif HEATMAP=="Warm":stops=((246,239,180),(244,219,133),(247,187,105),(240,143,90),(221,106,99))
     p=max(0,min(1,t))*4;i=min(3,int(p));f=p-i
@@ -71,9 +73,9 @@ def fmt(v,dp=0):return "—" if v is None else v if isinstance(v,str) else f"{v:
 
 class Desktop:
     def __init__(self,root,simulation=True,preferences=None,auto_updates=True):
-        self.root=root;self.prefs=appearance.load() if preferences is None else appearance.normalize(preferences);set_palette(self.prefs)
+        self.root=root;self.persist_preferences=preferences is None;self.prefs=appearance.load() if preferences is None else appearance.normalize(preferences);set_palette(self.prefs)
         self.root.title(f"AlonePerfs  /  Realtime Tuner  ·  {VERSION}")
-        self.root.configure(bg=BG);self.root.geometry("1440x840");self.root.minsize(1150,690)
+        self.root.configure(bg=BG);self.root.geometry("1440x900");self.root.minsize(1150,690)
         self.ws=Workspace();self.session=Session();self.mode="demo" if simulation else "offline"
         if simulation:self.ws.demo("RNA-Y330 SD PW")
         self.phase="idle";self.data={};self.history=deque(maxlen=6000);self.log=[];self.recording=False
@@ -93,16 +95,16 @@ class Desktop:
 
     def _widgets(self):
         # Integrated application masthead and functional ribbon tabs.
-        mast=tk.Frame(self.root,bg="#17283e",height=44);mast.pack(fill="x")
-        brand=tk.Frame(mast,bg="#17283e");brand.pack(side="left",padx=16,pady=6)
+        mast=tk.Frame(self.root,bg="#14263c",height=42);mast.pack(fill="x")
+        brand=tk.Frame(mast,bg="#14263c");brand.pack(side="left",padx=16,pady=6)
         logo=label(brand,"A",16,"#ffffff","#267dd5",width=2);logo.pack(side="left",padx=(0,8))
-        brandtext=label(brand,"ALONEPERFS",15,"#f3f7fc","#17283e");brandtext.pack(side="left")
-        subtitle=label(mast,f"Realtime Tuner   /   v{VERSION}",10,"#a7bdd6","#17283e");subtitle.pack(side="left",padx=10)
+        brandtext=label(brand,"ALONEPERFS",15,"#f3f7fc","#14263c");brandtext.config(font=(FONT,15,"bold"));brandtext.pack(side="left")
+        subtitle=label(mast,f"REALTIME STUDIO   /   v{VERSION}",10,"#a7bdd6","#14263c");subtitle.pack(side="left",padx=10)
         for w in (mast,brand,brandtext,subtitle,logo):self.chrome.bind_drag(w)
         if self.prefs["modern_chrome"] and os.name=="nt":
             for glyph,fn in (("×",self.close),("□",self.chrome.toggle_max),("—",self.chrome.minimize)):
-                FlatButton(mast,glyph,fn,"#17283e","#eaf3ff","#c34343" if glyph=="×" else "#37516d","#8c9db0",FONT,11).pack(side="right",padx=2,pady=3)
-        self.mast_status=label(mast,"DISCONNECTED",9,"#a7bdd6","#17283e");self.mast_status.pack(side="right",padx=12)
+                FlatButton(mast,glyph,fn,"#14263c","#eaf3ff","#c34343" if glyph=="×" else "#37516d","#8c9db0",FONT,11).pack(side="right",padx=2,pady=3)
+        self.mast_status=label(mast,"DISCONNECTED",9,"#a7bdd6","#14263c");self.mast_status.pack(side="right",padx=12)
         strip=frame(self.root,PANEL);strip.pack(fill="x")
         self.tabs={}
         for tab in ("File","Edit","ECU","Datalog","Tools","Settings"):
@@ -125,19 +127,23 @@ class Desktop:
         self.disconnect_btn=button(self.ribbon,"Disconnect",self.disconnect);self.disconnect_btn.pack(side="right",padx=3)
         self.connect_btn=button(self.ribbon,"Connect  F3",self.connect,True);self.connect_btn.pack(side="right",padx=3)
         self.draw_ribbon()
-        bar=frame(self.root,CARD);bar.pack(fill="x",padx=16,pady=(0,10))
-        self.status=label(bar,"SIMULATION",10,ACCENT,CARD);self.status.pack(side="left",padx=12,pady=7)
+        bar=frame(self.root,CARD);bar.pack(fill="x",padx=10,pady=(0,4))
+        self.status=label(bar,"SIMULATION",10,ACCENT,CARD);self.status.pack(side="left",padx=10,pady=5)
         self.message=label(bar,"Demo signals — no ECU writes",10,MUTED,CARD);self.message.pack(side="left",padx=12)
         label(bar,"RAM / FLASH WRITE LOCKED",10,RED,CARD).pack(side="right",padx=12)
-        body=frame(self.root,BG);body.pack(fill="both",expand=True,padx=16,pady=(0,6))
-        body.columnconfigure(0,weight=0,minsize=self.prefs["sidebar_width"] if self.prefs["sidebar"] else 0);body.columnconfigure(1,weight=1)
-        body.columnconfigure(2,weight=0,minsize=self.prefs["telemetry_width"] if self.prefs["telemetry"] else 0)
-        mr=0 if self.prefs["plot_position"]=="Bottom" else 1;pr=1-mr
-        body.rowconfigure(mr,weight=3);body.rowconfigure(pr,weight=1 if self.prefs["plot"] else 0)
-        side=frame(body);side.grid(row=0,column=0,rowspan=2,sticky="nsew",padx=(0,8))
-        label(side,"CALIBRATION EXPLORER",10,MUTED).pack(anchor="w",padx=12,pady=(12,5))
-        self.project=label(side,"",11,ACCENT,wraplength=max(150,self.prefs["sidebar_width"]-24),justify="left");self.project.pack(anchor="w",padx=12,pady=(0,10))
-        style.configure("Treeview",background=PANEL,fieldbackground=PANEL,foreground=FG,rowheight=30,font=(FONT,self.prefs["font"]),borderwidth=0,relief="flat",lightcolor=PANEL,darkcolor=PANEL,bordercolor=PANEL)
+        # Real workspace pages, separate from application commands.
+        pages=frame(self.root,PANEL);pages.pack(fill="x",padx=10,pady=(0,6))
+        self.page_buttons={}
+        for name in ("Tuning","Datalog","Dyno","Wide map","Full table"):
+            b=button(pages,name,lambda name=name:self.switch_workspace(name),self.prefs["active_page"]==name)
+            b.pack(side="left",padx=2,pady=2);self.page_buttons[name]=b
+        self.page_label=label(pages,"",9,MUTED);self.page_label.pack(side="left",padx=10)
+        button(pages,"Edit layout",self.open_workspace_editor).pack(side="right",padx=5,pady=2)
+        body=self.body=frame(self.root,BG);body.pack(fill="both",expand=True,padx=10,pady=(0,4))
+        side=frame(body,highlightthickness=1,highlightbackground=LINE)
+        label(side,"CALIBRATION",11,FG).pack(anchor="w",padx=12,pady=(12,5))
+        self.project=label(side,"",10,ACCENT,wraplength=max(145,self.prefs["sidebar_width"]-24),justify="left");self.project.pack(anchor="w",padx=12,pady=(0,10))
+        style.configure("Treeview",background=PANEL,fieldbackground=PANEL,foreground=FG,rowheight=26,font=(FONT,self.prefs["font"]),borderwidth=0,relief="flat",lightcolor=PANEL,darkcolor=PANEL,bordercolor=PANEL)
         style.configure("Treeview.Heading",background=CARD,foreground=FG)
         style.map("Treeview",background=[("selected",ACCENT)],foreground=[("selected","#ffffff")])
         navbox=frame(side);navbox.pack(fill="both",expand=True,padx=6)
@@ -148,11 +154,11 @@ class Desktop:
         ns=ttk.Scrollbar(navbox,orient="vertical",command=self.nav.yview,style="Modern.TScrollbar");self.nav.configure(yscrollcommand=ns.set)
         ns.pack(side="right",fill="y");self.nav.pack(fill="both",expand=True)
         self.nav.bind("<<TreeviewSelect>>",self.select_map)
-        if not self.prefs["sidebar"]:side.grid_remove()
         self.info=label(side,"",9,MUTED,wraplength=max(140,self.prefs["sidebar_width"]-24),justify="left");self.info.pack(anchor="w",padx=12,pady=12)
-        central=frame(body);central.grid(row=mr,column=1,sticky="nsew",padx=(0,8))
-        heading=frame(central);heading.pack(fill="x",padx=12,pady=10)
-        self.map_title=label(heading,"",16,FG);self.map_title.pack(side="left")
+        central=frame(body,highlightthickness=1,highlightbackground=LINE)
+        heading=frame(central);heading.pack(fill="x",padx=10,pady=(7,2))
+        self.map_title=label(heading,"",14,FG);self.map_title.config(font=(FONT,max(10,14+FONT_DELTA),"bold"));self.map_title.pack(side="left")
+        button(heading,"Maps ▾",self.open_map_menu).pack(side="left",padx=5)
         self.trace_delay_var=tk.StringVar(value=str(self.prefs["trace_delay_ms"]))
         self.trace_toggle_btn=button(heading,"Trace ON" if self.prefs["trace_enabled"] else "Trace OFF",self.toggle_trace)
         self.trace_toggle_btn.pack(side="right",padx=2)
@@ -161,9 +167,10 @@ class Desktop:
         label(heading,"Delay ms",9,MUTED).pack(side="right",padx=3)
         for view in ("3D","2D"):
             button(heading,view,lambda v=view:self.set_view(v)).pack(side="right",padx=2)
-        self.map_sub=label(central,"",10,MUTED);self.map_sub.pack(anchor="w",padx=12)
-        canvasbox=frame(central);canvasbox.pack(fill="both",expand=True,padx=8,pady=(5,0))
+        self.map_sub=label(central,"",10,MUTED);self.map_sub.pack(anchor="w",padx=10)
+        canvasbox=frame(central);canvasbox.pack(fill="both",expand=True,padx=6,pady=(3,0))
         canvasbox.columnconfigure(0,weight=1);canvasbox.rowconfigure(0,weight=1)
+        self.map_font=tkfont.Font(family=MONO,size=self.prefs["cell_font"])
         self.canvas=tk.Canvas(canvasbox,bg=PANEL,highlightthickness=0,bd=0,takefocus=True)
         self.canvas.grid(row=0,column=0,sticky="nsew")
         self.xscroll=ttk.Scrollbar(canvasbox,orient="horizontal",command=self.canvas.xview,style="Modern.TScrollbar")
@@ -183,39 +190,32 @@ class Desktop:
         self.canvas.bind("<KP_Add>",lambda e:self.step_key("plus"));self.canvas.bind("<KP_Subtract>",lambda e:self.step_key("minus"))
         for key,dr,dc in (("Up",-1,0),("Down",1,0),("Left",0,-1),("Right",0,1)):
             self.canvas.bind("<"+key+">",lambda e,dr=dr,dc=dc:self.key_cell(dr,dc,bool(e.state&1)))
-        editbar=frame(central);editbar.pack(fill="x",padx=10,pady=(2,10))
+        editbar=frame(central);editbar.pack(fill="x",padx=8,pady=(2,3))
         self.step=tk.StringVar(value="0.001" if self.ws.active and self.ws.active.id.startswith("pw") else "1")
         self.step_entry=tk.Entry(editbar,textvariable=self.step,width=7,bg=CARD,fg=FG,insertbackground=FG,relief="flat",font=(MONO,11))
-        self.step_entry.pack(side="left",ipady=6,padx=(0,5))
+        self.step_entry.pack(side="left",ipady=5,padx=(0,4))
         self.edit_buttons=[]
         for name,op in (("Set","set"),("+","plus"),("−","minus"),("%","percent"),("Undo","undo"),("I  Interpolate","interpolate"),("Reset","reset")):
             b=button(editbar,name,lambda op=op:self.edit(op));b.pack(side="left",padx=2);self.edit_buttons.append(b)
         button(editbar,"CSV",self.export_map).pack(side="right",padx=2)
-        self.selection=label(central,"",9,MUTED);self.selection.pack(anchor="w",padx=12,pady=(0,8))
-        right=frame(body);right.grid(row=0,column=2,rowspan=2,sticky="nsew")
-        label(right,"TELEMETRY",11,FG).pack(anchor="w",padx=12,pady=(12,8))
-        grid=frame(right);grid.pack(fill="both",expand=True,padx=8,pady=(0,8))
-        grid.columnconfigure(0,weight=1);grid.columnconfigure(1,weight=1)
-        self.metric={}
-        for i,(k,name,unit,dp) in enumerate(v for v in METRICS if v[0] in self.prefs["telemetry_signals"]):
-            tile=frame(grid,CARD,highlightthickness=1,highlightbackground=LINE);tile.grid(row=i//2,column=i%2,sticky="nsew",padx=3,pady=3)
-            grid.rowconfigure(i//2,weight=1)
-            label(tile,name,8,MUTED,CARD).pack(anchor="w",padx=8,pady=(7,0))
-            self.metric[k]=label(tile,"—",18,FG,CARD);self.metric[k].pack(anchor="w",padx=8)
-            label(tile,unit,8,MUTED,CARD).pack(anchor="w",padx=8,pady=(0,5))
-            tk.Frame(tile,bg=ACCENT if k in ("rpm","map","tps") else LINE,height=2).pack(side="bottom",fill="x",padx=8,pady=(1,6))
-        if not self.prefs["telemetry"]:right.grid_remove()
-        bottom=frame(body);bottom.grid(row=pr,column=1,sticky="nsew",padx=(0,8),pady=(8,0))
+        self.selection=label(central,"",9,MUTED);self.selection.pack(anchor="w",padx=10,pady=(0,5))
+        right=frame(body,highlightthickness=1,highlightbackground=LINE)
+        runtime_header=frame(right);runtime_header.pack(fill="x",padx=10,pady=(9,5))
+        label(runtime_header,"RUNTIME VALUES",11,FG).pack(side="left")
+        self.runtime_board=RuntimeBoard(right,[v for v in METRICS if v[0] in self.prefs["telemetry_signals"]],
+                                        (BG,PANEL,CARD,LINE,FG,MUTED,ACCENT,TEAL,RED),FONT,self.prefs["font"])
+        self.runtime_board.pack(fill="both",expand=True,padx=(8,4),pady=(0,8))
+        self.metric=self.runtime_board.views
+        bottom=frame(body,highlightthickness=1,highlightbackground=LINE)
         phead=frame(bottom);phead.pack(fill="x",padx=10,pady=(7,1))
-        label(phead,"LIVE TRACES",10,FG).pack(side="left")
+        label(phead,"DATALOG",11,FG).pack(side="left")
         button(phead,"Signals",self.choose_signals).pack(side="right",padx=2)
-        self.plot_legend=label(phead,"",9,MUTED);self.plot_legend.pack(side="right",padx=6)
-        self.plot=tk.Canvas(bottom,bg=PANEL,highlightthickness=0,bd=0,height=100)
+        self.plot_legend=frame(phead);self.plot_legend.pack(side="right",padx=5);self.graph_legend_keys=None
+        self.plot=tk.Canvas(bottom,bg=CARD,highlightthickness=0,bd=0,height=80)
         self.plot.pack(fill="both",expand=True,padx=8);self.plot.bind("<Configure>",lambda e:self.draw_plot())
         self.review_pos=tk.DoubleVar(value=0)
         self.timeline=FlatTimeline(bottom,self.review_pos,lambda _:self.mark_plot(),LINE,ACCENT,FG)
         self.timeline.pack(fill="x",padx=10)
-        if not self.prefs["plot"]:bottom.grid_remove()
         logbar=frame(bottom);logbar.pack(fill="x",padx=8,pady=(2,7))
         self.rec_btn=button(logbar,"Stop recording" if self.recording else "Record [R]",self.record);self.rec_btn.pack(side="left")
         self.pause_btn=button(logbar,"Resume [P]" if self.plot_frozen else "Pause [P]",self.pause_plot);self.pause_btn.pack(side="left",padx=3)
@@ -223,13 +223,9 @@ class Desktop:
         self.log_count=label(logbar,f"{len(self.log):,} samples",9,MUTED);self.log_count.pack(side="left",padx=10)
         button(logbar,"Log CSV",self.export_log).pack(side="right",padx=2)
         button(logbar,"Edit audit",self.export_audit).pack(side="right",padx=2)
-        if self.prefs["workspace"]:
-            for key,pane in (("explorer",side),("map",central),("telemetry",right),("graph",bottom)):
-                pane.grid_forget()
-                rect=self.prefs["workspace"][key]
-                if rect:
-                    x,y,w,h=rect
-                    pane.place(relx=x/24,rely=y/12,relwidth=w/24,relheight=h/12,x=3,y=3,width=-6,height=-6)
+        self.workspace_widgets={"explorer":side,"map":central,"telemetry":right,"graph":bottom}
+        body.bind("<Configure>",lambda e:self.place_workspace())
+        self.place_workspace()
         foot=frame(self.root,BG);foot.pack(fill="x",padx=16,pady=(0,8))
         label(foot,"J2534 · Mode 01 READ ONLY  |  Offline reference / demo editing",9,MUTED,BG).pack(side="left")
         grip=tk.Canvas(foot,bg=BG,bd=0,highlightthickness=0,width=18,height=18,cursor="sizing")
@@ -238,6 +234,44 @@ class Desktop:
         self.rate=label(foot,"Native desktop",9,MUTED,BG);self.rate.pack(side="right")
         self.update_label=label(foot,self.update_text,9,ACCENT,BG);self.update_label.pack(side="left",padx=12)
 
+    def place_workspace(self):
+        if not hasattr(self,"workspace_widgets"):return
+        w,h=self.body.winfo_width(),self.body.winfo_height()
+        if w<10 or h<10:return
+        custom=self.prefs["workspace"]
+        if custom:
+            rects={}
+            for key,rect in custom.items():
+                if rect:
+                    x,y,ww,hh=rect
+                    rects[key]=(round(x*w/24)+3,round(y*h/12)+3,max(1,round((x+ww)*w/24)-round(x*w/24)-6),max(1,round((y+hh)*h/12)-round(y*h/12)-6))
+                else:rects[key]=None
+        else:rects=tuning_rectangles(w,h,self.prefs)
+        for key,pane in self.workspace_widgets.items():
+            rect=rects[key]
+            if rect:pane.place(x=rect[0],y=rect[1],width=rect[2],height=rect[3])
+            else:pane.place_forget()
+        active=self.prefs["active_page"]
+        for name,b in self.page_buttons.items():b.config(bg=ACCENT if active==name else CARD,fg="#ffffff" if active==name else FG)
+        self.page_label.config(text=active if active not in self.page_buttons else "")
+    def switch_workspace(self,name):
+        if self.inline is not None:return
+        if name not in workspace_layout.PRESETS:return
+        layout=None if name=="Tuning" else workspace_layout.normalize(workspace_layout.PRESETS[name])
+        p={**self.prefs,"active_page":name,"workspace":layout,"sidebar":True,"telemetry":True,"plot":True,"plot_position":"Bottom"}
+        self.prefs=appearance.normalize(p)
+        try:
+            if self.persist_preferences:appearance.save(self.prefs)
+        except OSError:pass
+        self.place_workspace();self.draw_map();self.draw_plot()
+    def open_map_menu(self):
+        menu=tk.Menu(self.root,tearoff=False,bg=PANEL,fg=FG,activebackground=ACCENT,activeforeground="#ffffff")
+        for i,m in enumerate(self.ws.maps):menu.add_command(label=m.name,command=lambda i=i:self.choose_map_index(i))
+        if self.ws.maps:menu.tk_popup(self.root.winfo_pointerx(),self.root.winfo_pointery())
+    def choose_map_index(self,i):
+        if not 0<=i<len(self.ws.maps):return
+        self.cancel_inline();self.ws.choose(i);self.step.set(str(10**(-self.ws.active.dp)) if self.ws.active.dp else "1")
+        self.canvas.xview_moveto(0);self.canvas.yview_moveto(0);self.nav.selection_set(f"m{i}");self.nav.see(f"m{i}");self.draw_map()
     def select_tab(self,tab):
         self.tab=tab;self.draw_ribbon()
         if hasattr(self,"edit_buttons"):self.refresh_controls()
@@ -286,7 +320,7 @@ class Desktop:
         if selected and selected[0].startswith("m"):
             i=int(selected[0][1:])
             if i!=self.ws.index:
-                self.cancel_inline();self.ws.choose(i);self.step.set(str(10**(-self.ws.active.dp)) if self.ws.active.dp else "1");self.canvas.xview_moveto(0);self.canvas.yview_moveto(0);self.draw_map()
+                self.choose_map_index(i)
     def set_view(self,v):self.cancel_inline();self.view=v;self.draw_map()
     def draw_map(self):
         if not hasattr(self,"canvas"):return
@@ -300,10 +334,10 @@ class Desktop:
             self.info.config(text="Stock BIN · read-only\nRAM mapping unverified")
             self.selection.config(text="No map selected");self.refresh_controls();return
         self.map_title.config(text=m.name)
-        self.map_sub.config(text=f"{m.cols} × {m.rows}  ·  {m.bits}  ·  {m.source if self.ws.sha is None else 'Raw candidate / axes unverified'}")
+        self.map_sub.config(text=f"{m.cols} × {m.rows}  ·  {m.bits}  ·  {m.unit}  ·  {'DEMO — axes / scaling not validated' if self.ws.sha is None else 'READ ONLY — axes unverified'}")
         self.info.config(text=("SIMULATION" if self.ws.sha is None else "READ ONLY")+(f"\nOffset 0x{m.offset:X}" if m.offset is not None else "")+"\n"+m.unit+"\nNo calibration transferred")
         values=[v for v in m.cells if v is not None];lo=min(values,default=0);hi=max(values,default=1)
-        def tint(v):return hex_color(.5 if v is None or lo==hi else (v-lo)/(hi-lo))
+        def tint(v):return CARD if v is None or lo==hi else hex_color((v-lo)/(hi-lo))
         if self.view=="3D":
             c.configure(scrollregion=(0,0,w,h));c.xview_moveto(0);c.yview_moveto(0)
             # One canvas polygon per surface cell, never a browser/HTML.
@@ -317,20 +351,23 @@ class Desktop:
                     c.create_polygon(*[q for p in points for q in p],fill=tint(m.cells[r*m.cols+k]),outline=BG)
             c.create_text(10,10,text=f"Min {fmt(lo,m.dp)} / Max {fmt(hi,m.dp)}",anchor="nw",fill=MUTED,font=(MONO,10))
         else:
-            left=58;top=28;cw=max(36+(self.prefs["cell_font"]-7)*5,(w-left-7)/m.cols);ch=max(24,(h-top-5)/m.rows)
+            left=58;top=25;cell_font=self.map_font;cw=max(38,cell_font.measure(fmt(max(values,default=0),m.dp))+9,cell_font.measure(fmt(min(values,default=0),m.dp))+9,(w-left-5)/m.cols);ch=max(cell_font.metrics("linespace")+5,19,(h-top-4)/m.rows)
             c.configure(scrollregion=(0,0,left+m.cols*cw+7,top+m.rows*ch+5))
             self.map_geom=(left,top,cw,ch)
+            c.create_rectangle(0,0,left+m.cols*cw,top,fill=CARD,outline=LINE)
+            c.create_text(left/2,top/2,text="RPM →" if self.ws.sha is None else "INDEX",fill=MUTED,font=(FONT,8,"bold"))
             for k in range(m.cols):
-                c.create_text(left+(k+.5)*cw,top/2,text=str(m.x[k] if self.ws.sha is None else k+1),fill=MUTED,font=(MONO,8))
+                c.create_text(left+(k+.5)*cw,top/2,text=str(m.x[k] if self.ws.sha is None else k+1),fill=FG,font=(MONO,9,"bold"))
             selected=set(self.ws.selected())
             for r in range(m.rows):
-                c.create_text(left*.5,top+(r+.5)*ch,text=str(m.y[r] if self.ws.sha is None else r+1),fill=MUTED,font=(MONO,9))
+                c.create_rectangle(0,top+r*ch,left,top+(r+1)*ch,fill=CARD,outline=LINE)
+                c.create_text(left*.5,top+(r+.5)*ch,text=str(m.y[r] if self.ws.sha is None else r+1),fill=FG,font=(MONO,9))
                 for k in range(m.cols):
                     i=r*m.cols+k;v=m.cells[i];x=left+k*cw;y=top+r*ch
-                    c.create_rectangle(x,y,x+cw,y+ch,fill=tint(v),outline=PANEL,width=1,tags=("map",))
-                    if i in selected:c.create_rectangle(x+1,y+1,x+cw-1,y+ch-1,outline=ACCENT,width=2)
+                    c.create_rectangle(x,y,x+cw,y+ch,fill=tint(v),outline=LINE if lo==hi or v is None else PANEL,width=1,tags=("map",))
+                    if i in selected:c.create_rectangle(x+1,y+1,x+cw-1,y+ch-1,outline=ACCENT,width=3)
                     if m.cells[i]!=m.original[i]:c.create_oval(x+3,y+3,x+8,y+8,fill="#151d24",outline="")
-                    c.create_text(x+cw/2,y+ch/2,text=fmt(v,m.dp),fill="#152028",font=(MONO,self.prefs["cell_font"]))
+                    c.create_text(x+cw/2,y+ch/2,text=fmt(v,m.dp),fill=FG if lo==hi or v is None else "#152028",font=cell_font)
         a,b,r,k=self.ws.sel;i=r*m.cols+k
         self.selection.config(text=f"{len(self.ws.selected())} selected  ·  {len(self.ws.changes())} changed  ·  Original {fmt(m.original[i],m.dp)} → {fmt(m.cells[i],m.dp)}  ·  {'Demo only' if self.ws.sha is None else 'Read-only source'}")
         try:self.nav.item(f"m{self.ws.index}",text=("• " if any(a!=b for a,b in zip(m.cells,m.original)) else "")+m.name.replace("Fuel · ","").replace("Ignition · ","").replace("Direct PW · ","").replace("Lambda target ","Target "))
@@ -577,6 +614,7 @@ class Desktop:
     def open_workspace_editor(self):
         if not self.update_idle() or self.update_busy:return
         def apply(data):
+            data={**data,"active_page":"Custom"}
             try:appearance.save(data)
             except OSError as e:messagebox.showerror("Workspace",str(e),parent=self.root);return
             self.apply_preferences(data)
@@ -725,8 +763,16 @@ class Desktop:
                 y=bottom-max(0,min(1,fraction))*(bottom-top)
                 points.extend((x,y))
             if len(points)>=4:c.create_line(*points,fill=color,width=2)
-        self.plot_legend.config(text="  ".join(name for key,name,_,_ in SERIES if key in self.plot_keys)[:85])
-        c.create_text(right,bottom+10,text=("Review" if self.plot_frozen else "Live")+f"  ·  {span:.1f}s",anchor="e",fill=MUTED,font=(MONO,8))
+        keys=tuple(key for key,_,_,_ in SERIES if key in self.plot_keys)
+        if keys!=self.graph_legend_keys:
+            self.graph_legend_keys=keys
+            for item in self.plot_legend.winfo_children():item.destroy()
+            shown=[(name,color) for key,name,_,color in SERIES if key in keys]
+            for name,color in shown[:4]:
+                label(self.plot_legend,"● "+name,9,color).pack(side="left",padx=3)
+            if len(shown)>4:label(self.plot_legend,f"+{len(shown)-4}",9,MUTED).pack(side="left")
+
+        c.create_text(right,bottom+10,text=("Review" if self.plot_frozen else "Live")+f"  ·  {span:.1f}s  ·  normalized %",anchor="e",fill=MUTED,font=(MONO,8))
     def tick(self):
         if self.closing:return
         now=time.monotonic();self.ui_frames.append(now)
@@ -919,6 +965,20 @@ def main():
             app.plot_keys={"rpm","ign"};app.draw_plot()
             assert app.metric["rpm"].cget("text")=="1000"
             app.prefs["trace_delay_ms"]=0;app.update_map_cursor();assert app.canvas.find_withtag("cursor")
+            stage("Responsive runtime")
+            sample={"rpm":7540,"map":105.1,"tps":99.9,"ign":-12.5,"stft":-25.0,"ect":105,"ltft":-12.5,"maf":198.4,"iat":50,"load":100.0,"speed":240,"loop":"CLOSED"}
+            stacked={"explorer":None,"telemetry":[0,0,24,4],"map":[0,4,24,5],"graph":[0,9,24,3]}
+            for size,layout in (("1440x900",None),("1150x690",None),("1920x1000",stacked),("1150x690",stacked),("1440x900",workspace_layout.PRESETS["Dyno"])):
+                root.geometry(size)
+                app.apply_preferences({**appearance.DEFAULT,"workspace":layout})
+                root.update_idletasks();app.update_metrics(sample);root.update_idletasks()
+                assert len(app.runtime_board.rects)==12 and app.runtime_board.geometry_ok(),f"Runtime text clipping: {size}, {layout}"
+            root.geometry("1440x900");app.apply_preferences(appearance.DEFAULT);root.update_idletasks()
+            stage("Quick workspace pages")
+            for name in ("Datalog","Dyno","Wide map","Full table","Tuning"):
+                app.switch_workspace(name);root.update_idletasks()
+                assert app.prefs["active_page"]==name and app.workspace_widgets["map"].winfo_ismapped()
+            assert app.workspace_widgets["telemetry"].winfo_ismapped()
             stage("Workspace");custom={**appearance.DEFAULT,"workspace":workspace_layout.PRESETS["Datalog"],"telemetry_signals":["rpm","map","tps"]}
             app.apply_preferences(custom);root.update_idletasks()
             assert set(app.metric)=={"rpm","map","tps"} and app.canvas.winfo_width()>100
@@ -928,7 +988,7 @@ def main():
             app.apply_preferences(appearance.DEFAULT);root.update_idletasks()
             stage("Bench");app.open_bench();root.update();assert app.bench and not app.bench.running;app.bench.close()
             if callback_errors:raise RuntimeError(callback_errors[0])
-            result.update(pass_=True, map_count=len(app.ws.maps), canvas_items=len(app.canvas.find_all()),keyboard_edit=True,interpolate=True,theme_switch=True,record_pause=True,sd_demo=True,ribbon_tabs=True,programming_locked=True,modern_chrome=app.chrome.enabled,trace=True,workspace_editor=True)
+            result.update(pass_=True, map_count=len(app.ws.maps), canvas_items=len(app.canvas.find_all()),keyboard_edit=True,interpolate=True,theme_switch=True,record_pause=True,sd_demo=True,ribbon_tabs=True,programming_locked=True,modern_chrome=app.chrome.enabled,trace=True,workspace_editor=True,responsive_runtime=True,workspace_pages=True)
         except Exception as e:result.update(pass_=False,error=str(e),traceback=traceback.format_exc(),callback_errors=callback_errors[:3])
         finally:
             args.self_test.write_text(json.dumps(result),encoding="utf-8")

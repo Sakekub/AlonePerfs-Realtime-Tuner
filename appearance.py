@@ -2,11 +2,11 @@
 import json, os, re, tempfile
 import workspace_layout
 from pathlib import Path
-DEFAULT = {"theme":"Light","accent":"#1676d2","font":10,"face":"Segoe UI","heatmap":"Spectrum","sidebar":True,"telemetry":True,"plot":True,"plot_position":"Bottom","sidebar_width":220,"telemetry_width":270,"cell_font":9,"modern_chrome":True,"trace_color":"#FC1688","trace_delay_ms":0,"trace_hold_ms":650,"trace_enabled":True,"workspace":None,"workspace_profiles":{},"telemetry_signals":["rpm","map","tps","ign","stft","ect","ltft","maf","iat","load","speed","loop"],"auto_update":True,"auto_install":False}
+DEFAULT = {"theme":"Light","accent":"#1676d2","font":10,"face":"Segoe UI","heatmap":"Spectrum","sidebar":True,"telemetry":True,"plot":True,"plot_position":"Bottom","sidebar_width":208,"telemetry_width":300,"cell_font":10,"modern_chrome":True,"trace_color":"#FC1688","trace_delay_ms":0,"trace_hold_ms":650,"trace_enabled":True,"workspace":None,"workspace_profiles":{},"telemetry_signals":["rpm","map","tps","ign","stft","ect","ltft","maf","iat","load","speed","loop"],"auto_update":True,"auto_install":False,"layout_revision":2,"active_page":"Tuning"}
 PALETTES={
- "Light":("#eaf0f6","#ffffff","#edf3fa","#d8e1ed","#20324a","#687c93","#1676d2","#168173","#b23c32"),
+ "Light":("#e9eef5","#ffffff","#f3f6fa","#d7e0ec","#14263c","#596c82","#1676d2","#087c69","#b23c32"),
  "Soft Gray":("#dce1e7","#f2f4f7","#e3e8ee","#c4cdd8","#253347","#566478","#1676d2","#168173","#b23c32"),
- "Dark":("#10151a","#192129","#202a33","#35434d","#e3e9ed","#9bacb7","#f5ab57","#5bd1bf","#ff967f"),
+ "Dark":("#101720","#1b2634","#233244","#3a4b60","#edf4fb","#a1b2c6","#f5ab57","#5bd1bf","#ff967f"),
 }
 
 def settings_path():
@@ -26,6 +26,17 @@ def normalize(data):
     profiles=data.get("workspace_profiles")
     if isinstance(profiles,dict):
         out["workspace_profiles"]={k:workspace_layout.normalize(v) for k,v in list(profiles.items())[:20] if isinstance(k,str) and 0<len(k)<=40 and workspace_layout.normalize(v)}
+    # Old custom layouts remain available, but a fresh tuning workspace is shown
+    # after updating from v0.5.0 (which could squeeze full-width telemetry).
+    if data.get("layout_revision")!=2 and out["workspace"]:
+        if len(out["workspace_profiles"])<20:
+            name="Previous layout";i=2
+            while name in out["workspace_profiles"]:name=f"Previous layout {i}";i+=1
+            out["workspace_profiles"][name]=out["workspace"]
+        out.update(workspace=None,sidebar=True,telemetry=True,plot=True,plot_position="Bottom")
+    elif isinstance(data.get("active_page"),str):
+        page=data["active_page"]
+        out["active_page"]=page if page in ("Tuning","Datalog","Dyno","Wide map","Full table","Custom") or page in out["workspace_profiles"] else "Custom"
     signals=data.get("telemetry_signals")
     if isinstance(signals,list):
         selected=[k for k in DEFAULT["telemetry_signals"] if k in signals]

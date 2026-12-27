@@ -43,13 +43,19 @@ jobs:
           if ($sourceStatus -ne 0) { exit $sourceStatus }
           node test_ui_logic.js
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Capture native studio preview
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          python ci/preview.py "$env:RUNNER_TEMP\AlonePerfs_Studio_Preview.png"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Bundle executable
         shell: pwsh
         run: |
           python -m pip install --disable-pip-version-check "pyinstaller==6.16.0"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           @"
-          VERSION = "0.5.0"
+          VERSION = "0.5.1"
           BUILD = $env:GITHUB_RUN_NUMBER
           ATTEMPT = $env:GITHUB_RUN_ATTEMPT
           "@ | Set-Content -Encoding ascii build_info.py
@@ -99,11 +105,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = "v0.5.0-build.$env:GITHUB_RUN_NUMBER.$env:GITHUB_RUN_ATTEMPT"
+          $tag = "v0.5.1-build.$env:GITHUB_RUN_NUMBER.$env:GITHUB_RUN_ATTEMPT"
           $installer = "release/AlonePerfs_Realtime_Tuner_v0.5_Setup_x86.exe"
-          $notes = "Native Windows x86. Public release auto-check/download, SHA-256 verification, separate silent update helper with restart, optional automatic install when idle and no unsaved workspace. Native custom workspace panel drag/resize and saved layouts, telemetry selection. Modern optional borderless masthead/ribbon tabs, refined light/dark skin, 20x20 U16 SD PW demo tables extracted as blank axes only, adjustable map trace delay/color/hold. Experimental J2534 ISO15765 read-only CALID and ROM probe, two-pass full read conditional on positive exact probe. SUM8 offline correction for exact known stock references with protected-region checks; other checksum/CVN/signature not verified. Recovery backup review only: ECU write/recovery execution remains locked. Official Tactrix driver separate. Unsigned prerelease; hardware transport not tested."
+          $notes = "Native Windows x86. Studio workspace pages, responsive runtime tile canvas with scroll instead of clipping, fit-aware map styling, preserved prior layouts, public release auto-check/download, SHA-256 verification, separate silent update helper with restart, optional automatic install when idle and no unsaved workspace. Native custom workspace panel drag/resize and saved layouts, telemetry selection. Modern optional borderless masthead/ribbon tabs, refined light/dark skin, 20x20 U16 SD PW demo tables extracted as blank axes only, adjustable map trace delay/color/hold. Experimental J2534 ISO15765 read-only CALID and ROM probe, two-pass full read conditional on positive exact probe. SUM8 offline correction for exact known stock references with protected-region checks; other checksum/CVN/signature not verified. Recovery backup review only: ECU write/recovery execution remains locked. Official Tactrix driver separate. Unsigned prerelease; hardware transport not tested."
           gh release create $tag $installer "release/SHA256SUMS.txt" --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --title "AlonePerfs Realtime Tuner Desktop v0.5 x86 (Build $env:GITHUB_RUN_NUMBER)" --notes "$notes" --prerelease
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $preview = Join-Path $env:RUNNER_TEMP "AlonePerfs_Studio_Preview.png"
+          if (Test-Path $preview) {
+            gh release upload $tag $preview --repo "$env:GITHUB_REPOSITORY"
+            if ($LASTEXITCODE -ne 0) { Write-Warning "Optional preview upload failed" }
+          }
           gh release view $tag --repo "$env:GITHUB_REPOSITORY" --json url,tagName,assets
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $verifyDir = Join-Path $env:RUNNER_TEMP "tuner-release-verify"

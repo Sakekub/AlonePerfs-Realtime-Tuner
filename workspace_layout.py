@@ -1,10 +1,11 @@
 """Validated, grid-snapped workspace geometry. Rectangles are x, y, width, height."""
 COLS,ROWS=24,12
 NAMES={"explorer":"Calibration explorer","map":"Calibration table","telemetry":"Telemetry","graph":"Datalog graph"}
-MIN={"explorer":(3,3),"map":(10,4),"telemetry":(4,4),"graph":(8,3)}
+MIN={"explorer":(3,3),"map":(10,4),"telemetry":(4,3),"graph":(8,3)}
 PRESETS={
     "Tuning":{"explorer":[0,0,4,12],"map":[4,0,15,8],"telemetry":[19,0,5,12],"graph":[4,8,15,4]},
     "Datalog":{"explorer":[0,0,4,12],"map":[4,5,15,7],"telemetry":[19,0,5,12],"graph":[4,0,15,5]},
+    "Dyno":{"explorer":None,"map":[0,3,14,9],"telemetry":[0,0,24,3],"graph":[14,3,10,9]},
     "Wide map":{"explorer":None,"map":[0,0,19,9],"telemetry":[19,0,5,12],"graph":[0,9,19,3]},
     "Full table":{"explorer":None,"map":[0,0,24,12],"telemetry":None,"graph":None},
 }
