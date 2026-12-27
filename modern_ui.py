@@ -121,3 +121,44 @@ class Chrome:
             x,y,w,h=self.drag;mw,mh=self.root.minsize();self.root.geometry(f"{max(mw,w+e.x_root-x)}x{max(mh,h+e.y_root-y)}")
     def bind_drag(self,w):
         w.bind("<Button-1>",self.start_drag);w.bind("<B1-Motion>",self.move);w.bind("<ButtonRelease-1>",self.end);w.bind("<Double-Button-1>",self.toggle_max)
+
+class FlatTimeline(tk.Canvas):
+    """Slider with a flat track; independent of platform ttk Scale layout."""
+    def __init__(self,parent,variable,command,track,accent,fg):
+        super().__init__(parent,bg=parent.cget("bg"),bd=0,highlightthickness=0,height=20,takefocus=True)
+        self.var=variable;self.command=command;self.track=track;self.accent=accent;self.fg=fg
+        self.low=0.;self.high=1.;self.status="disabled"
+        self.bind("<Configure>",lambda e:self.paint())
+        self.bind("<Button-1>",self.slide);self.bind("<B1-Motion>",self.slide)
+        self.bind("<Left>",lambda e:self.nudge(-1));self.bind("<Right>",lambda e:self.nudge(1))
+        self.var.trace_add("write",lambda *args:self.paint() if self.winfo_exists() else None)
+    def config(self,cnf=None,**kw):
+        if cnf is not None:
+            if isinstance(cnf,dict):kw={**cnf,**kw}
+            else:return super().config(cnf,**kw)
+        if "state" in kw:self.status=kw.pop("state")
+        if "from_" in kw:self.low=float(kw.pop("from_"))
+        if "to" in kw:self.high=float(kw.pop("to"))
+        if kw:super().config(**kw)
+        self.paint()
+    configure=config
+    def cget(self,key):
+        if key=="state":return self.status
+        return super().cget(key)
+    def paint(self):
+        self.delete("all");w=self.winfo_width()
+        if w<18:return
+        pos=max(0,min(1,(self.var.get()-self.low)/max(1e-9,self.high-self.low)))
+        x=9+pos*(w-18)
+        self.create_line(9,10,w-9,10,fill=self.track,width=4,capstyle="round")
+        if self.status!="disabled":
+            self.create_line(9,10,x,10,fill=self.accent,width=4,capstyle="round")
+            self.create_oval(x-6,4,x+6,16,fill=self.accent,outline=self.fg,width=1)
+    def slide(self,e):
+        if self.status=="disabled":return
+        self.focus_set();ratio=max(0,min(1,(e.x-9)/max(1,self.winfo_width()-18)))
+        self.var.set(self.low+ratio*(self.high-self.low));self.command(self.var.get())
+    def nudge(self,step):
+        if self.status!="disabled":
+            self.var.set(max(self.low,min(self.high,self.var.get()+step)));self.command(self.var.get())
+        return "break"

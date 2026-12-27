@@ -11,7 +11,7 @@ from build_info import VERSION, BUILD, ATTEMPT
 from logger_session import Session
 from j2534 import TRANSPORTS
 from desktop_model import Workspace, RPM, LOAD, SD_DEMOS
-from modern_ui import FlatButton, Chrome, rounded
+from modern_ui import FlatButton, FlatTimeline, Chrome, rounded
 from programming_ui import ProgrammingWindow
 from bench_probe import validate_bin, PROFILE_NAMES, BenchPort, capture, classify
 
@@ -210,7 +210,7 @@ class Desktop:
         self.plot=tk.Canvas(bottom,bg=PANEL,highlightthickness=0,bd=0,height=100)
         self.plot.pack(fill="both",expand=True,padx=8);self.plot.bind("<Configure>",lambda e:self.draw_plot())
         self.review_pos=tk.DoubleVar(value=0)
-        self.timeline=ttk.Scale(bottom,from_=0,to=1,variable=self.review_pos,command=lambda _:self.mark_plot(),state="disabled",style="Modern.TScale")
+        self.timeline=FlatTimeline(bottom,self.review_pos,lambda _:self.mark_plot(),LINE,ACCENT,FG)
         self.timeline.pack(fill="x",padx=10)
         if not self.prefs["plot"]:bottom.grid_remove()
         logbar=frame(bottom);logbar.pack(fill="x",padx=8,pady=(2,7))
