@@ -1,15 +1,10 @@
-# AlonePerfs Realtime Tuner Desktop v0.3
-Windows x86 native Tk/Canvas desktop app. No browser/server required for tuning.
-- Light by default; Light / Soft Gray / Dark, accent, font, map heatmap, side-panel widths and visibility, graph position. Preferences persist under LocalAppData. Windows 11 caption colors match theme; older Windows keeps native caption when unsupported.
-- Tree-style map explorer; demo map keyboard entry, multi-cell selection, arrow/Shift+arrow, Enter/Tab/Esc, TSV copy/paste, Ctrl+Z, PgUp/PgDn for step +/−, I for axis-aware linear/bilinear interpolation. 2D/3D and demo cursor.
-- F3 connects/disconnects OBD; R toggles CSV logging; P pauses graph only, scrub history and select displayed signals. Graph and UI render independently of prioritized serial Mode 01 transactions. Actual per-PID rate and UI loop are displayed separately; no guaranteed ECU Hz.
-- Exact-source Y330/Y730 viewer, Z530 identification. Save BIN/As exports unchanged reference bytes only; demo changes export audit/CSV. No checksum algorithm, ECU flash, calibration BIN patching or RAM writes. ECU programming panel explicitly locked. Separate isolated RNA/RB7 read-only bench profile.
-- Check for Updates uses authenticated GitHub CLI for private releases, downloads newer compatible installer on approval, verifies SHA-256 against release manifest and requires approval to launch. If unavailable, manual private Releases page. No stored token; no silent installation; installers unsigned.
+# AlonePerfs Realtime Tuner Desktop v0.4
+Native x86 Windows desktop without browser or localhost. Modern masthead with optional borderless titlebar, custom controls, real File/Edit/ECU/Datalog/Tools/Settings tabs; toggle native titlebar in settings if needed. Light/Gray/Dark with persistent layout.
+- Demo starts with RNA Y330 SD Direct PW Low/High 16-bit 20×20. RB7 Z530 SD and separate stock Fuel 8-bit profile available. Actual locked archive axes, blank zero values; candidate scaling only; no firmware writes. Edit with keyboard, PgUp/PgDn step, I interpolation, CSV, undo and 2D/3D. Adjustable map trace delay 0–2000 ms, color and 100–5000 ms trail; simulation only.
+- F3 read-only connect/disconnect, R record, P graph pause/review, select signals. Real sample rates not measured.
+- ECU tab: exact-stock preflight, full-file offline SUM8 verify/correct draft, experimental physical J2534 ISO15765 CALID/read probe and two-pass full read only if the probe succeeds. Recovery backup review, no recovery execution.
+- Both stock files match SUM8 zero; only byte 0x8400 correctable, new filename suffix _SUM8_UNVERIFIED_FLASH.bin and report. No proof of other ECU checksums/CVN/signatures. Firmware patching, write ECU, and RAM write remain locked. See bench/FLASH_PHASE3.md.
+- Check for Updates requires authenticated GitHub CLI for private releases; validates release manifest SHA256, user confirms installation. Unsigned. Official Tactrix driver installed separately.
 
-## Install
-Download the matching `AlonePerfs_Realtime_Tuner_v0.3_Setup_x86.exe` and SHA256SUMS.txt
-from a successful private release. Python/Tk bundled, install official Tactrix driver separately. Close old tuner and other J2534 tools before install/connect. For in-app private updates install GitHub CLI and sign in via `gh auth login` with access to the repository.
-
-## Tests
-`python -m unittest test_tuner.py test_bench_probe.py test_desktop_model.py` and `node test_ui_logic.js`.
-Windows CI additionally checks actual x86 GUI, keyboard edits, interpolation, theme switch, graph pause, installer/uninstaller and release-download hash. No actual ECU hardware or network authorization simulated as success.
+Source tests: python -m unittest test_tuner.py test_bench_probe.py test_desktop_model.py test_flash_preflight.py
+Windows CI checks x86 GUI, SD maps, ribbon, trace, themes, demo edits, locked programming and installer roundtrip. No actual ECU contacted by CI.

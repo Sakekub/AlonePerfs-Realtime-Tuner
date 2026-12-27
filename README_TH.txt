@@ -1,23 +1,26 @@
-AlonePerfs Realtime Tuner Desktop v0.3
-โปรแกรม Windows Desktop x86 ไม่ต้องเปิด Browser หรือ Localhost
-มี Python/Tk ในตัว ติดตั้ง Tactrix Openport 2.0 Official J2534 Driver แยก
+AlonePerfs Realtime Tuner Desktop v0.4
+Windows x86 โปรแกรม Desktop จริง ไม่ต้องใช้ Browser
+แถบด้านบน Modern Title Bar, File / Edit / ECU / Datalog / Tools / Settings
+หากมีปัญหาแถบขอบหน้าต่าง ให้ปิด Modern borderless titlebar ใน Settings
+Light/Soft Gray/Dark ปรับสี Font Heatmap Layout ได้
 
-Settings: Light / Soft Gray / Dark, สีหลัก, Font, Heatmap, ขนาดตัวอักษร,
-ตำแหน่งกราฟและความกว้าง/ซ่อนแถบด้านข้าง บันทึกการตั้งค่าได้
-Title Bar ใช้สีตามธีมบน Windows ที่รองรับ
-คีย์ลัด: F3 Connect/Disconnect (read-only), R Record, P Pause/Resume กราฟ
-P หยุดการเลื่อนกราฟ ไม่หยุดเก็บ Log; เลื่อนดูย้อนหลังและเลือก Signals
-คลิกเซลล์ Demo แล้วพิมพ์ได้เลย Enter ยืนยัน Tab ยืนยันและเลื่อน Esc ยกเลิก
-Shift+ลูกศร เลือกช่วง, Ctrl+C/V คัดลอก/วาง TSV, Ctrl+Z ย้อนกลับ, I Interpolate, PgUp/PgDn เพิ่ม/ลดค่าตาม Step
-Sample Rate เป็นค่าที่วัดจากการตอบกลับจริงแยกจาก UI loop; ไม่การันตี Hz
+Demo เริ่ม RNA Y330 SD PW Low/High 16-bit 20x20 จากแกนของไฟล์ P2 LOCKED
+เลือก RB7 Z530 SD PW Phase34 หรือ Stock Fuel 8-bit ได้จาก File > Demo profile
+ค่า PW เริ่มเป็น 0.000 ช่องว่างสำหรับเดโม่ ไม่ใช่ค่าจูน หรือหน่วยเวลา hardware ที่ยืนยันแล้ว
+Map Trace สีปรับได้ Delay 0–2000 ms Hold 100–5000 ms (เดโม่เท่านั้น)
+F3 Connect/Disconnect, R Record, P Pause กราฟ, I Interpolate, PgUp/PgDn +/- Step
+พิมพ์ตัวเลขลงเซลล์ เดโม่เท่านั้น; Ctrl+C/V, Ctrl+Z, Enter/Tab
 
-Open BIN เปิดต้นฉบับ Y330/Y730 แบบอ่านอย่างเดียว; Z530 ระบุไฟล์และ RAM Bench
-Save BIN/As บันทึกสำเนาต้นฉบับที่เหมือนเดิมเท่านั้น ไม่ใช่ BIN ที่แก้ตารางแล้ว
-Demo Export CSV / Edit audit ได้; Write ECU / checksum / recovery / RAM write ล็อกไว้
-ก่อนต่อ ECU ปิด HDS/i-HDS/PCMflash/WinOLS logger และเครื่องมือ J2534 อื่น
-RNA RB7 RAM Bench ใช้เฉพาะ Bench แยกที่ไม่มีเครื่องยนต์หรืออุปกรณ์ควบคุมต่ออยู่
+ECU > ECU Programming
+Open stock reference: ต้นฉบับ Y330 หรือ Z530 ตรง SHA เท่านั้น
+Verify SUM8 และ Save SUM8-corrected draft: ตรวจ/แก้เฉพาะ byte 0x8400 แบบ offline
+ไฟล์ที่ Boot/Header/Calibration ID ไม่ตรงจะถูกปฏิเสธ
+ไฟล์ออก _SUM8_UNVERIFIED_FLASH.bin เท่านั้น ไม่ได้ยืนยัน checksum อื่น/CVN/signature
+Identify / probe ECU และ Read ECU 2 passes: read-only ISO15765 ผ่าน Tactrix
+ต้องทดสอบกับ Bench ที่แยกเครื่องยนต์/actuator ออก ปิดโปรแกรม J2534 อื่นทั้งหมด
+CALID และ anchor ต้องตรง ถ้าปฏิเสธ/timeout ให้หยุด ไม่ปลดล็อกหรือสุ่มคำสั่ง
+อ่านครบ 2 รอบข้อมูลตรงกัน จึงให้เลือก Save BIN + JSON; ยังไม่ทดสอบกล่องจริง
+Recovery: ตรวจ backup เท่านั้น ยังไม่เปิดคำสั่งกู้จริง Write ECU / RAM Write ยังล็อก
 
-Check for Updates: ต้องมี GitHub CLI และล็อกอิน gh auth login ด้วยบัญชีที่เข้าถึง Private repo
-ตรวจหา Release ใหม่ ดาวน์โหลดเมื่อยืนยัน ตรวจ SHA-256 และถามก่อนติดตั้ง
-หากไม่มี CLI ใช้หน้า Private Releases ดาวน์โหลดเอง ไม่มี Token ฝังในโปรแกรม
-โปรแกรมและ Installer ยังไม่ได้เซ็น Digital Signature; ตรวจ SHA-256 ก่อนติดตั้ง
+ติดตั้ง official Tactrix Driver แยก ตัวติดตั้งยัง unsigned
+Check for Updates: ใช้ GitHub CLI ที่ล็อกอินบัญชีเจ้าของ repo ถ้าไม่มีให้ดาวน์โหลดจาก Releases
