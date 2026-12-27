@@ -1,7 +1,7 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-title AlonePerfs Realtime Tuner Desktop v0.2
+title AlonePerfs Realtime Tuner Desktop v0.3
 if exist "dist\AlonePerfs_Realtime_Tuner\AlonePerfs_Realtime_Tuner.exe" (
   start "" "dist\AlonePerfs_Realtime_Tuner\AlonePerfs_Realtime_Tuner.exe"
   exit /b

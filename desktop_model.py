@@ -1,5 +1,6 @@
 """Native Tuner workspace. Pure offline editing and exact-hash map viewer."""
-import hashlib, math, struct
+import hashlib, math, struct, json
+from pathlib import Path
 from dataclasses import dataclass
 from bench_probe import PROFILE_HASHES
 
@@ -40,7 +41,7 @@ def demo_maps():
 class Workspace:
     def __init__(self): self.demo()
     def demo(self):
-        self.maps=demo_maps();self.name="Demo · Honda CAN";self.sha=None;self.index=2;self.undo=[];self.sel=(0,0,0,0)
+        self.raw=None;self.maps=demo_maps();self.name="Demo · Honda CAN";self.sha=None;self.index=2;self.undo=[];self.sel=(0,0,0,0)
     @property
     def active(self):return self.maps[self.index] if self.maps else None
     def load(self,raw):
@@ -57,7 +58,7 @@ class Workspace:
                 offset=lam+i*200
                 cells=[round(128/x,3) if x else None for x in raw[offset:offset+200]]
                 maps.append(mk("lambda"+str(i+1),"Lambda target "+str(i+1),offset,"8-bit",3,"λ (candidate)",cells))
-        self.maps=maps;self.name=name;self.sha=sha;self.index=0;self.undo=[];self.sel=(0,0,0,0)
+        self.raw=bytes(raw);self.maps=maps;self.name=name;self.sha=sha;self.index=0;self.undo=[];self.sel=(0,0,0,0)
     def choose(self,i):
         if not 0<=i<len(self.maps):raise ValueError("Map out of range")
         self.index=i;self.sel=(0,0,0,0)
@@ -79,6 +80,48 @@ class Workspace:
             old=m.cells[i]
             new={"set":value,"plus":old+value,"minus":old-value,"percent":old*(1+value/100)}[op]
             m.cells[i]=round(max(m.lo,min(m.hi,new)),m.dp)
+    def bounds(self):
+        r,c,rr,cc=self.sel
+        return min(r,rr),min(c,cc),max(r,rr),max(c,cc)
+    def _apply(self,updates,mode,phase):
+        if not self.editable(mode,phase):raise ValueError("Map editing locked")
+        m=self.active
+        if any(not isinstance(v,(float,int)) or not math.isfinite(v) for v in updates.values()):raise ValueError("Invalid value")
+        if not updates:return
+        self.undo.append((self.index,m.cells[:]))
+        if len(self.undo)>100:self.undo.pop(0)
+        for i,v in updates.items():m.cells[i]=round(max(m.lo,min(m.hi,v)),m.dp)
+    def interpolate(self,mode="demo",phase="idle"):
+        if not self.editable(mode,phase):raise ValueError("Map editing locked")
+        a,b,c,d=self.bounds();m=self.active;old=m.cells[:]
+        if a==c and b==d:return
+        out={}
+        for r in range(a,c+1):
+            y=(LOAD[r]-LOAD[a])/(LOAD[c]-LOAD[a]) if c!=a else 0
+            for k in range(b,d+1):
+                x=(RPM[k]-RPM[b])/(RPM[d]-RPM[b]) if d!=b else 0
+                out[r*20+k]=(1-y)*((1-x)*old[a*20+b]+x*old[a*20+d])+y*((1-x)*old[c*20+b]+x*old[c*20+d])
+        self._apply(out,mode,phase)
+    def copy_text(self):
+        if not self.active:return ""
+        a,b,c,d=self.bounds();m=self.active
+        return "\n".join("\t".join("" if m.cells[r*20+k] is None else f"{m.cells[r*20+k]:.{m.dp}f}" for k in range(b,d+1)) for r in range(a,c+1))
+    def paste_text(self,text,mode="demo",phase="idle"):
+        if not self.editable(mode,phase):raise ValueError("Map editing locked")
+        rows=[line.split("\t") for line in text.strip().splitlines()]
+        if not rows or len(rows)>10 or not rows[0] or len(rows[0])>20 or any(len(row)!=len(rows[0]) for row in rows):raise ValueError("Paste requires a rectangular TSV block")
+        vals=[[float(v.strip()) for v in row] for row in rows]
+        a,b,c,d=self.bounds();h=len(vals);w=len(vals[0])
+        if h==w==1:
+            self._apply({i:vals[0][0] for i in self.selected()},mode,phase);return
+        if a+h>10 or b+w>20:raise ValueError("Paste exceeds map bounds")
+        self._apply({(a+r)*20+b+k:v for r,row in enumerate(vals) for k,v in enumerate(row)},mode,phase)
+        self.select(a,b,a+h-1,b+w-1)
+    def save_bin_copy(self,path):
+        if self.raw is None or self.sha is None:raise ValueError("Simulation has no firmware BIN. Export the edit audit instead.")
+        if self.changes():raise ValueError("Unverified edited firmware cannot be saved as BIN")
+        # Copy only: exact reference bytes, no recalculated or invented checksum.
+        Path(path).write_bytes(self.raw)
     def revert(self,mode="demo",phase="idle"):
         if not self.editable(mode,phase):raise ValueError("Map editing locked")
         if self.undo:

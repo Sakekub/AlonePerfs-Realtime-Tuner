@@ -51,7 +51,7 @@ class ProtocolTests(unittest.TestCase):
         with patch("logger_session.J2534",Fake):
             s=Session();s.start("can11")
             limit=time.monotonic()+2
-            while not s.snapshot()["seq"] and time.monotonic()<limit: time.sleep(.02)
+            while "map" not in s.snapshot()["data"] and time.monotonic()<limit: time.sleep(.02)
             self.assertEqual(s.snapshot()["data"],{"rpm":750,"map":42})
             self.assertEqual(s.snapshot()["phase"],"live")
             s.disconnect();s.worker.join(2)

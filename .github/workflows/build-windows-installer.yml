@@ -44,6 +44,11 @@ jobs:
         run: |
           python -m pip install --disable-pip-version-check "pyinstaller==6.16.0"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          @"
+          VERSION = "0.3.0"
+          BUILD = $env:GITHUB_RUN_NUMBER
+          ATTEMPT = $env:GITHUB_RUN_ATTEMPT
+          "@ | Set-Content -Encoding ascii build_info.py
           python -m PyInstaller --noconfirm --clean --onedir --windowed --name AlonePerfs_Realtime_Tuner desktop.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python ci/smoke_test.py dist/AlonePerfs_Realtime_Tuner/AlonePerfs_Realtime_Tuner.exe
@@ -65,7 +70,7 @@ jobs:
       - name: Install and smoke-test
         shell: pwsh
         run: |
-          $setup = (Resolve-Path "release\AlonePerfs_Realtime_Tuner_v0.2_Setup_x86.exe").Path
+          $setup = (Resolve-Path "release\AlonePerfs_Realtime_Tuner_v0.3_Setup_x86.exe").Path
           $appdir = Join-Path $env:RUNNER_TEMP "AlonePerfs-tuner-test"
           $p = Start-Process -FilePath $setup -ArgumentList "/S /D=$appdir" -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "Setup failed: $($p.ExitCode)" }
@@ -83,10 +88,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = "v0.2.0-build.$env:GITHUB_RUN_NUMBER.$env:GITHUB_RUN_ATTEMPT"
-          $installer = "release/AlonePerfs_Realtime_Tuner_v0.2_Setup_x86.exe"
-          $notes = "Windows x86 installer. Python bundled. Install official Tactrix J2534 driver separately. Native desktop GUI (Tk), no browser or local web service launched. Windows x86 native window, simulation map edit/undo, 3D surface, telemetry display, bench dialog, install and uninstall tested. Includes dual RNA Y330 / RB7 Z530 RAM Bench Probe (experimental read-only) via Start menu. ECU RAM transport not verified on hardware; RAM writes and flash are not implemented. Unsigned pre-release."
-          gh release create $tag $installer "release/SHA256SUMS.txt" --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --title "AlonePerfs Realtime Tuner Desktop v0.2 x86 (Build $env:GITHUB_RUN_NUMBER)" --notes "$notes" --prerelease
+          $tag = "v0.3.0-build.$env:GITHUB_RUN_NUMBER.$env:GITHUB_RUN_ATTEMPT"
+          $installer = "release/AlonePerfs_Realtime_Tuner_v0.3_Setup_x86.exe"
+          $notes = "Windows x86 native desktop. Light/Gray/Dark configurable appearance, keyboard map editing in demo, interpolation, CSV/record/pause/review, priority OBD read-only logging, private GitHub update checker (authenticated gh CLI required), exact reference BIN copy, locked ECU Programming panel. Windows GUI and installer tested. RAM addresses / real ECU rates / flash and checksum protocol not verified; calibration BIN patching, RAM writes and flash remain locked. Unsigned prerelease; official Tactrix driver separate."
+          gh release create $tag $installer "release/SHA256SUMS.txt" --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --title "AlonePerfs Realtime Tuner Desktop v0.3 x86 (Build $env:GITHUB_RUN_NUMBER)" --notes "$notes" --prerelease
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           gh release view $tag --repo "$env:GITHUB_REPOSITORY" --json url,tagName,assets
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -94,7 +99,7 @@ jobs:
           New-Item -ItemType Directory -Force $verifyDir | Out-Null
           gh release download $tag --repo "$env:GITHUB_REPOSITORY" --pattern "*.exe" --dir "$verifyDir"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $downloaded = Join-Path $verifyDir "AlonePerfs_Realtime_Tuner_v0.2_Setup_x86.exe"
+          $downloaded = Join-Path $verifyDir "AlonePerfs_Realtime_Tuner_v0.3_Setup_x86.exe"
           $sourceHash = (Get-FileHash -Algorithm SHA256 $installer).Hash
           $downloadHash = (Get-FileHash -Algorithm SHA256 $downloaded).Hash
           if ($downloadHash -ne $sourceHash) { throw "Uploaded installer checksum mismatch" }

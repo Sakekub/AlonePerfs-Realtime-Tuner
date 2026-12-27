@@ -1,23 +1,15 @@
-# AlonePerfs Realtime Tuner Desktop v0.2
-Native Windows x86 desktop (Tk widgets and Canvas), no browser or localhost
-service in the installed app. Direct in-process J2534 worker keeps ECU requests
-off the UI thread. No ECU memory writes, flash or calibration changes.
-
-- Dark dashboard, 2D heatmap and 3D view, range edits/undo for simulation only.
-- OBD Mode 01 read-only telemetry and bounded session CSV recording.
-- Exact-hash Y330/Y730 candidate map viewer; Z530 original identification.
-- Separate RNA Y330 / RB7 Z530 read-only RAM Bench probe dialog.
-- Legacy browser source remains in repository for development history, but is
-  not the desktop entry point or bundled HTML.
+# AlonePerfs Realtime Tuner Desktop v0.3
+Windows x86 native Tk/Canvas desktop app. No browser/server required for tuning.
+- Light by default; Light / Soft Gray / Dark, accent, font, map heatmap, side-panel widths and visibility, graph position. Preferences persist under LocalAppData. Windows 11 caption colors match theme; older Windows keeps native caption when unsupported.
+- Tree-style map explorer; demo map keyboard entry, multi-cell selection, arrow/Shift+arrow, Enter/Tab/Esc, TSV copy/paste, Ctrl+Z, PgUp/PgDn for step +/−, I for axis-aware linear/bilinear interpolation. 2D/3D and demo cursor.
+- F3 connects/disconnects OBD; R toggles CSV logging; P pauses graph only, scrub history and select displayed signals. Graph and UI render independently of prioritized serial Mode 01 transactions. Actual per-PID rate and UI loop are displayed separately; no guaranteed ECU Hz.
+- Exact-source Y330/Y730 viewer, Z530 identification. Save BIN/As exports unchanged reference bytes only; demo changes export audit/CSV. No checksum algorithm, ECU flash, calibration BIN patching or RAM writes. ECU programming panel explicitly locked. Separate isolated RNA/RB7 read-only bench profile.
+- Check for Updates uses authenticated GitHub CLI for private releases, downloads newer compatible installer on approval, verifies SHA-256 against release manifest and requires approval to launch. If unavailable, manual private Releases page. No stored token; no silent installation; installers unsigned.
 
 ## Install
-Download `AlonePerfs_Realtime_Tuner_v0.2_Setup_x86.exe` and `SHA256SUMS.txt`
-from the completed private GitHub release. Python and Tk are bundled. Install
-the official Tactrix Openport 2.0 J2534 driver separately. Setup is unsigned.
-Open the desktop or Start menu shortcut; close all other J2534 tools.
+Download the matching `AlonePerfs_Realtime_Tuner_v0.3_Setup_x86.exe` and SHA256SUMS.txt
+from a successful private release. Python/Tk bundled, install official Tactrix driver separately. Close old tuner and other J2534 tools before install/connect. For in-app private updates install GitHub CLI and sign in via `gh auth login` with access to the repository.
 
 ## Tests
-`python -m unittest test_tuner.py test_bench_probe.py test_desktop_model.py`
-and the legacy offline JS test. GitHub Actions tests the actual x86 GUI on
-Windows, editing/undo, 3D, telemetry, bench window, installer and uninstall.
-Tests do not establish physical ECU compatibility, writable RAM, or real-world speed.
+`python -m unittest test_tuner.py test_bench_probe.py test_desktop_model.py` and `node test_ui_logic.js`.
+Windows CI additionally checks actual x86 GUI, keyboard edits, interpolation, theme switch, graph pause, installer/uninstaller and release-download hash. No actual ECU hardware or network authorization simulated as success.

@@ -16,5 +16,6 @@ with tempfile.TemporaryDirectory() as d:
     data=json.loads(out.read_text(encoding="utf-8"));print(data)
     assert result.returncode==0 and data["pass_"] and data["native_window"] and not data["hardware_contacted"]
     assert data["map_count"]==10 and data["canvas_items"]>400
+    assert data["keyboard_edit"] and data["interpolate"] and data["theme_switch"] and data["record_pause"]
 assert not (exe.parent/"_internal"/"ui"/"index.html").exists(),"Legacy browser asset must not be bundled"
-print("PASS x86 GUI, native window, offline editing, undo, 3D, telemetry, bench dialog; no ECU contact")
+print("PASS x86 GUI, native window, keyboard edits, interpolation, themes, record and pause, undo, 3D, telemetry, bench dialog; no ECU contact")
