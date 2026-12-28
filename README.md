@@ -28,3 +28,13 @@ Windows CI checks x86 GUI, SD maps, ribbon, trace, themes, demo edits, locked pr
 - Drag visible panel headers directly onto compatible panel slots to exchange positions, or into free space. Drop targets that cannot fit are rejected; Edit layout remains available for resizing. Custom layout is saved automatically.
 - Trace uses full-cell highlighter fill and contrasting text; the existing color, delay and trail settings are retained. Fresh preferences use vivid yellow.
 - Connection state and write lock share the workspace tab row; details move to the footer. Hardware write gates and sampling stay unchanged.
+
+## v0.5.4 workspace navigation & log analysis
+- Hide the separate workspace preset row. Choose presets, Custom and saved layouts from Settings → Layout; the same menu opens Workspace editor.
+- Press `[` / `]` for previous / next layout, wrapping at either end. Shortcuts do not intercept text entry. Preserve the last Custom arrangement across layout switches and restarts.
+- Keep connection status and the RAM / FLASH LOCKED warning on the primary tab strip.
+
+- Datalog → Log Analysis opens a separate non-modal native Windows window. Review a recording independently, optionally follow new recorded samples, or open an AlonePerfs CSV (old ISO-stamp and new elapsed_s exports). Stacked tracks show actual recorded units, selectable channels, visible-range min/max/average, synchronized sample cursor and digital values, overview pan, wheel zoom, and timed playback. Missing signals stay absent; no invented AFR, fuel pressure, or injector data. CSV parsing only accepts supported numeric signal names and timestamp columns.
+- Toolbar: OBD2 Connect/Disconnect (F3) and LOG Start/Stop (R), with the connection and update/rate display in the tabs. No separate status footer.
+- Collapse Calibration Explorer from its header; restore via Maps or Settings → Layout. Map header shows dimensions and bit format.
+- Display-only analysis. No changes to ECU sampling or RAM/flash write locks.

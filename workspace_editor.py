@@ -8,6 +8,7 @@ class WorkspaceEditor:
     def __init__(self,root,prefs,palette,on_apply):
         self.root=root;self.prefs=prefs;self.on_apply=on_apply;self.layout=model.initial(prefs)
         self.profiles=copy.deepcopy(prefs.get("workspace_profiles",{}));self.signals=list(prefs.get("telemetry_signals",[]))
+        self.custom=model.normalize(prefs.get("custom_workspace"))
         bg,panel,card,line,fg,muted,accent,_,red=palette
         self.bg,self.panel,self.card,self.line,self.fg,self.muted,self.accent,self.red=bg,panel,card,line,fg,muted,accent,red
         self.win=tk.Toplevel(root);self.win.title("AlonePerfs · Workspace Editor");self.win.transient(root);self.win.grab_set()
@@ -16,7 +17,7 @@ class WorkspaceEditor:
         tk.Label(self.win,text="Drag panels to move · drag their bottom-right corner to resize · snap to grid",bg=bg,fg=muted).pack(anchor="w",padx=18,pady=(0,9))
         tools=tk.Frame(self.win,bg=bg);tools.pack(fill="x",padx=18)
         self.profile=tk.StringVar(value=prefs.get("active_page","Tuning"))
-        self.combo=ttk.Combobox(tools,textvariable=self.profile,values=list(model.PRESETS)+list(self.profiles),state="readonly",width=24)
+        self.combo=ttk.Combobox(tools,textvariable=self.profile,values=self.profile_names(),state="readonly",width=24)
         self.combo.pack(side="left");self.combo.bind("<<ComboboxSelected>>",self.load_profile)
         self.btn(tools,"Save as layout",self.save_profile).pack(side="left",padx=5)
         self.btn(tools,"Remove saved layout",self.remove_profile).pack(side="left")
@@ -117,19 +118,21 @@ class WorkspaceEditor:
             if not found:self.status.config(text="No free space. Move/resize other panels or choose a preset.",fg=self.red);return
             self.layout=found
         self.draw()
+    def profile_names(self):
+        return list(model.PRESETS)+(["Custom"] if self.custom else [])+list(self.profiles)
     def load_profile(self,event=None):
-        name=self.profile.get();self.layout=copy.deepcopy(model.PRESETS.get(name) or self.profiles[name]);self.draw()
+        name=self.profile.get();self.layout=copy.deepcopy(self.custom if name=="Custom" else model.PRESETS.get(name) or self.profiles[name]);self.draw()
     def save_profile(self):
         name=simpledialog.askstring("Save layout","Layout name (up to 40 characters):",parent=self.win)
         if not name:return
         name=name.strip()[:40]
-        if not name or name in model.PRESETS:return
+        if not name or name in model.PRESETS or name=="Custom":return
         if name in self.profiles and not messagebox.askyesno("Replace layout",f"Replace {name}?",parent=self.win):return
         if len(self.profiles)>=20 and name not in self.profiles:messagebox.showwarning("Layouts","Maximum 20 custom layouts.",parent=self.win);return
-        self.profiles[name]=copy.deepcopy(self.layout);self.combo.config(values=list(model.PRESETS)+list(self.profiles));self.profile.set(name)
+        self.profiles[name]=copy.deepcopy(self.layout);self.combo.config(values=self.profile_names());self.profile.set(name)
     def remove_profile(self):
         name=self.profile.get()
-        if name in self.profiles:del self.profiles[name];self.combo.config(values=list(model.PRESETS)+list(self.profiles));self.profile.set("Tuning")
+        if name in self.profiles:del self.profiles[name];self.combo.config(values=self.profile_names());self.profile.set("Tuning")
     def apply(self):
         selected=[k for k,v in self.tv.items() if v.get()]
         if not selected:messagebox.showwarning("Telemetry","Select at least one signal.",parent=self.win);return

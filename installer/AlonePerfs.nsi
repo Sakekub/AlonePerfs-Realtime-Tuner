@@ -10,11 +10,11 @@ InstallDir "$LOCALAPPDATA\Programs\AlonePerfs\Realtime Tuner"
 InstallDirRegKey HKCU "${REGKEY}" "InstallLocation"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
-VIProductVersion "0.5.3.0"
+VIProductVersion "0.5.4.0"
 VIAddVersionKey "ProductName" "${APP}"
 VIAddVersionKey "CompanyName" "AlonePerfs"
 VIAddVersionKey "FileDescription" "AlonePerfs Realtime Tuner setup"
-VIAddVersionKey "FileVersion" "0.5.3"
+VIAddVersionKey "FileVersion" "0.5.4"
 VIAddVersionKey "LegalCopyright" "AlonePerfs"
 
 !define MUI_ABORTWARNING
@@ -48,7 +48,7 @@ Section "AlonePerfs Realtime Tuner (required)"
   CreateShortcut "$SMPROGRAMS\AlonePerfs Realtime Tuner\RNA RB7 RAM Bench Probe (Read Only).lnk" "$INSTDIR\${EXE}" "--bench-probe"
   CreateShortcut "$SMPROGRAMS\AlonePerfs Realtime Tuner\Uninstall.lnk" "$INSTDIR\Uninstall.exe"
   WriteRegStr HKCU "${REGKEY}" "DisplayName" "${APP}"
-  WriteRegStr HKCU "${REGKEY}" "DisplayVersion" "0.5.3"
+  WriteRegStr HKCU "${REGKEY}" "DisplayVersion" "0.5.4"
   WriteRegStr HKCU "${REGKEY}" "Publisher" "AlonePerfs"
   WriteRegStr HKCU "${REGKEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${REGKEY}" "DisplayIcon" "$INSTDIR\${EXE}"

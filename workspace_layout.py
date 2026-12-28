@@ -45,3 +45,54 @@ def drop(layout,key,rect,target=None):
     if target and target!=key and target in source and source[target] is not None:
         return normalize({**source,key:source[target],target:source[key]})
     return move(source,key,rect)
+
+
+def page_names(prefs):
+    """Stable keyboard cycle, including a retained custom layout and named profiles."""
+    names=list(PRESETS)
+    if normalize(prefs.get("custom_workspace")) or (prefs.get("active_page")=="Custom" and normalize(prefs.get("workspace"))):
+        names.append("Custom")
+    for name,rects in prefs.get("workspace_profiles",{}).items():
+        if name not in names and name!="Custom" and normalize(rects):
+            names.append(name)
+    return names
+
+
+def cycle_page(prefs,direction):
+    names=page_names(prefs);current=prefs.get("active_page")
+    index=names.index(current) if current in names else 0
+    return names[(index+(1 if direction>0 else -1))%len(names)]
+
+
+def page_preferences(prefs,name):
+    """Switch layout without dropping the most recent custom docking arrangement."""
+    if name not in page_names(prefs):return None
+    saved=normalize(prefs.get("custom_workspace"))
+    if prefs.get("active_page")=="Custom":
+        saved=normalize(prefs.get("workspace")) or saved
+    if name=="Tuning":rects=None
+    elif name=="Custom":rects=saved
+    elif name in PRESETS:rects=normalize(PRESETS[name])
+    else:rects=normalize(prefs["workspace_profiles"][name])
+    return {**prefs,"active_page":name,"workspace":rects,"custom_workspace":saved,
+            "sidebar":True,"telemetry":True,"plot":True,"plot_position":"Bottom"}
+
+
+def collapse_explorer(layout):
+    """Hide the explorer temporarily, expanding abutting panes into its free space."""
+    out=normalize(layout)
+    if not out or not out["explorer"]:return out
+    x,y,w,h=out["explorer"];out["explorer"]=None
+    for key,r in list(out.items()):
+        if r is None:continue
+        a,b,c,d=r;expanded=None
+        if b>=y and b+d<=y+h:
+            if a==x+w:expanded=[x,b,c+w,d]
+            elif a+c==x:expanded=[a,b,c+w,d]
+        if expanded is None and a>=x and a+c<=x+w:
+            if b==y+h:expanded=[a,y,c,d+h]
+            elif b+d==y:expanded=[a,b,c,d+h]
+        if expanded is not None:
+            candidate=move(out,key,expanded)
+            if candidate is not None:out=candidate
+    return out

@@ -7,6 +7,7 @@ import tkinter as tk
 from tkinter import ttk, filedialog, messagebox, colorchooser
 import appearance, updater, workspace_layout
 from workspace_editor import WorkspaceEditor
+from log_viewer import LogViewer
 from build_info import VERSION, BUILD, ATTEMPT
 
 from logger_session import Session
@@ -88,7 +89,7 @@ class Desktop:
         self.inline=None;self.bin_path=None;self.plot_frozen=False;self.review=[];self.plot_keys=set(METRIC_DEFAULT)
         self.plot_dirty=True;self.next_plot=0.;self.next_demo=0.;self.last_metric=0;self.last_rate=0;self.last_log_label=0;self.last_cursor=None;self.trace_cells={};self.trace_key=None;self.last_trace_time=0
         self.ui_frames=deque(maxlen=360);self.demo_samples=deque(maxlen=180);self.plot_frames=deque(maxlen=180)
-        self.update_busy=False;self.updates=queue.Queue();self.settings=None;self.programming=None
+        self.update_busy=False;self.updates=queue.Queue();self.settings=None;self.programming=None;self.log_viewer=None
         self.update_text='';self.pending_update=None;self.update_manual=False;self.update_pct=0;self.auto_updates=auto_updates
         self.tab="File";self.chrome=Chrome(root,self.close)
         self._widgets()
@@ -109,15 +110,22 @@ class Desktop:
             for glyph,fn in (("×",self.close),("□",self.chrome.toggle_max),("—",self.chrome.minimize)):
                 FlatButton(mast,glyph,fn,"#14263c","#eaf3ff","#c34343" if glyph=="×" else "#37516d","#8c9db0",FONT,11).pack(side="right",padx=2,pady=3)
         self.mast_status=label(mast,"DISCONNECTED",9,"#a7bdd6","#14263c");self.mast_status.pack(side="right",padx=12)
+        self.message=label(mast,"Demo signals — no ECU attached",9,"#a7bdd6","#14263c",anchor="w");self.message.pack(side="left",fill="x",expand=True,padx=8)
         strip=frame(self.root,PANEL);strip.pack(fill="x")
+        label(strip,"RAM / FLASH LOCKED",9,RED).pack(side="right",padx=8)
+        self.status=label(strip,"SIMULATION",9,ACCENT);self.status.pack(side="right",padx=8)
+        self.rate=label(strip,"Native desktop",9,MUTED);self.rate.pack(side="right",padx=5)
         self.tabs={}
         for tab in ("File","Edit","ECU","Datalog","Tools","Settings"):
             f=tk.Frame(strip,bg=PANEL);f.pack(side="left",padx=(10 if tab=="File" else 2,0))
             b=FlatButton(f,tab,lambda t=tab:self.select_tab(t),PANEL,FG,CARD,MUTED,FONT,11)
             b.pack(fill="x",padx=4,pady=(4,0));line=tk.Frame(f,bg=PANEL,height=3);line.pack(fill="x")
             self.tabs[tab]=(b,line)
+        # No separate workspace row: only temporary docking feedback, alongside the ribbon tabs.
+        self.page_label=label(strip,"",9,MUTED);self.page_label.pack(side="left",padx=10)
+        self.update_label=label(strip,self.update_text,9,ACCENT);self.update_label.pack(side="right",padx=6)
         self.ribbon=frame(self.root,PANEL);self.ribbon.pack(fill="x",padx=12,pady=(5,6))
-        self.ribbon_controls=frame(self.ribbon);self.ribbon_controls.pack(side="left")
+        self.ribbon_controls=frame(self.ribbon)
         self.transport=tk.StringVar(value=getattr(self,"saved_transport","can11"))
         style=ttk.Style(self.root);style.theme_use("clam")
         style.configure("TCombobox",fieldbackground=CARD,background=CARD,foreground=FG,selectbackground=CARD,selectforeground=FG,arrowcolor=MUTED,bordercolor=CARD,lightcolor=CARD,darkcolor=CARD,relief="flat",padding=6)
@@ -127,24 +135,17 @@ class Desktop:
             style.configure(name,background=LINE,troughcolor=PANEL,bordercolor=PANEL,lightcolor=LINE,darkcolor=LINE,arrowsize=10,width=9,gripcount=0)
         style.configure("Horizontal.Modern.TScale",background=ACCENT,troughcolor=CARD,bordercolor=PANEL,lightcolor=ACCENT,darkcolor=ACCENT)
         self.combo=ttk.Combobox(self.ribbon,values=list(TRANSPORTS),textvariable=self.transport,width=9,state="readonly",font=(FONT,10))
+        self.rec_btn=button(self.ribbon,"LOG Stop  R" if self.recording else "LOG Start  R",self.record);self.rec_btn.pack(side="right",padx=(8,3))
+        self.connect_btn=button(self.ribbon,"OBD2 Connect  F3",self.toggle_connection,True);self.connect_btn.pack(side="right",padx=3)
         self.combo.pack(side="right",padx=5)
-        self.disconnect_btn=button(self.ribbon,"Disconnect",self.disconnect);self.disconnect_btn.pack(side="right",padx=3)
-        self.connect_btn=button(self.ribbon,"Connect  F3",self.connect,True);self.connect_btn.pack(side="right",padx=3)
+        self.ribbon_controls.pack(side="left",fill="x",expand=True)
         self.draw_ribbon()
-        # Real workspace pages, separate from application commands.
-        pages=frame(self.root,PANEL);pages.pack(fill="x",padx=10,pady=(0,6))
-        button(pages,"Edit layout",self.open_workspace_editor).pack(side="right",padx=5,pady=2)
-        label(pages,"RAM / FLASH LOCKED",9,RED).pack(side="right",padx=8)
-        self.status=label(pages,"SIMULATION",9,ACCENT);self.status.pack(side="right",padx=8)
-        self.page_buttons={}
-        for name in ("Tuning","Datalog","Dyno","Wide map","Full table"):
-            b=button(pages,name,lambda name=name:self.switch_workspace(name),self.prefs["active_page"]==name)
-            b.pack(side="left",padx=2,pady=2);self.page_buttons[name]=b
-        self.page_label=label(pages,"",9,MUTED);self.page_label.pack(side="left",padx=10)
         body=self.body=frame(self.root,BG);body.pack(fill="both",expand=True,padx=10,pady=(0,4))
         side=frame(body,highlightthickness=1,highlightbackground=LINE)
-        explorer_header=label(side,"CALIBRATION",11,FG);explorer_header.pack(fill="x",anchor="w",padx=12,pady=(12,5));explorer_header.config(anchor="w")
-        self.bind_panel_header(explorer_header,"explorer")
+        explorer_head=frame(side);explorer_head.pack(fill="x",padx=8,pady=(6,3))
+        button(explorer_head,"‹",self.toggle_explorer).pack(side="right",padx=2)
+        explorer_header=label(explorer_head,"CALIBRATION",11,FG);explorer_header.pack(side="left",fill="x",expand=True,padx=4);explorer_header.config(anchor="w")
+        self.bind_panel_header(explorer_header,"explorer");self.bind_panel_header(explorer_head,"explorer")
         self.project=label(side,"",10,ACCENT,wraplength=max(145,self.prefs["sidebar_width"]-24),justify="left");self.project.pack(anchor="w",padx=12,pady=(0,10))
         style.configure("Treeview",background=PANEL,fieldbackground=PANEL,foreground=FG,rowheight=26,font=(FONT,self.prefs["font"]),borderwidth=0,relief="flat",lightcolor=PANEL,darkcolor=PANEL,bordercolor=PANEL)
         style.configure("Treeview.Heading",background=CARD,foreground=FG)
@@ -164,6 +165,7 @@ class Desktop:
         for view in ("3D","2D"):
             b=button(heading,view,lambda v=view:self.set_view(v),self.view==view);b.pack(side="right",padx=2);self.view_buttons[view]=b
         button(heading,"Maps ▾",self.open_map_menu).pack(side="right",padx=3)
+        self.map_size=label(heading,"",10,ACCENT,CARD);self.map_size.config(font=(FONT,10,"bold"));self.map_size.pack(side="right",padx=4,ipadx=5,ipady=4)
         self.map_title=label(heading,"",14,FG);self.map_title.config(font=(FONT,max(10,14+FONT_DELTA),"bold"),anchor="w");self.map_title.pack(side="left",fill="x",expand=True)
         self.bind_panel_header(heading,"map");self.bind_panel_header(self.map_title,"map")
         subhead=frame(central);subhead.pack(fill="x",padx=10)
@@ -230,23 +232,19 @@ class Desktop:
         self.timeline=FlatTimeline(bottom,self.review_pos,lambda _:self.mark_plot(),LINE,ACCENT,FG)
         self.timeline.pack(fill="x",padx=10)
         logbar=frame(bottom);logbar.pack(fill="x",padx=8,pady=(2,7))
-        self.rec_btn=button(logbar,"Stop recording" if self.recording else "Record [R]",self.record);self.rec_btn.pack(side="left")
         self.pause_btn=button(logbar,"Resume [P]" if self.plot_frozen else "Pause [P]",self.pause_plot);self.pause_btn.pack(side="left",padx=3)
         if self.plot_frozen:self.timeline.config(state="normal",to=max(1,len(self.review)-1));self.review_pos.set(max(0,len(self.review)-1))
         self.log_count=label(logbar,f"{len(self.log):,} samples",9,MUTED);self.log_count.pack(side="left",padx=10)
         button(logbar,"Log CSV",self.export_log).pack(side="right",padx=2)
+        button(logbar,"Analysis",self.open_log_viewer).pack(side="right",padx=2)
         button(logbar,"Edit audit",self.export_audit).pack(side="right",padx=2)
         self.workspace_widgets={"explorer":side,"map":central,"telemetry":right,"graph":bottom}
         body.bind("<Configure>",lambda e:self.place_workspace())
         self.place_workspace()
-        foot=frame(self.root,BG);foot.pack(fill="x",padx=16,pady=(0,8))
-        self.message=label(foot,"Demo signals — no ECU attached",9,MUTED,BG,anchor="w")
-        grip=tk.Canvas(foot,bg=BG,bd=0,highlightthickness=0,width=18,height=18,cursor="sizing")
-        for i in (5,9,13):grip.create_line(i,17,17,i,fill=MUTED)
-        grip.pack(side="right",padx=(4,0));grip.bind("<Button-1>",self.chrome.resize_begin);grip.bind("<B1-Motion>",self.chrome.resize);grip.bind("<ButtonRelease-1>",self.chrome.end)
-        self.rate=label(foot,"Native desktop",9,MUTED,BG);self.rate.pack(side="right")
-        self.update_label=label(foot,self.update_text,9,ACCENT,BG);self.update_label.pack(side="right",padx=12)
-        self.message.pack(side="left",fill="x",expand=True)
+        # Native borderless resize handle remains at the corner; no dedicated status footer.
+        grip=tk.Canvas(self.root,bg=BG,bd=0,highlightthickness=0,width=13,height=13,cursor="sizing")
+        for i in (4,7,10):grip.create_line(i,12,12,i,fill=MUTED)
+        grip.place(relx=1,rely=1,anchor="se");grip.lift();grip.bind("<Button-1>",self.chrome.resize_begin);grip.bind("<B1-Motion>",self.chrome.resize);grip.bind("<ButtonRelease-1>",self.chrome.end)
 
     def bind_panel_header(self,widget,key):
         widget.config(cursor="fleur")
@@ -294,6 +292,8 @@ class Desktop:
         w,h=self.body.winfo_width(),self.body.winfo_height()
         if w<10 or h<10:return
         custom=self.prefs["workspace"]
+        collapsed=self.prefs.get("explorer_collapsed",False)
+        if custom and collapsed:custom=workspace_layout.collapse_explorer(custom)
         if custom:
             rects={}
             for key,rect in custom.items():
@@ -301,28 +301,53 @@ class Desktop:
                     x,y,ww,hh=rect
                     rects[key]=(round(x*w/24)+3,round(y*h/12)+3,max(1,round((x+ww)*w/24)-round(x*w/24)-6),max(1,round((y+hh)*h/12)-round(y*h/12)-6))
                 else:rects[key]=None
-        else:rects=tuning_rectangles(w,h,self.prefs)
+        else:rects=tuning_rectangles(w,h,{**self.prefs,"sidebar":self.prefs["sidebar"] and not collapsed})
         for key,pane in self.workspace_widgets.items():
             rect=rects[key]
             if rect:pane.place(x=rect[0],y=rect[1],width=rect[2],height=rect[3])
             else:pane.place_forget()
-        active=self.prefs["active_page"]
-        for name,b in self.page_buttons.items():b.config(bg=ACCENT if active==name else CARD,fg="#ffffff" if active==name else FG)
-        self.page_label.config(text=active if active not in self.page_buttons else "")
+        if not self.panel_drag:self.page_label.config(text="")
+    def can_switch_workspace(self):
+        return self.inline is None and not (self.panel_drag or self.bench or self.programming or self.update_busy)
+    def toggle_explorer(self):
+        if not self.can_switch_workspace() or not self.prefs["sidebar"]:return
+        self.prefs["explorer_collapsed"]=not self.prefs.get("explorer_collapsed",False)
+        try:
+            if self.persist_preferences:appearance.save(self.prefs)
+        except OSError:pass
+        self.place_workspace();self.draw_map();self.draw_plot()
+    def cycle_workspace(self,direction):
+        if self.can_switch_workspace():self.switch_workspace(workspace_layout.cycle_page(self.prefs,direction))
     def switch_workspace(self,name):
-        if self.inline is not None:return
-        if name not in workspace_layout.PRESETS:return
-        layout=None if name=="Tuning" else workspace_layout.normalize(workspace_layout.PRESETS[name])
-        p={**self.prefs,"active_page":name,"workspace":layout,"sidebar":True,"telemetry":True,"plot":True,"plot_position":"Bottom"}
+        if not self.can_switch_workspace():return
+        p=workspace_layout.page_preferences(self.prefs,name)
+        if p is None:return
         self.prefs=appearance.normalize(p)
         try:
             if self.persist_preferences:appearance.save(self.prefs)
         except OSError:pass
         self.place_workspace();self.draw_map();self.draw_plot()
+        self.canvas.focus_set()
+    def open_layout_menu(self):
+        if not self.can_switch_workspace():return
+        anchor=self.ribbon_buttons.get("layout_menu")
+        if not anchor:return
+        menu=tk.Menu(self.root,tearoff=False,bg=PANEL,fg=FG,activebackground=ACCENT,activeforeground="#ffffff")
+        active=tk.StringVar(master=self.root,value=self.prefs["active_page"])
+        for name in workspace_layout.page_names(self.prefs):
+            menu.add_radiobutton(label=name,variable=active,value=name,command=lambda n=name:self.switch_workspace(n))
+        menu.add_separator()
+        menu.add_command(label="Show calibration explorer" if self.prefs.get("explorer_collapsed") else "Hide calibration explorer",command=self.toggle_explorer,state="normal" if self.prefs["sidebar"] else "disabled")
+        menu.add_command(label="Workspace editor…",command=self.open_workspace_editor,
+                         state="normal" if self.update_idle() and not self.update_busy else "disabled")
+        try:menu.tk_popup(anchor.winfo_rootx(),anchor.winfo_rooty()+anchor.winfo_height())
+        finally:menu.grab_release()
     def open_map_menu(self):
         menu=tk.Menu(self.root,tearoff=False,bg=PANEL,fg=FG,activebackground=ACCENT,activeforeground="#ffffff")
+        menu.add_command(label="Show calibration explorer" if self.prefs.get("explorer_collapsed") else "Hide calibration explorer",command=self.toggle_explorer,state="normal" if self.prefs["sidebar"] else "disabled")
+        menu.add_separator()
         for i,m in enumerate(self.ws.maps):menu.add_command(label=m.name,command=lambda i=i:self.choose_map_index(i))
-        if self.ws.maps:menu.tk_popup(self.root.winfo_pointerx(),self.root.winfo_pointery())
+        menu.tk_popup(self.root.winfo_pointerx(),self.root.winfo_pointery())
     def choose_map_index(self,i):
         if not 0<=i<len(self.ws.maps):return
         self.cancel_inline();self.ws.choose(i);self.step.set(str(10**(-self.ws.active.dp)) if self.ws.active.dp else "1")
@@ -340,9 +365,9 @@ class Desktop:
             "File":[("demo_btn","Demo profile",self.choose_demo),("open_btn","Open BIN",self.open_bin),("save_btn","Save BIN",self.save_bin),("save_as_btn","Save As",lambda:self.save_bin(True))],
             "Edit":[("edit_set","Set value",lambda:self.edit("set")),("edit_interp","Interpolate  I",self.interpolate),("edit_undo","Undo  Ctrl+Z",self.keyboard_undo),("edit_copy","Copy",self.copy_cells),("edit_paste","Paste",self.paste_cells),("map_tools","Map tools",self.toggle_map_tools)],
             "ECU":[("program_btn","ECU Programming",self.open_programming),("bench_btn","RAM Bench",self.open_bench)],
-            "Datalog":[("ribbon_rec","Record  R",self.record),("ribbon_pause","Pause  P",self.pause_plot),("ribbon_signals","Signals",self.choose_signals),("ribbon_log","Export CSV",self.export_log)],
+            "Datalog":[("log_analysis","Log Analysis",self.open_log_viewer),("ribbon_pause","Pause  P",self.pause_plot),("ribbon_signals","Signals",self.choose_signals),("ribbon_log","Export CSV",self.export_log)],
             "Tools":[("ribbon_audit","Edit audit",self.export_audit),("program_alt","Firmware / SUM8",self.open_programming),("ribbon_map","Export map CSV",self.export_map)],
-            "Settings":[("appearance_btn","Appearance",self.open_settings),("workspace_btn","Workspace editor",self.open_workspace_editor),("update_btn","Updates",self.open_update_settings)],
+            "Settings":[("appearance_btn","Appearance",self.open_settings),("layout_menu","Layout ▾",self.open_layout_menu),("update_btn","Updates",self.open_update_settings)],
         }
         self.ribbon_buttons={}
         for name,title,fn in all_actions[self.tab]:
@@ -438,12 +463,14 @@ class Desktop:
         self.map_geom=None
         if m is None:
             c.configure(scrollregion=(0,0,w,h));self.map_title.config(text="RB7 Z530")
+            self.map_size.config(text="No map")
             self.map_sub.config(text="Exact stock file recognized · maps not independently validated")
             c.create_text(w/2,h/2,text="RAM Bench profile available\nNo guessed calibration map displayed",fill=MUTED,font=(FONT,13),justify="center",width=max(100,w-20))
             self.info.config(text="Stock BIN · read-only\nRAM mapping unverified")
             self.selection.config(text="No map selected");self.refresh_controls();return
         self.map_title.config(text=m.name)
-        self.map_sub.config(text=f"{m.cols} × {m.rows}  ·  {m.bits}  ·  {m.unit}  ·  {'DEMO — axes / scaling not validated' if self.ws.sha is None else 'READ ONLY — axes unverified'}")
+        self.map_size.config(text=f"{m.cols} × {m.rows} · {m.bits}")
+        self.map_sub.config(text=f"{m.cols} columns · {m.rows} rows · {m.cols*m.rows} cells · {m.unit} · {'DEMO — axes / scaling not validated' if self.ws.sha is None else 'READ ONLY — axes unverified'}")
         self.info.config(text=("SIMULATION" if self.ws.sha is None else "READ ONLY")+(f"\nOffset 0x{m.offset:X}" if m.offset is not None else "")+"\n"+m.unit+"\nNo calibration transferred")
         values=[v for v in m.cells if v is not None];lo=min(values,default=0);hi=max(values,default=1)
         def tint(v):return CARD if v is None or lo==hi else hex_color((v-lo)/(hi-lo))
@@ -617,20 +644,24 @@ class Desktop:
         for name,b in self.ribbon_buttons.items():
             enable=not busy and not self.update_busy
             if name=="update_btn":enable=not busy and not self.update_busy
+            if name=="layout_menu":enable=self.can_switch_workspace()
+            if name=="log_analysis":enable=not self.bench and not self.programming
             if name in ("save_btn","save_as_btn"):enable=enable and self.ws.raw is not None
             if name.startswith("edit_"):enable=self.can_edit()
             if name.startswith("ribbon_") and name not in ("ribbon_audit","ribbon_map"):enable=not self.bench and not self.programming and not self.update_busy
             b.config(state="normal" if enable else "disabled")
-        self.connect_btn.config(state="disabled" if busy or self.update_busy else "normal")
+        connected=self.phase in ("connecting","live")
+        self.connect_btn.config(text="OBD2 Disconnect  F3" if connected else "OBD2 Stopping…" if self.phase=="stopping" else "OBD2 Connect  F3",
+                                state="disabled" if self.phase=="stopping" or self.bench or self.programming or self.update_busy else "normal")
         self.combo.config(state="disabled" if busy else "readonly")
-        self.disconnect_btn.config(state="normal" if self.phase in ("connecting","live","stopping") else "disabled")
         edit=self.can_edit()
         self.step_entry.config(state="normal" if edit else "disabled")
         for b in self.edit_buttons:b.config(state="normal" if edit else "disabled")
         if not self.ws.undo:self.edit_buttons[4].config(state="disabled")
-        self.rec_btn.config(state="normal" if self.mode=="demo" or self.phase=="live" else "disabled")
+        self.rec_btn.config(state="normal" if (self.mode=="demo" or self.phase=="live") and not (self.bench or self.programming or self.update_busy) else "disabled")
+        self.refresh_record_button()
     def _clear_data(self):
-        self.recording=False;self.rec_btn.config(text="Record [R]");self.history.clear();self.data={};self.last_cursor=None;self.plot_frozen=False;self.review=[];self.pause_btn.config(text="Pause [P]");self.timeline.config(state="disabled");self.demo_samples.clear();self.trace_cells.clear();self.trace_key=None
+        self.recording=False;self.refresh_record_button();self.history.clear();self.data={};self.last_cursor=None;self.plot_frozen=False;self.review=[];self.pause_btn.config(text="Pause [P]");self.timeline.config(state="disabled");self.demo_samples.clear();self.trace_cells.clear();self.trace_key=None
         self.update_metrics({});self.draw_plot();self.lastseq=-1;self.lastsample=0;self.next_demo=0.;self.next_plot=0.;self.plot_frames.clear()
     def reset_demo(self,profile="Stock Honda"):
         if self.ws.changes() and not messagebox.askyesno("Reset demo","Discard current demo edits?",parent=self.root):return
@@ -666,6 +697,8 @@ class Desktop:
         self.root.bind("<F3>",lambda e:key(e,self.toggle_connection,True))
         for k,fn in (("r",self.record),("R",self.record),("p",self.pause_plot),("P",self.pause_plot)):
             self.root.bind("<"+k+">",lambda e,fn=fn:key(e,fn))
+        self.root.bind("<bracketleft>",lambda e:key(e,lambda:self.cycle_workspace(-1)))
+        self.root.bind("<bracketright>",lambda e:key(e,lambda:self.cycle_workspace(1)))
         self.root.bind("<Control-o>",lambda e:key(e,self.open_bin_short,True))
         self.root.bind("<Control-s>",lambda e:key(e,self.save_bin_short,True))
         self.root.bind("<Control-Shift-S>",lambda e:key(e,self.save_bin_short,True))
@@ -718,7 +751,9 @@ class Desktop:
         button(actions,"Apply & save",lambda:apply({**self.prefs,**{k:v.get() for k,v in vars.items()},"workspace":None} if not self.prefs["workspace"] or any(vars[k].get()!=self.prefs[k] for k in ("sidebar","telemetry","plot","plot_position","sidebar_width","telemetry_width")) else {**self.prefs,**{k:v.get() for k,v in vars.items()}}),True).pack(side="right")
     def apply_preferences(self,data):
         self.cancel_inline();self.panel_drag=None;self.trace_cells.clear();self.trace_key=None;self.saved_transport=self.transport.get();self.prefs=appearance.normalize(data);set_palette(self.prefs)
-        for child in self.root.winfo_children():child.destroy()
+        for child in self.root.winfo_children():
+            if self.log_viewer and child is self.log_viewer.win:continue
+            child.destroy()
         self.root.configure(bg=BG);self._widgets();self.refresh_workspace();self.refresh_controls();self.chrome.set_enabled(self.prefs["modern_chrome"])
         self.update_metrics(self.data);self.draw_plot();titlebar_theme(self.root,self.prefs)
     def open_workspace_editor(self):
@@ -732,7 +767,7 @@ class Desktop:
     def update_idle(self):
         return not (self.closing or self.bench or self.programming or self.recording or self.phase in ("live","connecting","stopping"))
     def update_safe_restart(self):
-        return self.update_idle() and not self.log and not self.ws.changes() and self.ws.raw is None and self.inline is None and not self.root.grab_current()
+        return self.update_idle() and not self.log and not self.ws.changes() and self.ws.raw is None and self.inline is None and not self.log_viewer and not self.root.grab_current()
     def set_update_text(self,text):
         self.update_text=text
         if hasattr(self,"update_label"):self.update_label.config(text=text)
@@ -813,7 +848,7 @@ class Desktop:
             self.mode="hardware";self.phase="connecting";self._clear_data();self.session.start(self.transport.get());self.refresh_controls()
         except Exception as e:self.phase="error";self.message.config(text=str(e));self.refresh_controls()
     def disconnect(self):
-        self.session.disconnect();self.phase="stopping";self.recording=False;self.rec_btn.config(text="Record [R]");self.data={};self.refresh_controls()
+        self.session.disconnect();self.phase="stopping";self.recording=False;self.refresh_record_button();self.data={};self.refresh_controls()
     def update_metrics(self,data):
         for k,_,_,dp in METRICS:
             if k not in self.metric:continue
@@ -824,7 +859,7 @@ class Desktop:
         if not self.plot_frozen:self.plot_dirty=True
         if source=="simulation":self.demo_samples.append(now)
         if self.recording and self.logsource==source:
-            if len(self.log)>=20000:self.recording=False;self.rec_btn.config(text="Record [R]")
+            if len(self.log)>=20000:self.recording=False;self.refresh_record_button()
             else:self.log.append({"_t":now,"stamp":stamp,"source":source,**data,"map_raw":(raw or {}).get("map","")})
             # The samples themselves are retained immediately. Counter paint is throttled separately.
             if now-self.last_log_label>=.2 or not self.recording:
@@ -915,7 +950,7 @@ class Desktop:
             if s["phase"]=="live" and s["seq"]!=self.lastseq and s["time"]:
                 self.lastseq=s["seq"];self.add_sample(s["data"],s["time"],"ecu_obd",s["raw"])
             elif s["phase"]!="live" or now-self.lastsample>3.5:self.data={}
-            if s["phase"]!="live" and self.recording:self.recording=False;self.rec_btn.config(text="Record [R]");self.log_count.config(text=f"{len(self.log):,} samples")
+            if s["phase"]!="live" and self.recording:self.recording=False;self.refresh_record_button();self.log_count.config(text=f"{len(self.log):,} samples")
         else:self.set_banner("OFFLINE","OFFLINE","Reference BIN / no connection",MUTED)
         if now-self.last_metric>=.033:
             self.last_metric=now;self.update_metrics(self.data);self.update_map_cursor()
@@ -934,17 +969,23 @@ class Desktop:
             ui=rate(self.ui_frames)
             if source=="SIM":detail=f"SIM {rate(self.demo_samples):.1f} Hz"
             elif source=="OBD":
-                rates=s.get("rates",{});detail=f"ECU RPM {rates.get('rpm',0):.1f} Hz  MAP {rates.get('map',0):.1f} Hz  TPS {rates.get('tps',0):.1f} Hz"
+                rates=s.get("rates",{});detail=f"OBD R/M/T {rates.get('rpm',0):.0f}/{rates.get('map',0):.0f}/{rates.get('tps',0):.0f} Hz"
             else:detail="Offline"
             graph=f"  |  Graph {rate(self.plot_frames):.0f} FPS" if self.prefs["plot"] and self.plot.winfo_ismapped() and not self.plot_frozen else ""
-            self.rate.config(text=f"{detail}{graph}  |  UI loop {ui:.0f} Hz")
+            self.rate.config(text=f"{detail}{graph}  |  UI {ui:.0f} Hz")
         self.root.after(8,self.tick)
+    def open_log_viewer(self):
+        if self.log_viewer and self.log_viewer.win.winfo_exists():
+            self.log_viewer.win.deiconify();self.log_viewer.win.lift();return
+        self.log_viewer=LogViewer(self)
+    def refresh_record_button(self):
+        self.rec_btn.config(text="LOG Stop  R" if self.recording else "LOG Start  R",bg="#b83f48" if self.recording else CARD,fg="#ffffff" if self.recording else FG)
     def record(self):
-        if self.recording:self.recording=False;self.rec_btn.config(text="Record [R]");self.log_count.config(text=f"{len(self.log):,} samples");return
-        if self.mode!="demo" and self.phase!="live":return
+        if self.recording:self.recording=False;self.refresh_record_button();self.log_count.config(text=f"{len(self.log):,} samples");return
+        if self.bench or self.programming or self.update_busy or (self.mode!="demo" and self.phase!="live"):return
         if self.log and not messagebox.askyesno("Recording","Replace current log?",parent=self.root):return
         self.log=[];self.last_log_label=0;self.recording=True;self.logsource="simulation" if self.mode=="demo" else "ecu_obd"
-        self.rec_btn.config(text="Stop recording");self.log_count.config(text="0 samples")
+        self.refresh_record_button();self.log_count.config(text="0 samples")
     def export_csv(self,initial,rows):
         path=filedialog.asksaveasfilename(parent=self.root,defaultextension=".csv",initialfile=initial,filetypes=[("CSV","*.csv")])
         if path:
@@ -960,7 +1001,8 @@ class Desktop:
     def export_log(self):
         if not self.log:messagebox.showinfo("Log","No recorded samples.",parent=self.root);return
         keys=["stamp","source","rpm","map","map_raw","tps","ign","stft","ltft","ect","iat","maf","speed","load","loop"]
-        self.export_csv("AlonePerfs_"+self.logsource+"_log.csv",[keys]+[[r.get(k,"") for k in keys] for r in self.log])
+        origin=self.log[0]["_t"]
+        self.export_csv("AlonePerfs_"+self.logsource+"_log.csv",[keys+["elapsed_s"]]+[[r.get(k,"") for k in keys]+[f"{r['_t']-origin:.6f}"] for r in self.log])
     def export_audit(self):
         path=filedialog.asksaveasfilename(parent=self.root,defaultextension=".json",initialfile="AlonePerfs_edit_audit.json",filetypes=[("JSON","*.json")])
         if path:
@@ -976,6 +1018,7 @@ class Desktop:
         if self.bench:
             if self.bench.running:messagebox.showinfo("Busy","Wait for the read-only probe to close.",parent=self.root);return
             self.bench.close()
+        if self.log_viewer:self.log_viewer.close()
         self.closing=True;self.session.disconnect();deadline=time.monotonic()+5
         def wait():
             if self.session.worker and self.session.worker.is_alive() and time.monotonic()<deadline:self.root.after(50,wait)
@@ -1062,7 +1105,13 @@ def main():
             stage("Initial layout");root.update_idletasks();root.update();result["native_window"]=bool(root.winfo_exists() and root.winfo_viewable())
             assert result["native_window"] and app.canvas.winfo_width()>100
             assert not app.editbar.winfo_ismapped() and not app.selection.winfo_ismapped()
-            assert app.status.master==app.page_buttons["Tuning"].master
+            assert app.status.master==app.tabs["File"][0].master.master and app.rate.master==app.status.master and app.update_label.master==app.status.master
+            assert app.rec_btn.master==app.ribbon and app.connect_btn.cget("text").startswith("OBD2 Connect")
+            assert app.map_size.cget("text").startswith("20 × 20")
+            old_width=app.workspace_widgets["map"].winfo_width();app.toggle_explorer();root.update_idletasks()
+            assert not app.workspace_widgets["explorer"].winfo_ismapped() and app.workspace_widgets["map"].winfo_width()>old_width
+            app.toggle_explorer();root.update_idletasks();assert app.workspace_widgets["explorer"].winfo_ismapped()
+            assert not hasattr(app,"page_buttons")
             app.toggle_map_tools();root.update_idletasks();assert app.editbar.winfo_ismapped()
             app.toggle_map_tools();root.update_idletasks();assert not app.editbar.winfo_ismapped()
             assert app.ws.active.rows==20 and app.ws.active.bits=="16-bit BE"
@@ -1126,6 +1175,15 @@ def main():
             stage("Record / trace");app.record();app.add_sample({"rpm":1000,"map":40,"tps":10},"test","simulation")
             app.update_metrics(app.data);app.pause_plot();assert app.plot_frozen and app.recording and app.review
             app.pause_plot();app.record();assert not app.recording
+            stage("Log review")
+            # Two actual captured simulation rows with independent sample times.
+            app.log.append({**app.log[-1],"_t":app.log[-1]["_t"]+.2,"rpm":1500,"map":50})
+            app.open_log_viewer();root.update_idletasks();viewer=app.log_viewer;viewer.draw()
+            assert viewer.win.winfo_ismapped() and viewer.data.count==len(app.log) and viewer.data.source=="Simulation"
+            assert "rpm" in viewer.selected and viewer.canvas.find_withtag("recorded_trace")
+            viewer.seek(0);assert not viewer.follow.get() and viewer.data.columns["rpm"][0]==1000
+            viewer.fit();viewer.toggle_play();assert viewer.playing;viewer.stop_play();viewer.close();assert app.log_viewer is None
+            result.update(log_analysis=True,toolbar_status=True,collapse_explorer=True,map_dimensions=True)
             app.plot_keys={"rpm","ign"};app.draw_plot()
             assert app.metric["rpm"].cget("text")=="1000"
             app.prefs["trace_delay_ms"]=0;app.last_cursor=None;app.update_map_cursor();assert app.canvas.find_withtag("cursor")
@@ -1152,6 +1210,14 @@ def main():
                 app.switch_workspace(name);root.update_idletasks()
                 assert app.prefs["active_page"]==name and app.workspace_widgets["map"].winfo_ismapped()
             assert app.workspace_widgets["telemetry"].winfo_ismapped()
+            app.select_tab("Settings");assert "layout_menu" in app.ribbon_buttons
+            app.select_tab("File");assert "layout_menu" not in app.ribbon_buttons
+            assert root.bind("<bracketleft>") and root.bind("<bracketright>")
+            app.cycle_workspace(1);assert app.prefs["active_page"]=="Datalog"
+            app.cycle_workspace(-1);assert app.prefs["active_page"]=="Tuning"
+            app.cycle_workspace(-1);assert app.prefs["active_page"]=="Full table"
+            app.cycle_workspace(1);assert app.prefs["active_page"]=="Tuning"
+            result.update(layout_shortcuts=True,layout_menu=True)
             stage("Workspace");custom={**appearance.DEFAULT,"workspace":workspace_layout.PRESETS["Datalog"],"telemetry_signals":["rpm","map","tps"]}
             app.apply_preferences(custom);root.update_idletasks()
             assert set(app.metric)=={"rpm","map","tps"} and app.canvas.winfo_width()>100

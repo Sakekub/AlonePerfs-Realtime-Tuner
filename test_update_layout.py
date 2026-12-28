@@ -39,8 +39,35 @@ class UpdateTests(unittest.TestCase):
             update_worker.validate(setup,hashlib.sha256(data).hexdigest(),root)
             with self.assertRaises(ValueError):update_worker.validate(setup,"0"*64,root)
 class LayoutTests(unittest.TestCase):
+    def test_layout_cycle_wrap(self):
+        p=appearance.normalize(appearance.DEFAULT)
+        self.assertEqual(layout.cycle_page(p,-1),"Full table")
+        self.assertEqual(layout.cycle_page(p,1),"Datalog")
+        end=appearance.normalize(layout.page_preferences(p,"Full table"))
+        self.assertEqual(layout.cycle_page(end,1),"Tuning")
+    def test_custom_and_named_layout_survive_switching(self):
+        custom=layout.PRESETS["Datalog"]
+        p=appearance.normalize({**appearance.DEFAULT,"workspace":custom,"active_page":"Custom",
+                                "workspace_profiles":{"Track":layout.PRESETS["Dyno"]}})
+        self.assertEqual(layout.page_names(p),list(layout.PRESETS)+["Custom","Track"])
+        self.assertEqual(layout.cycle_page(p,1),"Track")
+        p=appearance.normalize(layout.page_preferences(p,"Track"))
+        self.assertEqual(p["workspace"],layout.PRESETS["Dyno"])
+        p=appearance.normalize(layout.page_preferences(p,"Tuning"))
+        self.assertEqual(p["custom_workspace"],custom)
+        with tempfile.TemporaryDirectory() as d:
+            path=Path(d)/"preferences.json";appearance.save(p,path);p=appearance.load(path)
+        p=appearance.normalize(layout.page_preferences(p,"Custom"))
+        self.assertEqual(p["workspace"],custom)
+        self.assertEqual(p["active_page"],"Custom")
+        self.assertIsNone(layout.page_preferences(p,"Missing"))
     def test_presets(self):
         for name,value in layout.PRESETS.items():self.assertEqual(layout.normalize(value),value,name)
+    def test_collapse_explorer(self):
+        p=layout.PRESETS["Tuning"];result=layout.collapse_explorer(p)
+        self.assertIsNone(result["explorer"]);self.assertEqual(result["map"],[0,0,19,8]);self.assertEqual(result["graph"],[0,8,19,4])
+        self.assertEqual(p["explorer"],[0,0,4,12]);self.assertIsNotNone(layout.normalize(result))
+        self.assertEqual(layout.collapse_explorer(layout.PRESETS["Full table"]),layout.PRESETS["Full table"])
     def test_collisions_and_bounds(self):
         p=layout.PRESETS["Tuning"]
         self.assertIsNone(layout.move(p,"map",[0,0,15,8]))
