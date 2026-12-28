@@ -244,7 +244,7 @@ class Desktop:
         # Native borderless resize handle remains at the corner; no dedicated status footer.
         grip=tk.Canvas(self.root,bg=BG,bd=0,highlightthickness=0,width=13,height=13,cursor="sizing")
         for i in (4,7,10):grip.create_line(i,12,12,i,fill=MUTED)
-        grip.place(relx=1,rely=1,anchor="se");grip.lift();grip.bind("<Button-1>",self.chrome.resize_begin);grip.bind("<B1-Motion>",self.chrome.resize);grip.bind("<ButtonRelease-1>",self.chrome.end)
+        grip.place(relx=1,rely=1,anchor="se");tk.Misc.tkraise(grip);grip.bind("<Button-1>",self.chrome.resize_begin);grip.bind("<B1-Motion>",self.chrome.resize);grip.bind("<ButtonRelease-1>",self.chrome.end)
 
     def bind_panel_header(self,widget,key):
         widget.config(cursor="fleur")
