@@ -38,3 +38,8 @@ Windows CI checks x86 GUI, SD maps, ribbon, trace, themes, demo edits, locked pr
 - Toolbar: OBD2 Connect/Disconnect (F3) and LOG Start/Stop (R), with the connection and update/rate display in the tabs. No separate status footer.
 - Collapse Calibration Explorer from its header; restore via Maps or Settings → Layout. Map header shows dimensions and bit format.
 - Display-only analysis. No changes to ECU sampling or RAM/flash write locks.
+
+## v0.5.5 compact dropdown toolbar
+- File, Edit, ECU, Datalog, Tools and Settings open native dropdown menus on click. The permanent command ribbon is removed; commands no longer displace the workspace. Escape or clicking away dismisses menus.
+- Settings → Layout is a nested menu; previous/next layout shortcuts are unchanged. OBD2, transport and LOG controls stay visible in the toolbar. Live rate/update and lock badges stay visible in the integrated masthead.
+- Existing command availability, hotkeys and read-only hardware interlocks remain unchanged.

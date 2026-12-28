@@ -80,7 +80,6 @@ if __name__=="__main__":
     root=tk.Tk();app=Desktop(root,preferences=appearance.DEFAULT,auto_updates=False)
     root.geometry("1640x950+0+0")
     app.reset_demo("Stock Honda");app.ws.choose(2);app.refresh_workspace()
-    app.select_tab("Edit")
     try:
         end=time.monotonic()+1.25
         while time.monotonic()<end:root.update();time.sleep(.03)

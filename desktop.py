@@ -91,7 +91,7 @@ class Desktop:
         self.ui_frames=deque(maxlen=360);self.demo_samples=deque(maxlen=180);self.plot_frames=deque(maxlen=180)
         self.update_busy=False;self.updates=queue.Queue();self.settings=None;self.programming=None;self.log_viewer=None
         self.update_text='';self.pending_update=None;self.update_manual=False;self.update_pct=0;self.auto_updates=auto_updates
-        self.tab="File";self.chrome=Chrome(root,self.close)
+        self.chrome=Chrome(root,self.close)
         self._widgets()
         self.refresh_workspace();self.refresh_controls();self.root.protocol("WM_DELETE_WINDOW",self.close)
         self.shortcuts();self.chrome.set_enabled(self.prefs["modern_chrome"]);titlebar_theme(self.root,self.prefs)
@@ -99,7 +99,7 @@ class Desktop:
         if self.auto_updates:self.root.after(1800,self.auto_check_updates)
 
     def _widgets(self):
-        # Integrated application masthead and functional ribbon tabs.
+        # Integrated status masthead and single-row command menu.
         mast=tk.Frame(self.root,bg="#14263c",height=42);mast.pack(fill="x")
         brand=tk.Frame(mast,bg="#14263c");brand.pack(side="left",padx=16,pady=6)
         logo=label(brand,"A",16,"#ffffff","#267dd5",width=2);logo.pack(side="left",padx=(0,8))
@@ -109,23 +109,12 @@ class Desktop:
         if self.prefs["modern_chrome"] and os.name=="nt":
             for glyph,fn in (("×",self.close),("□",self.chrome.toggle_max),("—",self.chrome.minimize)):
                 FlatButton(mast,glyph,fn,"#14263c","#eaf3ff","#c34343" if glyph=="×" else "#37516d","#8c9db0",FONT,11).pack(side="right",padx=2,pady=3)
-        self.mast_status=label(mast,"DISCONNECTED",9,"#a7bdd6","#14263c");self.mast_status.pack(side="right",padx=12)
+        # Keep all live status visible, without a permanent command ribbon.
+        self.lock_label=label(mast,"RAM / FLASH LOCKED",9,"#ffb3a7","#14263c");self.lock_label.pack(side="right",padx=8)
+        self.rate=label(mast,"Native desktop",9,"#a7bdd6","#14263c");self.rate.pack(side="right",padx=8)
+        self.update_label=label(mast,self.update_text,9,"#85c1ff","#14263c");self.update_label.pack(side="right",padx=6)
         self.message=label(mast,"Demo signals — no ECU attached",9,"#a7bdd6","#14263c",anchor="w");self.message.pack(side="left",fill="x",expand=True,padx=8)
-        strip=frame(self.root,PANEL);strip.pack(fill="x")
-        label(strip,"RAM / FLASH LOCKED",9,RED).pack(side="right",padx=8)
-        self.status=label(strip,"SIMULATION",9,ACCENT);self.status.pack(side="right",padx=8)
-        self.rate=label(strip,"Native desktop",9,MUTED);self.rate.pack(side="right",padx=5)
-        self.tabs={}
-        for tab in ("File","Edit","ECU","Datalog","Tools","Settings"):
-            f=tk.Frame(strip,bg=PANEL);f.pack(side="left",padx=(10 if tab=="File" else 2,0))
-            b=FlatButton(f,tab,lambda t=tab:self.select_tab(t),PANEL,FG,CARD,MUTED,FONT,11)
-            b.pack(fill="x",padx=4,pady=(4,0));line=tk.Frame(f,bg=PANEL,height=3);line.pack(fill="x")
-            self.tabs[tab]=(b,line)
-        # No separate workspace row: only temporary docking feedback, alongside the ribbon tabs.
-        self.page_label=label(strip,"",9,MUTED);self.page_label.pack(side="left",padx=10)
-        self.update_label=label(strip,self.update_text,9,ACCENT);self.update_label.pack(side="right",padx=6)
-        self.ribbon=frame(self.root,PANEL);self.ribbon.pack(fill="x",padx=12,pady=(5,6))
-        self.ribbon_controls=frame(self.ribbon)
+        strip=self.ribbon=frame(self.root,PANEL);strip.pack(fill="x",padx=10,pady=(4,5))
         self.transport=tk.StringVar(value=getattr(self,"saved_transport","can11"))
         style=ttk.Style(self.root);style.theme_use("clam")
         style.configure("TCombobox",fieldbackground=CARD,background=CARD,foreground=FG,selectbackground=CARD,selectforeground=FG,arrowcolor=MUTED,bordercolor=CARD,lightcolor=CARD,darkcolor=CARD,relief="flat",padding=6)
@@ -138,8 +127,9 @@ class Desktop:
         self.rec_btn=button(self.ribbon,"LOG Stop  R" if self.recording else "LOG Start  R",self.record);self.rec_btn.pack(side="right",padx=(8,3))
         self.connect_btn=button(self.ribbon,"OBD2 Connect  F3",self.toggle_connection,True);self.connect_btn.pack(side="right",padx=3)
         self.combo.pack(side="right",padx=5)
-        self.ribbon_controls.pack(side="left",fill="x",expand=True)
-        self.draw_ribbon()
+        self.status=label(strip,"SIMULATION",9,ACCENT);self.status.pack(side="right",padx=8)
+        self._make_menus(strip)
+        self.page_label=label(strip,"",9,MUTED);self.page_label.pack(side="left",fill="x",expand=True,padx=5)
         body=self.body=frame(self.root,BG);body.pack(fill="both",expand=True,padx=10,pady=(0,4))
         side=frame(body,highlightthickness=1,highlightbackground=LINE)
         explorer_head=frame(side);explorer_head.pack(fill="x",padx=8,pady=(6,3))
@@ -328,20 +318,6 @@ class Desktop:
         except OSError:pass
         self.place_workspace();self.draw_map();self.draw_plot()
         self.canvas.focus_set()
-    def open_layout_menu(self):
-        if not self.can_switch_workspace():return
-        anchor=self.ribbon_buttons.get("layout_menu")
-        if not anchor:return
-        menu=tk.Menu(self.root,tearoff=False,bg=PANEL,fg=FG,activebackground=ACCENT,activeforeground="#ffffff")
-        active=tk.StringVar(master=self.root,value=self.prefs["active_page"])
-        for name in workspace_layout.page_names(self.prefs):
-            menu.add_radiobutton(label=name,variable=active,value=name,command=lambda n=name:self.switch_workspace(n))
-        menu.add_separator()
-        menu.add_command(label="Show calibration explorer" if self.prefs.get("explorer_collapsed") else "Hide calibration explorer",command=self.toggle_explorer,state="normal" if self.prefs["sidebar"] else "disabled")
-        menu.add_command(label="Workspace editor…",command=self.open_workspace_editor,
-                         state="normal" if self.update_idle() and not self.update_busy else "disabled")
-        try:menu.tk_popup(anchor.winfo_rootx(),anchor.winfo_rooty()+anchor.winfo_height())
-        finally:menu.grab_release()
     def open_map_menu(self):
         menu=tk.Menu(self.root,tearoff=False,bg=PANEL,fg=FG,activebackground=ACCENT,activeforeground="#ffffff")
         menu.add_command(label="Show calibration explorer" if self.prefs.get("explorer_collapsed") else "Hide calibration explorer",command=self.toggle_explorer,state="normal" if self.prefs["sidebar"] else "disabled")
@@ -352,29 +328,59 @@ class Desktop:
         if not 0<=i<len(self.ws.maps):return
         self.cancel_inline();self.ws.choose(i);self.step.set(str(10**(-self.ws.active.dp)) if self.ws.active.dp else "1")
         self.canvas.xview_moveto(0);self.canvas.yview_moveto(0);self.nav.selection_set(f"m{i}");self.nav.see(f"m{i}");self.draw_map()
-    def select_tab(self,tab):
-        self.tab=tab;self.draw_ribbon()
-        if hasattr(self,"edit_buttons"):self.refresh_controls()
-    def draw_ribbon(self):
-        # Same real commands as map editor; no fake tabs.
-        for w in self.ribbon_controls.winfo_children():w.destroy()
-        for key,(b,line) in self.tabs.items():
-            b.config(fg=ACCENT if key==self.tab else FG,bg=CARD if key==self.tab else PANEL)
-            line.config(bg=ACCENT if key==self.tab else PANEL)
+    def _menu(self,parent,**kwargs):
+        return tk.Menu(parent,tearoff=False,bg=PANEL,fg=FG,activebackground=ACCENT,activeforeground="#ffffff",
+                       disabledforeground=MUTED,font=(FONT,max(9,10+FONT_DELTA)),borderwidth=1,**kwargs)
+    def _make_menus(self,strip):
+        # Menubutton owns the native dropdown; it never occupies a workspace row.
+        # Native menu bindings handle mouse/keyboard navigation, outside-click and Escape.
         all_actions={
-            "File":[("demo_btn","Demo profile",self.choose_demo),("open_btn","Open BIN",self.open_bin),("save_btn","Save BIN",self.save_bin),("save_as_btn","Save As",lambda:self.save_bin(True))],
-            "Edit":[("edit_set","Set value",lambda:self.edit("set")),("edit_interp","Interpolate  I",self.interpolate),("edit_undo","Undo  Ctrl+Z",self.keyboard_undo),("edit_copy","Copy",self.copy_cells),("edit_paste","Paste",self.paste_cells),("map_tools","Map tools",self.toggle_map_tools)],
-            "ECU":[("program_btn","ECU Programming",self.open_programming),("bench_btn","RAM Bench",self.open_bench)],
-            "Datalog":[("log_analysis","Log Analysis",self.open_log_viewer),("ribbon_pause","Pause  P",self.pause_plot),("ribbon_signals","Signals",self.choose_signals),("ribbon_log","Export CSV",self.export_log)],
-            "Tools":[("ribbon_audit","Edit audit",self.export_audit),("program_alt","Firmware / SUM8",self.open_programming),("ribbon_map","Export map CSV",self.export_map)],
-            "Settings":[("appearance_btn","Appearance",self.open_settings),("layout_menu","Layout ▾",self.open_layout_menu),("update_btn","Updates",self.open_update_settings)],
+            "File":[("demo_btn","Demo profile",self.choose_demo,""),("open_btn","Open BIN",self.open_bin,"Ctrl+O"),("save_btn","Save BIN",self.save_bin,"Ctrl+S"),("save_as_btn","Save As",lambda:self.save_bin(True),"Ctrl+Shift+S")],
+            "Edit":[("edit_set","Set value",lambda:self.edit("set"),""),("edit_interp","Interpolate",self.interpolate,"I"),("edit_undo","Undo",self.keyboard_undo,"Ctrl+Z"),("edit_copy","Copy",self.copy_cells,"Ctrl+C"),("edit_paste","Paste",self.paste_cells,"Ctrl+V"),("map_tools","Map tools",self.toggle_map_tools,"")],
+            "ECU":[("program_btn","ECU Programming",self.open_programming,""),("bench_btn","RAM Bench",self.open_bench,"")],
+            "Datalog":[("log_analysis","Log Analysis",self.open_log_viewer,""),("ribbon_pause","Pause / Resume",self.pause_plot,"P"),("ribbon_signals","Signals",self.choose_signals,""),("ribbon_log","Export CSV",self.export_log,"")],
+            "Tools":[("ribbon_audit","Edit audit",self.export_audit,""),("program_alt","Firmware / SUM8",self.open_programming,""),("ribbon_map","Export map CSV",self.export_map,"")],
+            "Settings":[("appearance_btn","Appearance",self.open_settings,""),("layout_menu","Layout",None,""),("update_btn","Updates",self.open_update_settings,"")],
         }
-        self.ribbon_buttons={}
-        for name,title,fn in all_actions[self.tab]:
-            b=button(self.ribbon_controls,title,fn,name in ("program_btn","appearance_btn"))
-            b.pack(side="left",padx=3);self.ribbon_buttons[name]=b
-        if self.tab=="File":label(self.ribbon_controls,"Offline calibration",9,MUTED).pack(side="left",padx=10)
-        elif self.tab=="ECU":label(self.ribbon_controls,"J2534 · read only",9,RED).pack(side="left",padx=10)
+        self.tabs={};self.menus={};self.menu_entries={}
+        self.layout_var=tk.StringVar(master=self.root,value=self.prefs["active_page"])
+        for name,actions in all_actions.items():
+            mb=tk.Menubutton(strip,text=name+" ▾",bg=PANEL,fg=FG,activebackground=CARD,activeforeground=ACCENT,
+                             font=(FONT, max(9,10+FONT_DELTA)),relief="flat",bd=0,highlightthickness=1,
+                             highlightbackground=PANEL,highlightcolor=ACCENT,padx=8,pady=7,takefocus=True,indicatoron=False)
+            menu=self._menu(mb,postcommand=self.refresh_menu_states);mb.configure(menu=menu)
+            mb.pack(side="left",padx=(1,0))
+            self.tabs[name]=mb;self.menus[name]=menu
+            for action,title,fn,shortcut in actions:
+                if action=="layout_menu":
+                    self.layout_menu=self._menu(menu,postcommand=self.refresh_layout_menu)
+                    menu.add_cascade(label=title,menu=self.layout_menu)
+                    self.refresh_layout_menu()
+                else:
+                    menu.add_command(label=title,command=fn,accelerator=shortcut)
+                self.menu_entries[action]=(menu,menu.index("end"))
+    def refresh_layout_menu(self):
+        menu=self.layout_menu;menu.delete(0,"end")
+        self.layout_var.set(self.prefs["active_page"])
+        enabled=self.can_switch_workspace()
+        for name in workspace_layout.page_names(self.prefs):
+            menu.add_radiobutton(label=name,variable=self.layout_var,value=name,command=lambda n=name:self.switch_workspace(n),
+                                 state="normal" if enabled else "disabled")
+        menu.add_separator()
+        menu.add_command(label="Show calibration explorer" if self.prefs.get("explorer_collapsed") else "Hide calibration explorer",
+                         command=self.toggle_explorer,state="normal" if enabled and self.prefs["sidebar"] else "disabled")
+        menu.add_command(label="Workspace editor…",command=self.open_workspace_editor,
+                         state="normal" if self.update_idle() and not self.update_busy else "disabled")
+    def refresh_menu_states(self):
+        busy=self.phase in ("connecting","live","stopping") or bool(self.bench) or bool(self.programming)
+        for name,(menu,index) in self.menu_entries.items():
+            enable=not busy and not self.update_busy
+            if name=="layout_menu":enable=self.can_switch_workspace()
+            if name=="log_analysis":enable=not self.bench and not self.programming
+            if name in ("save_btn","save_as_btn"):enable=enable and self.ws.raw is not None
+            if name.startswith("edit_"):enable=self.can_edit()
+            if name.startswith("ribbon_") and name not in ("ribbon_audit","ribbon_map"):enable=not self.bench and not self.programming and not self.update_busy
+            menu.entryconfigure(index,state="normal" if enable else "disabled")
     def choose_demo(self):
         if self.phase in ("connecting","live","stopping") or self.bench or self.programming:return
         win=tk.Toplevel(self.root);win.title("Demo workspace");win.configure(bg=BG);win.transient(self.root);win.grab_set()
@@ -641,15 +647,7 @@ class Desktop:
     def refresh_controls(self):
         if not hasattr(self,"edit_buttons"):return
         busy=self.phase in ("connecting","live","stopping") or bool(self.bench) or bool(self.programming)
-        for name,b in self.ribbon_buttons.items():
-            enable=not busy and not self.update_busy
-            if name=="update_btn":enable=not busy and not self.update_busy
-            if name=="layout_menu":enable=self.can_switch_workspace()
-            if name=="log_analysis":enable=not self.bench and not self.programming
-            if name in ("save_btn","save_as_btn"):enable=enable and self.ws.raw is not None
-            if name.startswith("edit_"):enable=self.can_edit()
-            if name.startswith("ribbon_") and name not in ("ribbon_audit","ribbon_map"):enable=not self.bench and not self.programming and not self.update_busy
-            b.config(state="normal" if enable else "disabled")
+        self.refresh_menu_states()
         connected=self.phase in ("connecting","live")
         self.connect_btn.config(text="OBD2 Disconnect  F3" if connected else "OBD2 Stopping…" if self.phase=="stopping" else "OBD2 Connect  F3",
                                 state="disabled" if self.phase=="stopping" or self.bench or self.programming or self.update_busy else "normal")
@@ -928,7 +926,7 @@ class Desktop:
         state=(mast,status,msg,color)
         if state==self.banner_state:return
         self.banner_state=state
-        self.mast_status.config(text=mast);self.status.config(text=status,fg=color);self.message.config(text=msg)
+        self.status.config(text=status,fg=color);self.message.config(text=msg)
     def tick(self):
         if self.closing:return
         now=time.monotonic();self.ui_frames.append(now)
@@ -1105,7 +1103,7 @@ def main():
             stage("Initial layout");root.update_idletasks();root.update();result["native_window"]=bool(root.winfo_exists() and root.winfo_viewable())
             assert result["native_window"] and app.canvas.winfo_width()>100
             assert not app.editbar.winfo_ismapped() and not app.selection.winfo_ismapped()
-            assert app.status.master==app.tabs["File"][0].master.master and app.rate.master==app.status.master and app.update_label.master==app.status.master
+            assert app.status.master==app.tabs["File"].master==app.ribbon and app.rate.master==app.update_label.master==app.lock_label.master
             assert app.rec_btn.master==app.ribbon and app.connect_btn.cget("text").startswith("OBD2 Connect")
             assert app.map_size.cget("text").startswith("20 × 20")
             old_width=app.workspace_widgets["map"].winfo_width();app.toggle_explorer();root.update_idletasks()
@@ -1118,12 +1116,20 @@ def main():
             assert set(app.ws.active.cells)=={0.0}
             stage("SD demo");app.ws.select(19,19,19,19);app.ws.edit("set",2.123);assert app.ws.active.cells[-1]==2.123;app.ws.revert()
             app.ws.demo("RB7-Z530 SD PW");app.refresh_workspace();assert app.ws.active.offset==0x7EF00
-            stage("Ribbon tabs");
-            for tab in ("File","Edit","ECU","Datalog","Tools","Settings"):app.select_tab(tab);root.update_idletasks()
+            stage("Dropdown menus")
             assert app.tabs.keys()=={"File","Edit","ECU","Datalog","Tools","Settings"}
-            stage("Programming panel");app.select_tab("ECU");app.open_programming();root.update_idletasks()
+            assert not hasattr(app,"ribbon_controls")
+            assert all(str(b.cget("menu"))==str(app.menus[k]) for k,b in app.tabs.items())
+            assert all(not m.winfo_ismapped() for m in app.menus.values())
+            assert app.menus["File"].entrycget(2,"state")=="disabled"
+            body_y=app.body.winfo_y();app.refresh_menu_states();root.update_idletasks()
+            assert app.body.winfo_y()==body_y
+            menu,index=app.menu_entries["map_tools"];menu.invoke(index);root.update_idletasks();assert app.editbar.winfo_ismapped()
+            menu.invoke(index);root.update_idletasks();assert not app.editbar.winfo_ismapped()
+            assert app.body.winfo_y()==body_y
+            stage("Programming panel");menu,index=app.menu_entries["program_btn"];menu.invoke(index);root.update_idletasks()
             assert app.programming.buttons["write"].cget("state")=="disabled";app.programming.close()
-            stage("Stock demo");app.select_tab("File");app.reset_demo("Stock Honda");root.update_idletasks()
+            stage("Stock demo");app.reset_demo("Stock Honda");root.update_idletasks()
             app.ws.select(1,2,2,3);app.edit("plus");assert len(app.ws.changes())==4
             app.edit("undo");assert not app.ws.changes()
             app.view_buttons["3D"].invoke();root.update_idletasks();assert app.view=="3D" and len(app.canvas.find_withtag("surface"))>100
@@ -1216,8 +1222,13 @@ def main():
                 app.switch_workspace(name);root.update_idletasks()
                 assert app.prefs["active_page"]==name and app.workspace_widgets["map"].winfo_ismapped()
             assert app.workspace_widgets["telemetry"].winfo_ismapped()
-            app.select_tab("Settings");assert "layout_menu" in app.ribbon_buttons
-            app.select_tab("File");assert "layout_menu" not in app.ribbon_buttons
+            menu,index=app.menu_entries["layout_menu"]
+            assert menu is app.menus["Settings"] and menu.type(index)=="cascade"
+            app.refresh_layout_menu()
+            target=next(i for i in range(app.layout_menu.index("end")+1) if app.layout_menu.type(i)=="radiobutton" and app.layout_menu.entrycget(i,"label")=="Datalog")
+            app.layout_menu.invoke(target);root.update_idletasks();assert app.prefs["active_page"]=="Datalog"
+            app.switch_workspace("Tuning")
+            assert all(not m.winfo_ismapped() for m in app.menus.values())
             assert root.bind("<bracketleft>") and root.bind("<bracketright>")
             app.cycle_workspace(1);assert app.prefs["active_page"]=="Datalog"
             app.cycle_workspace(-1);assert app.prefs["active_page"]=="Tuning"
@@ -1233,7 +1244,7 @@ def main():
             app.apply_preferences(appearance.DEFAULT);root.update_idletasks()
             stage("Bench");app.open_bench();root.update();assert app.bench and not app.bench.running;app.bench.close()
             if callback_errors:raise RuntimeError(callback_errors[0])
-            result.update(pass_=True, map_count=len(app.ws.maps), canvas_items=len(app.canvas.find_all()),keyboard_edit=True,interpolate=True,theme_switch=True,record_pause=True,sd_demo=True,ribbon_tabs=True,programming_locked=True,modern_chrome=app.chrome.enabled,trace=True,workspace_editor=True,responsive_runtime=True,workspace_pages=True,retained_graph=True)
+            result.update(pass_=True, map_count=len(app.ws.maps), canvas_items=len(app.canvas.find_all()),keyboard_edit=True,interpolate=True,theme_switch=True,record_pause=True,sd_demo=True,ribbon_tabs=True,dropdown_menus=True,programming_locked=True,modern_chrome=app.chrome.enabled,trace=True,workspace_editor=True,responsive_runtime=True,workspace_pages=True,retained_graph=True)
         except Exception as e:result.update(pass_=False,error=str(e),traceback=traceback.format_exc(),callback_errors=callback_errors[:3])
         finally:
             args.self_test.write_text(json.dumps(result),encoding="utf-8")
