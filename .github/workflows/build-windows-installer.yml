@@ -31,6 +31,7 @@ jobs:
           python-version: '3.12'
           architecture: x86
       - name: Validate architecture and source tests
+        timeout-minutes: 3
         shell: pwsh
         run: |
           python -c "import struct; assert struct.calcsize('P') == 4"
@@ -41,14 +42,17 @@ jobs:
           $sourceStatus = $LASTEXITCODE
           Get-Content "$env:RUNNER_TEMP\source-native.json"
           if ($sourceStatus -ne 0) { exit $sourceStatus }
-          python tools/track_smoke.py
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python tools/can_catalog_smoke.py
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python tools/log_context_smoke.py
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node test_ui_logic.js
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Track Hybrid workspace regression
+        timeout-minutes: 2
+        run: python -u tools/track_smoke.py
+      - name: CAN parameter catalog regression
+        timeout-minutes: 2
+        run: python -u tools/can_catalog_smoke.py
+      - name: Log context-menu regression
+        timeout-minutes: 2
+        run: python -u tools/log_context_smoke.py
       - name: Capture native studio preview
         continue-on-error: true
         shell: pwsh
