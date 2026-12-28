@@ -1178,9 +1178,15 @@ def main():
             stage("Log review")
             # Two actual captured simulation rows with independent sample times.
             app.log.append({**app.log[-1],"_t":app.log[-1]["_t"]+.2,"rpm":1500,"map":50})
-            app.open_log_viewer();root.update_idletasks();viewer=app.log_viewer;viewer.draw()
+            app.open_log_viewer();viewer=app.log_viewer
+            # The operating system may deliver the first Toplevel Configure asynchronously.
+            deadline=time.monotonic()+2
+            while time.monotonic()<deadline:
+                root.update();viewer.draw()
+                if viewer.canvas.winfo_width()>100 and viewer.canvas.winfo_height()>50 and viewer.canvas.find_withtag("recorded_trace"):break
+                time.sleep(.025)
             assert viewer.win.winfo_ismapped() and viewer.data.count==len(app.log) and viewer.data.source=="Simulation"
-            assert "rpm" in viewer.selected and viewer.canvas.find_withtag("recorded_trace")
+            assert "rpm" in viewer.selected and viewer.canvas.find_withtag("recorded_trace"),f"Log plot size {viewer.canvas.winfo_width()}x{viewer.canvas.winfo_height()} selected={viewer.selected} channels={list(viewer.data.channels)} range={viewer.start},{viewer.end} duration={viewer.data.duration}"
             viewer.seek(0);assert not viewer.follow.get() and viewer.data.columns["rpm"][0]==1000
             viewer.fit();viewer.toggle_play();assert viewer.playing;viewer.stop_play();viewer.close();assert app.log_viewer is None
             result.update(log_analysis=True,toolbar_status=True,collapse_explorer=True,map_dimensions=True)
