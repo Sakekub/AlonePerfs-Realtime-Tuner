@@ -1175,6 +1175,10 @@ def main():
             stage("Record / trace");app.record();app.add_sample({"rpm":1000,"map":40,"tps":10},"test","simulation")
             app.update_metrics(app.data);app.pause_plot();assert app.plot_frozen and app.recording and app.review
             app.pause_plot();app.record();assert not app.recording
+            app.plot_keys={"rpm","ign"};app.draw_plot()
+            assert app.metric["rpm"].cget("text")=="1000"
+            app.prefs["trace_delay_ms"]=0;app.last_cursor=None;app.update_map_cursor();assert app.canvas.find_withtag("cursor")
+            marked=app.canvas.find_withtag("trace_fill");assert marked and app.canvas.itemcget(marked[-1],"fill").lower()==app.prefs["trace_color"].lower()
             stage("Log review")
             # Two actual captured simulation rows with independent sample times.
             app.log.append({**app.log[-1],"_t":app.log[-1]["_t"]+.2,"rpm":1500,"map":50})
@@ -1190,10 +1194,6 @@ def main():
             viewer.seek(0);assert not viewer.follow.get() and viewer.data.columns["rpm"][0]==1000
             viewer.fit();viewer.toggle_play();assert viewer.playing;viewer.stop_play();viewer.close();assert app.log_viewer is None
             result.update(log_analysis=True,toolbar_status=True,collapse_explorer=True,map_dimensions=True)
-            app.plot_keys={"rpm","ign"};app.draw_plot()
-            assert app.metric["rpm"].cget("text")=="1000"
-            app.prefs["trace_delay_ms"]=0;app.last_cursor=None;app.update_map_cursor();assert app.canvas.find_withtag("cursor")
-            marked=app.canvas.find_withtag("trace_fill");assert marked and app.canvas.itemcget(marked[-1],"fill").lower()==app.prefs["trace_color"].lower()
             stage("Direct workspace drag")
             root.update_idletasks()
             head=app.map_title;target=app.workspace_widgets["graph"];x0=head.winfo_rootx()+20;y0=head.winfo_rooty()+5
