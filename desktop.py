@@ -24,7 +24,8 @@ from settings_ui import SettingsWindow, Switch
 import record_store
 
 from logger_session import Session
-from j2534 import TRANSPORTS
+from scan_ui import PathPicker,confirm_scan
+from can_parameters import PROFILES
 from desktop_model import Workspace, RPM, LOAD, SD_DEMOS
 from modern_ui import FlatButton, FlatTimeline, Chrome, rounded, RuntimeBoard
 from studio_ui import brand_mark, MapFinder, CellInspector, map_group, match_map, section_title, ramp
@@ -95,7 +96,7 @@ class Desktop:
         self.root.configure(bg=BG);self.root.geometry(f"{min(1700,max(1150,root.winfo_screenwidth()-40))}x{min(950,max(690,root.winfo_screenheight()-80))}");self.root.minsize(1150,690)
         self.ws=Workspace();self.session=Session();self.mode="demo" if simulation else "offline"
         if simulation:self.ws.demo("RNA-Y330 SD PW")
-        self.gear_override="Auto";self.phase="idle";self.data={};self.history=deque(maxlen=6000);self.log=[];self.recording=False
+        self.phase="idle";self.data={};self.history=deque(maxlen=6000);self.log=[];self.recording=False
         self.logsource="";self.lastseq=-1;self.starttime=time.monotonic();self.lastsample=0
         self.family_choices={};self.view=self.prefs["family_view"] if self.prefs["active_page"] in ("Fuel","Ignition","Lambda") else "2D";self.map_geom=None;self.drag=None;self.bench=None;self.closing=False
         self.surface_yaw=36.;self.surface_elevation=32.;self.surface_zoom=1.;self.surface_drag=None
@@ -150,7 +151,7 @@ class Desktop:
                       bordercolor=[("disabled",PANEL)],lightcolor=[("disabled",PANEL)],darkcolor=[("disabled",PANEL)])
             style.configure(name,background=LINE,troughcolor=PANEL,bordercolor=PANEL,lightcolor=LINE,darkcolor=LINE,arrowsize=10,width=9,gripcount=0)
         style.configure("Horizontal.Modern.TScale",background=ACCENT,troughcolor=CARD,bordercolor=PANEL,lightcolor=ACCENT,darkcolor=ACCENT)
-        self.combo=ttk.Combobox(self.ribbon,values=["auto",*TRANSPORTS],textvariable=self.transport,width=9,state="readonly",font=font_spec(10))
+        self.combo=PathPicker(self.ribbon,self.transport,advanced=True)
         self.rec_btn=button(self.ribbon,"LOG Stop  R" if self.recording else "LOG Start  R",self.record);self.rec_btn.pack(side="right",padx=(6,12))
         self.connect_btn=button(self.ribbon,"OBD2 Connect  F3",self.toggle_connection,True);self.connect_btn.pack(side="right",padx=3)
         self.combo.pack(side="right",padx=5)
@@ -749,7 +750,56 @@ class Desktop:
         else:self.canvas.yview_scroll(-int(steps),"units")
         return "break"
     def end_map_drag(self,e=None):
+        self.flush_selection()
         self.drag=None;self.surface_drag=None
+
+    def move_point(self,c,selection):
+        point=c.surface_points.get(selection[2:])
+        for marker,radius in zip(c.surface_marker,(6,5)):
+            if point:
+                x,y,_=point
+                c.coords(marker,x-radius,y-radius,x+radius,y+radius)
+            c.itemconfigure(marker,state="normal" if point else "hidden")
+
+    def selection_changed(self,selection,dragging=False):
+        if self.inline:self.cancel_inline()
+        if self.ws.sel==selection and getattr(self,"painted_selection",None)==selection:return
+        self.ws.select(*selection)
+        if dragging:
+            # Coalesce motion events but keep the model current for editing.
+            if getattr(self,"selection_job",None) is None:
+                self.selection_job=self.canvas.after_idle(self.flush_selection)
+        else:self.flush_selection()
+
+    def flush_selection(self):
+        job=getattr(self,"selection_job",None)
+        if job is not None:
+            self.canvas.after_cancel(job)
+            self.selection_job=None
+        if not self.map_geom or self.view=="3D" or self.ws.active is not getattr(self,"grid_map",None):return
+        if self.painted_selection==self.ws.sel:return
+        self.paint_selection()
+        if self.view in ("Stack","Split") and getattr(self.preview,"surface_map",None) is self.ws.active:
+            self.move_point(self.preview,self.ws.sel)
+
+    def paint_selection(self):
+        a,b,r,k=self.ws.sel
+        m=self.ws.active
+        left,top,w,h=self.map_geom
+        x=left+min(b,k)*w;y=top+min(a,r)*h
+        u=left+(max(b,k)+1)*w;v=top+(max(a,r)+1)*h
+        c=self.canvas
+        c.coords(self.col_fill,x,0,u,top)
+        c.coords(self.row_fill,0,y,left,v)
+        c.coords(self.range_edge,x+1,y+1,u-1,v-1)
+        ex=left+(k+1)*w;ey=top+(r+1)*h
+        c.coords(self.range_handle,ex-5,ey-5,ex,ey)
+        self.painted_selection=self.ws.sel
+        self.inspector.show(m,self.ws.sel,self.ws.sha is not None)
+        count=(abs(a-r)+1)*(abs(b-k)+1)
+        i=r*m.cols+k
+        self.selection.config(text=f"{count} selected  ·  {self.change_count} changed  ·  Original {fmt(m.original[i],m.dp)} → {fmt(m.cells[i],m.dp)}  ·  {'Demo only' if self.ws.sha is None else 'Read-only source'}")
+
     def draw_surface(self,c,m,w,h,lo,hi,compact=False):
         c.configure(scrollregion=(0,0,w,h));c.xview_moveto(0);c.yview_moveto(0)
         surface=project_surface(m.cells,m.rows,m.cols,w,h,self.surface_yaw,self.surface_elevation,self.surface_zoom,m.x if self.ws.sha is None else None,m.y if self.ws.sha is None else None)
@@ -761,11 +811,11 @@ class Desktop:
         names=("RPM","MAP (kPa)") if self.ws.sha is None else ("Column","Row")
         for axis,point in enumerate(surface["labels"]):
             c.create_text(*point,text=names[axis],fill=FG,font=font_spec(9),anchor="center")
-        point=surface["points"].get(tuple(self.ws.sel[2:]))
-        if point and surface["faces"]:
-            px,py,_=point
-            c.create_oval(px-6,py-6,px+6,py+6,fill=ACCENT,outline="#172032",width=3,tags="selected_point")
-            c.create_oval(px-5,py-5,px+5,py+5,outline="#ffffff",width=2,tags="selected_point")
+        c.surface_map=m
+        c.surface_points=surface["points"] if surface["faces"] else {}
+        c.surface_marker=(c.create_oval(0,0,0,0,fill=ACCENT,outline="#172032",width=3,tags="selected_point"),
+                          c.create_oval(0,0,0,0,outline="#ffffff",width=2,tags="selected_point"))
+        self.move_point(c,self.ws.sel)
         if w>=540 and h>=140 and lo!=hi:
             c.create_text(14,16,text="3D surface",anchor="w",fill=FG,font=font_spec(11))
             c.create_text(14,42,text=fmt(lo,m.dp),anchor="w",fill=MUTED,font=table_spec(10))
@@ -784,7 +834,9 @@ class Desktop:
         self.cancel_inline();c=self.canvas;c.delete("all");m=self.ws.active
         w=max(1,c.winfo_width());h=max(1,c.winfo_height());self.last_cursor=None
         self.map_geom=None
-        self.inspector.show(m,self.ws.sel,self.ws.sha is not None)
+        self.grid_map=m
+        self.painted_selection=None
+        if not m or self.view=="3D":self.inspector.show(m,self.ws.sel,self.ws.sha is not None)
         if m is None:
             self.preview.delete("all")
             c.configure(scrollregion=(0,0,w,h));self.map_title.config(text="RB7 Z530")
@@ -820,23 +872,23 @@ class Desktop:
             self.resize_stack()
             c.create_rectangle(0,0,left+m.cols*cw,top,fill=CARD,outline=LINE)
             c.create_text(left/2,top/2,text="RPM →" if self.ws.sha is None else "INDEX",fill=MUTED,font=font_spec(8))
-            r0,c0,r1,c1=self.ws.sel
+            c.create_rectangle(0,top,left,top+m.rows*ch,fill=CARD,outline=LINE)
+            fill=blend_color(CARD,ACCENT,.58)
+            self.col_fill=c.create_rectangle(0,0,0,0,fill=fill,outline=LINE,tags="axis_selection")
+            self.row_fill=c.create_rectangle(0,0,0,0,fill=fill,outline=LINE,tags="axis_selection")
             for k in range(m.cols):
-                if min(c0,c1)<=k<=max(c0,c1):
-                    c.create_rectangle(left+k*cw,0,left+(k+1)*cw,top,fill=blend_color(CARD,ACCENT,.58),outline=LINE,tags="axis_selection")
-                c.create_text(left+(k+.5)*cw,top/2,text=str(m.x[k] if self.ws.sha is None else k+1),fill=FG,font=self.axis_font)
-            selected=set(self.ws.selected())
+                c.create_text(left+(k+.5)*cw,top/2,text=xlabels[k],fill=FG,font=self.axis_font)
             for r in range(m.rows):
-                c.create_rectangle(0,top+r*ch,left,top+(r+1)*ch,fill=blend_color(CARD,ACCENT,.58) if min(r0,r1)<=r<=max(r0,r1) else CARD,outline=LINE)
                 c.create_text(left*.5,top+(r+.5)*ch,text=str(m.y[r] if self.ws.sha is None else r+1),fill=FG,font=self.axis_font)
                 for k in range(m.cols):
                     i=r*m.cols+k;v=m.cells[i];x=left+k*cw;y=top+r*ch
                     c.create_rectangle(x,y,x+cw,y+ch,fill=tint(v),outline=LINE if lo==hi or v is None else PANEL,width=1,tags=("map",))
-                    if i in selected:c.create_rectangle(x+1,y+1,x+cw-1,y+ch-1,outline=ACCENT,width=3)
                     if m.cells[i]!=m.original[i]:c.create_oval(x+3,y+3,x+8,y+8,fill="#151d24",outline="")
                     c.create_text(x+cw/2,y+ch/2,text=fmt(v,m.dp),fill=FG if lo==hi or v is None else "#152028",font=cell_font)
-        a,b,r,k=self.ws.sel;i=r*m.cols+k
-        self.selection.config(text=f"{len(self.ws.selected())} selected  ·  {len(self.ws.changes())} changed  ·  Original {fmt(m.original[i],m.dp)} → {fmt(m.cells[i],m.dp)}  ·  {'Demo only' if self.ws.sha is None else 'Read-only source'}")
+            self.range_edge=c.create_rectangle(0,0,0,0,outline=ACCENT,width=3,tags="range")
+            self.range_handle=c.create_rectangle(0,0,0,0,outline="",fill=ACCENT,tags="range")
+            self.change_count=len(self.ws.changes())
+            self.paint_selection()
         try:self.nav.item(f"m{self.ws.index}",text=("• " if any(a!=b for a,b in zip(m.cells,m.original)) else "")+m.name.replace("Fuel · ","").replace("Ignition · ","").replace("Direct PW · ","").replace("Lambda target ","Target "))
         except tk.TclError:pass
         self.update_map_cursor()
@@ -852,18 +904,18 @@ class Desktop:
         if cell is None:return
         self.canvas.focus_set();self.drag=cell
         if e.state&1:self.drag=self.ws.sel[:2]
-        self.ws.select(*self.drag,*cell);self.draw_map()
+        self.selection_changed((*self.drag,*cell))
     def drag_cell(self,e):
         if self.view=="3D":
             if self.surface_drag:
                 x,y,yaw,elev=self.surface_drag;self.surface_yaw=(yaw+(e.x-x)*.6)%360;self.surface_elevation=max(12,min(82,elev+(e.y-y)*.45));self.draw_map()
             return "break"
         cell=self.cell_at(e.x,e.y)
-        if self.drag and cell:self.ws.select(*self.drag,*cell);self.draw_map()
+        if self.drag and cell:self.selection_changed((*self.drag,*cell),True)
     def key_cell(self,dr,dc,shift):
         if not self.ws.active or self.view not in ("2D","Stack","Split"):return
         a,b,r,k=self.ws.sel;r=max(0,min(self.ws.active.rows-1,r+dr));k=max(0,min(self.ws.active.cols-1,k+dc))
-        self.ws.select(a if shift else r,b if shift else k,r,k);self.draw_map()
+        self.selection_changed((a if shift else r,b if shift else k,r,k))
         if self.map_geom:
             left,top,cw,ch=self.map_geom;cx=left+k*cw;start=self.canvas.canvasx(0);vw=self.canvas.winfo_width();total=left+self.ws.active.cols*cw+7
             if cx<start:self.canvas.xview_moveto(max(0,cx/total))
@@ -904,8 +956,8 @@ class Desktop:
         except ValueError:
             self.inline.config(bg="#ffe2dc",fg="#912b26");self.root.bell();return "break"
         self.cancel_inline(True)
+        self.draw_map()
         if dr or dc:self.key_cell(dr,dc,False)
-        else:self.draw_map()
         return "break"
     def map_key(self,e):
         if e.state&4:return
@@ -962,15 +1014,14 @@ class Desktop:
         self.last_cursor=(r,k);self.last_trace_time=now;self.canvas.delete("cursor")
         a,b,cw,ch=self.map_geom;color=self.prefs["trace_color"]
         values=[v for v in m.cells if v is not None];lo=min(values,default=0);hi=max(values,default=0)
-        selected=set(self.ws.selected())
         for rr,kk in [p for p in self.trace_cells if p!=(r,k)]+[(r,k)]:
             i=rr*m.cols+kk;v=m.cells[i];x=a+kk*cw;y=b+rr*ch;current=(rr,kk)==(r,k)
             base=CARD if v is None or lo==hi else hex_color((v-lo)/(hi-lo))
             fill,ink=highlight_color(base,color,1.0 if current else .48)
             self.canvas.create_rectangle(x+1,y+1,x+cw-1,y+ch-1,fill=fill,outline="#14213d" if current else fill,width=3 if current else 1,tags=("cursor","trace_fill"))
-            if i in selected:self.canvas.create_rectangle(x+3,y+3,x+cw-3,y+ch-3,outline=ACCENT,width=1,tags="cursor")
             if m.cells[i]!=m.original[i]:self.canvas.create_oval(x+4,y+4,x+8,y+8,fill=ink,outline="",tags="cursor")
             self.canvas.create_text(x+cw/2,y+ch/2,text=fmt(v,m.dp),fill=ink,font=self.map_font,tags="cursor")
+        self.canvas.tag_raise("range")
         if self.inline:self.canvas.tag_raise("inline")
     def edit(self,op):
         if not self.can_edit():return "break"
@@ -986,7 +1037,7 @@ class Desktop:
         connected=self.phase in ("connecting","live")
         self.connect_btn.config(text="OBD2 Disconnect  F3" if connected else "OBD2 Stopping…" if self.phase=="stopping" else "OBD2 Connect  F3",
                                 state="disabled" if self.phase=="stopping" or self.bench or self.programming or self.studio or self.update_busy else "normal")
-        self.combo.config(state="disabled" if busy else "readonly")
+        self.combo.config(state="disabled" if busy else "normal")
         edit=self.can_edit()
         self.step_entry.config(state="normal" if edit else "disabled")
         for b in self.edit_buttons:b.config(state="normal" if edit else "disabled")
@@ -1172,12 +1223,17 @@ class Desktop:
         except Exception as e:messagebox.showerror("Update installer",str(e),parent=self.root)
     def connect(self):
         if self.update_busy or self.bench or self.programming or self.phase in ("live","connecting","stopping"):return
-        profiles=[p for p in self.prefs["honda_profiles"] if p!="at_da1d" or self.gear_override=="AT"]
-        warning="Close HDS / WinOLS / PCMflash first. Use stationary ignition ON.\nRead supported Honda engine channels and calibration ID?\nRead only  ·  " + ("Auto Scan" if self.transport.get()=="auto" else self.transport.get()) + "  ·  No VIN or ECU writes."
-        if profiles:warning+="\nHonda reference requests enabled: "+", ".join(profiles)+". Unverified on this ECU."
-        if not messagebox.askyesno("Read-only ECU",warning,parent=self.root):return
+        key=self.transport.get()
+        match_engine=self.prefs.get("engine_ref_auto",False) and key not in ("can11","can11f")
+        profiles=[p for p in self.prefs["honda_profiles"] if
+                  (p=="at_da1d" and key=="can29_11") or
+                  (p=="fuel_da60" and key not in ("can11","can11f"))]
+        refs=(["Engine"] if match_engine else [])+[PROFILES[p] for p in profiles]
+        if not confirm_scan(self.root,key,refs):return
         try:
-            self.mode="hardware";self.phase="connecting";self._clear_data();self.session.start(self.transport.get(),profiles,self.gear_override);self.gear_override="Auto";self.refresh_controls()
+            self.mode="hardware";self.phase="connecting";self._clear_data()
+            self.session.start(key,profiles,"AT" if key=="can29_11" else "Auto",match_engine)
+            self.refresh_controls()
         except Exception as e:self.phase="error";self.message.config(text=str(e));self.refresh_controls()
     def disconnect(self):
         self.session.disconnect();self.phase="stopping";self.stop_record();self.data={};self.refresh_controls()

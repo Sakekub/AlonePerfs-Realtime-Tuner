@@ -6,7 +6,8 @@ import time,csv
 from can_parameters import STANDARD,HONDA,ALL_FIELDS,PROFILES,profile_list
 from display_editor import Designer
 from modern_ui import ChannelSwitch
-from honda_scan import GEARS,description,identify
+from honda_scan import HONDA_PATHS,PATH_LABELS,description
+from scan_ui import PathPicker,ask_dark
 from j2534 import driver_path
 
 class CanParameterWindow(Designer):
@@ -19,30 +20,34 @@ class CanParameterWindow(Designer):
         except OSError:driver="Openport driver unavailable"
         self.label(top,driver,10,self.muted).pack(side="left")
         self.action=self.btn(top,"Auto Scan",self.scan,True);self.action.pack(side="right",padx=6)
-        current_scan=app.session.snapshot().get("scan") or {}
-        current=current_scan.get("selected","Auto") if app.phase=="live" else app.gear_override
-        self.gear=tk.StringVar(value=current)
-        self.gearbox=ttk.Combobox(top,values=GEARS,textvariable=self.gear,state="readonly",width=8)
-        self.gearbox.pack(side="right",padx=6)
-        self.gearbox.bind("<<ComboboxSelected>>",self.set_gear)
-        self.label(top,"Gearbox",10,self.muted).pack(side="right")
+        self.picker=PathPicker(top,app.transport)
+        self.picker.pack(side="right",padx=6)
+        self.label(top,"CAN address",10,self.muted).pack(side="right")
         self.scan_status=self.label(self.win,"",11,self.teal)
         self.scan_status.pack(fill="x",padx=16,pady=(0,8))
+        routes=self.frame(self.win);routes.pack(fill="x",padx=12,pady=(0,6))
+        self.probe_labels={}
+        for col,(key,(tx,rx,gear,_)) in enumerate(HONDA_PATHS.items()):
+            box=tk.Frame(routes,bg=self.card)
+            box.grid(row=0,column=col,sticky="ew",padx=4,pady=4)
+            routes.columnconfigure(col,weight=1,uniform="path")
+            self.label(box,gear,15,self.teal).pack(side="left",padx=(11,9),pady=10)
+            self.label(box,f"TX    {tx:08X}\nRX    {rx:08X}",10,self.fg).pack(side="left",pady=6)
+            self.probe_labels[key]=self.label(box,"Ready",10,self.muted)
+            self.probe_labels[key].pack(side="right",padx=10)
         controls=self.frame(self.win);controls.pack(fill="x",padx=12,pady=(0,7))
-        self.label(controls,"Honda engine reference",10).grid(row=0,column=0,sticky="w",padx=6,pady=4)
-        engines={"Off — Honda core only":None,**{PROFILES[p]:p for p in ("fd_da11","da10","da0e")}}
-        self.engines=engines
-        current=next((n for n,p in engines.items() if p in app.prefs["honda_profiles"]),next(iter(engines)))
-        self.engine=tk.StringVar(value=current)
-        self.engine_box=ttk.Combobox(controls,values=list(engines),textvariable=self.engine,state="readonly",width=34);self.engine_box.grid(row=1,column=0,sticky="ew",padx=6,pady=4)
         palette=(self.bg,self.panel,self.card,self.line,self.fg,self.muted,self.accent,self.teal,self.red)
         self.aux={p:tk.BooleanVar(value=p in app.prefs["honda_profiles"]) for p in ("at_da1d","fuel_da60")}
-        for col,(p,v) in enumerate(self.aux.items(),1):
-            card=ChannelSwitch(controls,v,PROFILES[p],"Reference / opt-in",self.teal,palette,self.face)
-            card.grid(row=0,column=col,rowspan=2,sticky="ew",padx=5,pady=4)
-            controls.columnconfigure(col,weight=1)
-        self.save_btn=self.btn(controls,"Save profiles",self.save,True);self.save_btn.grid(row=1,column=3,padx=6)
-        self.label(controls,"29-bit references need HDS validation. Engine selection pins the Auto route. DA1D requires manual AT on each connection.",9,self.muted).grid(row=2,column=0,columnspan=4,sticky="w",padx=6,pady=(4,8))
+        self.auto_ref=tk.BooleanVar(value=app.prefs.get("engine_ref_auto",False))
+        entries=[("Engine REF","Match detected address",self.auto_ref),
+                 (PROFILES["at_da1d"],"Manual AT route only",self.aux["at_da1d"]),
+                 (PROFILES["fuel_da60"],"29-bit only",self.aux["fuel_da60"])]
+        for col,(title,hint,v) in enumerate(entries):
+            card=ChannelSwitch(controls,v,title,hint,self.teal,palette,self.face)
+            card.grid(row=0,column=col,sticky="ew",padx=4,pady=4)
+            controls.columnconfigure(col,weight=1,uniform="ref")
+        self.save_btn=self.btn(controls,"Save REF",self.save)
+        self.save_btn.grid(row=0,column=3,padx=6)
         bar=self.frame(self.win);bar.pack(fill="x",padx=12,pady=(0,6))
         self.search=tk.StringVar();self.mode=tk.StringVar(value="Received" if app.phase=="live" else "Honda core")
         self.label(bar,"Search",9,self.muted).pack(side="left",padx=(0,6));self.entry(bar,self.search).pack(side="left",fill="x",expand=True,ipady=6,padx=(0,6))
@@ -50,7 +55,8 @@ class CanParameterWindow(Designer):
         self.summary=self.label(bar,"",10,self.teal);self.summary.pack(side="right",padx=8)
         bottom=self.frame(self.win);bottom.pack(side="bottom",fill="x",padx=12,pady=10)
         self.btn(bottom,"Close",self.close,True).pack(side="right");self.btn(bottom,"Export inventory CSV",self.export).pack(side="right",padx=8)
-        self.label(bottom,"— = no current data. Honda REF requires independent HDS comparison.",9,self.muted).pack(side="left")
+        self.btn(bottom,"Scan CSV",self.export_scan).pack(side="right",padx=4)
+        self.label(bottom,"Gearbox by CAN address   /   REF channels require HDS comparison",9,self.muted).pack(side="left")
         table=self.frame(self.win);table.pack(fill="both",expand=True,padx=12)
         style=ttk.Style(self.win);style.configure("CanCatalog.Treeview",background=self.card,fieldbackground=self.card,foreground=self.fg,rowheight=25,font=table_spec(9),borderwidth=0,relief="flat",lightcolor=self.panel,darkcolor=self.panel,bordercolor=self.panel);style.configure("CanCatalog.Treeview.Heading",background=self.panel,foreground=self.fg,font=font_spec(9),relief="flat",borderwidth=0,lightcolor=self.panel,darkcolor=self.panel,bordercolor=self.panel);style.map("CanCatalog.Treeview",background=[("selected",self.accent)],foreground=[("selected","#ffffff")])
         columns=("request","parameter","unit","value","hz","status","raw")
@@ -64,42 +70,25 @@ class CanParameterWindow(Designer):
         self.rows=[];self.after_id=None;self.search.trace_add("write",lambda *a:self.refresh());self.mode.trace_add("write",lambda *a:self.refresh())
         self.win.bind("<F3>", lambda e:self.scan())
         self.tick()
-    def set_gear(self,event=None):
-        app=self.app
-        if app.phase=="live":
-            scan=app.session.snapshot().get("scan")
-            if not scan:return
-            if "at_da1d" in app.session.snapshot()["profiles"] and self.gear.get()!="AT":
-                self.gear.set("AT")
-                return self.warning("Disconnect before changing the active AT reference.")
-            updated=identify(scan["route"],scan["calids"],self.gear.get())
-            app.session.update(scan=updated,message=description(updated))
-        elif app.phase not in ("connecting","stopping"):
-            app.gear_override=self.gear.get()
-        self.refresh()
     def scan(self):
         app=self.app
         if app.phase=="stopping":return
         if app.phase in ("live","connecting"):
             app.disconnect()
         else:
-            app.transport.set("auto")
             app.connect()
             if app.phase=="connecting":
-                self.gear.set("Auto")
                 self.mode.set("Received")
         self.refresh()
     def save(self):
         if self.app.phase in ("live","connecting","stopping"):return self.warning("Disconnect before changing reference profiles.")
         selected=[p for p,v in self.aux.items() if v.get()]
-        engine=self.engines.get(self.engine.get())
-        if engine:selected.insert(0,engine)
-        if "at_da1d" in selected and self.gear.get()!="AT":
-            return self.warning("Select AT manually to enable the DA1D reference.")
-        if selected and not messagebox.askyesno("Honda reference","These DID layouts are not verified for the selected ECU. Enable read-only candidate requests for stationary bench comparison?\nRequires a 29-bit CAN connection.",parent=self.win):return
+        if (selected or self.auto_ref.get()) and not ask_dark(self.win,"Save reference channels?",
+                "Only use these read-only channels for stationary bench comparison. Verify values against HDS. Engine REF follows the responding address.",
+                "Save REF","DA1D requires manual selection of the AT address."):return
+        self.app.prefs["engine_ref_auto"]=self.auto_ref.get()
         self.app.prefs["honda_profiles"]=profile_list(selected)
         self.app.save_display_preferences()
-        if selected:self.app.transport.set("auto")
         self.refresh()
     def tick(self):
         if not self.win.winfo_exists():return
@@ -112,15 +101,20 @@ class CanParameterWindow(Designer):
     def refresh(self):
         app=self.app;s=app.session.snapshot();live=app.mode=="hardware" and s["phase"]=="live"
         scan=s.get("scan",{})
-        self.action.config(text="Disconnect" if live else "Cancel scan" if s["phase"]=="connecting" else "Closing…" if s["phase"]=="stopping" else "Auto Scan")
-        self.gearbox.config(state="disabled" if s["phase"] in ("connecting","stopping") else "readonly")
-        if live and scan:self.gear.set(scan["selected"])
-        elif s["phase"] in ("idle","error"):self.gear.set(app.gear_override)
+        phase=s["phase"]
+        busy=phase in ("connecting","live","stopping")
+        self.action.config(text="Disconnect" if live else "Cancel scan" if phase=="connecting" else "Closing…" if phase=="stopping" else "Auto scan" if app.transport.get()=="auto" else "Connect")
+        self.picker.config(state="disabled" if busy else "normal")
+        for key,badge in self.probe_labels.items():
+            replies=s.get("probes",{}).get(key)
+            if replies is None:txt="Ready" if not busy else "—"
+            else:txt=("Last  " if not busy else "")+("2 / 2" if len(replies)==2 else "1 / 2" if replies else "No reply")
+            badge.config(text=txt,fg=self.teal if replies and len(replies)==2 else self.muted)
         if scan:
             cal="  ·  ID "+", ".join(scan["calids"][:2]) if scan["software"] else ""
             status=("" if live else "Last session  ·  ")+description(scan)+cal
         elif s["phase"]=="idle":
-            status="F3   /   Detect ECM   ·   Read CALID   ·   Match supported channels   ·   Gearbox unconfirmed"
+            status="F3   /   Match by CAN response   ·   Check software separately   ·   Workshop address map"
         else:status=s["message"]
         self.scan_status.config(text=status,fg=self.red if s["phase"]=="error" or scan.get("mismatch") else self.teal)
         inventory=s.get("inventory",{}) if app.mode=="hardware" else {}
@@ -155,6 +149,17 @@ class CanParameterWindow(Designer):
             if tuple(self.tree.item(k,"values"))!=tuple(map(str,v)):self.tree.item(k,values=v,tags=(tag,))
         self.summary.config(text=f"{sum(v!='—' for _,_,_,_,v,*_ in entries)} live / {len(entries)} catalog")
         self.save_btn.config(state="disabled" if app.phase in ("live","connecting","stopping") else "normal")
+    def export_scan(self):
+        s=self.app.session.snapshot()
+        if not s.get("probes"):return self.warning("No scan results to export.")
+        result=s.get("scan",{})
+        rows=[["path","rpm_reply_1_hex","rpm_reply_2_hex","active_rx","gear_by_address","calid","software_hint","mismatch"]]
+        for key,samples in s["probes"].items():
+            active=key==result.get("route")
+            row=[PATH_LABELS[key],*(list(samples)+["",""])[:2]]
+            details=[result["rx"],result["gear"]," | ".join(result["calids"]),result["hint"],result["mismatch"]] if active else [""]*5
+            rows.append(row+details)
+        self.app.export_csv("DidisTuningSuite_Honda_scan.csv",rows)
     def export(self):
         rows=[["key","request","name","unit","value","measured_hz","status","payload_hex","honda_reference"]]+[list(r) for r in self.rows]
         self.app.export_csv("DidisTuningSuite_CAN_inventory.csv",rows)

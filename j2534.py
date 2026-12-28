@@ -5,7 +5,7 @@ import struct
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from honda_scan import parse_calids
+from honda_scan import parse_calids,HONDA_PATHS,PATH_LABELS
 from can_parameters import STANDARD, HONDA, BITMAPS, profile_list
 
 CAN = 5
@@ -31,8 +31,7 @@ class Transport:
 TRANSPORTS = {
     "can11": Transport("CAN 11-bit / physical", 0x7E0, 0x7E8, False),
     "can11f": Transport("CAN 11-bit / functional", 0x7DF, 0x7E8, False),
-    "can29": Transport("CAN 29-bit / physical", 0x18DA10F1, 0x18DAF110, True),
-    "can29_11": Transport("CAN 29-bit / DA11 physical", 0x18DA11F1, 0x18DAF111, True),
+    **{key:Transport(PATH_LABELS[key],tx,rx,True) for key,(tx,rx,_,_) in HONDA_PATHS.items()},
 }
 
 def make_msg(data, flags):
@@ -204,6 +203,15 @@ class J2534:
         self.check("PassThruStartMsgFilter",self.dll.PassThruStartMsgFilter(self.ch,PASS_FILTER,C.byref(mask),C.byref(pattern),None,C.byref(filter_id)))
         self.filters.add(identity)
 
+    def select_ecm(self,route):
+        # Reuse one channel and exact receive filters. frame_data also verifies
+        # the current responder so delayed replies from other IDs are ignored.
+        if not self.t.extended or route not in HONDA_PATHS:
+            raise ValueError("Unsupported Honda ECM path")
+        target=TRANSPORTS[route]
+        self.add_filter(target)
+        self.t=target
+
     def set_advertised(self,pids):
         self.advertised={p for p in pids if type(p) is int and p in STANDARD}
 
@@ -248,6 +256,7 @@ class J2534:
     def read_pid(self,pid,expected,timeout=.22):
         request_bytes(self.t,pid)  # preserve allowlist; bitmap queries allowed
         b=self._exchange(self.t,bytes((1,pid)),bytes((0x41,pid)),timeout)
+        if pid==0x0C and b is not None and len(b)!=2:return None
         return b[:expected] if b is not None and len(b)>=expected else None
 
     def read_calids(self,stop):

@@ -10,7 +10,11 @@ from log_model import LogData
 class Adapter:
     path="test"
     def __init__(self,t):self.t=t
+    def select_ecm(self,key):
+        from j2534 import TRANSPORTS
+        self.t=TRANSPORTS[key]
     def read_pid(self,pid,length):
+        if self.t.tx!=0x18DA11F1:return None
         if pid==12:return bytes(2)
         if pid==0:return (1<<(32-12)).to_bytes(4,"big")
     def read_calids(self,stop):return ("37805-RNA-Y330",)
@@ -34,13 +38,41 @@ with tempfile.TemporaryDirectory() as d,patch.dict(os.environ,{"LOCALAPPDATA":d}
         root.update()
         root.focus_force()
         root.update()
+        def accept():
+            pop=root.grab_current()
+            if not pop or pop==root:
+                root.after(25,accept)
+                return
+            def walk(w):
+                for child in w.winfo_children():
+                    if getattr(child,"_text","").strip()=="Start scan":return child
+                    b=walk(child)
+                    if b:return b
+            btn=walk(pop)
+            if btn:btn.invoke()
+            else:pop.destroy()
+        def cancel():
+            pop=root.grab_current()
+            if pop and pop!=root:pop.event_generate("<Escape>")
+            else:root.after(25,cancel)
+        root.after(100,cancel)
+        root.event_generate("<F3>")
+        assert app.mode=="demo" and app.session.worker is None
+        root.focus_force();root.update()
+        root.after(80,accept)
         root.event_generate("<F3>")
         until(lambda:app.phase=="live" and app.data.get("rpm")==0)
         assert app.session.snapshot()["scan"]["hint"]=="MT"
         panel=CanParameterWindow(app)
         root.update()
         assert panel.tree.get_children()==("rpm",)
-        panel.gear.set("AT");panel.set_gear()
+        state=app.session.snapshot()
+        assert state["scan"]["gear"]=="AT" and len(state["probes"])==3
+        assert "2 / 2" in panel.probe_labels["can29_11"].cget("text")
+        assert panel.picker.cget("state")=="disabled"
+        with patch.object(app,"export_csv") as export:
+            panel.export_scan()
+            assert export.call_args.args[1][2][3:]==["18DAF111","AT","37805-RNA-Y330","MT",True]
         assert "mismatch" in panel.scan_status.cget("text")
         panel.close()
         root.focus_force();root.update()
@@ -48,7 +80,7 @@ with tempfile.TemporaryDirectory() as d,patch.dict(os.environ,{"LOCALAPPDATA":d}
         until(lambda:len(app.log)>2)
         root.event_generate("<F3>")
         until(lambda:app.phase=="idle")
-        assert not app.recording and app.gear_override=="Auto"
+        assert not app.recording
         assert LogData.from_csv(app.last_saved_log).count==len(app.log)
         print("PASS F3 scan, zero RPM, CALID mismatch, R record, disconnect and local CSV")
     finally:

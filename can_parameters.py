@@ -122,7 +122,7 @@ ARCHIVED_FIELDS={f.key:f for pid,q in STANDARD.items() if pid not in CORE_PIDS f
 STANDARD={pid:q for pid,q in STANDARD.items() if pid in CORE_PIDS}
 # OEM: explicit modules, distinct channel keys to prevent mixing calibrations.
 HONDA={}
-PROFILES={"fd_da11":"Civic FD — DA11 reference","da10":"Civic / City — DA10 reference","da0e":"Civic 2012–13 — DA0E reference","at_da1d":"AT — DA1D reference","fuel_da60":"Fuel level — DA60 reference"}
+PROFILES={"fd_da11":"18DA11F1 (AT)","da10":"18DA10F1 (MT)","da0e":"18DA0EF1 (CVT)","at_da1d":"AT fluid · DA1D","fuel_da60":"Fuel level · DA60"}
 def honda(profile,module,did,period,specs):
     fields=[];n=0
     for key,label,unit,dp,lo,hi,cat,offset,size,fn in specs:

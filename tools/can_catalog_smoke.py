@@ -22,8 +22,9 @@ def capture(win,file):
 try:
     pump();app.reset_demo("Stock Honda");app.switch_workspace("Ignition");pump()
     w=CanParameterWindow(app);pump();assert len(w.rows)==len(ALL_FIELDS)
-    assert app.transport.get()=="auto" and w.gear.get()=="Auto"
-    w.gear.set("CVT");w.set_gear();assert app.gear_override=="CVT"
+    assert app.transport.get()=="auto" and "Auto scan" in w.picker.cget("text")
+    app.transport.set("can29_0e");assert "18DA0EF1 (CVT)" in w.picker.cget("text")
+    app.transport.set("auto")
     w.mode.set("Honda core");pump();assert len(w.tree.get_children())==17
     w.mode.set("Honda reference");pump();assert len(w.tree.get_children())==37
     w.search.set("knock");pump();assert len(w.tree.get_children())==3

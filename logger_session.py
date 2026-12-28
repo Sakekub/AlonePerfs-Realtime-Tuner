@@ -3,8 +3,8 @@ import threading
 from collections import deque
 import time
 from datetime import datetime,timezone
-from j2534 import J2534,TRANSPORTS,honda_transport
-from honda_scan import GEARS,ROUTES,candidates,identify,description
+from j2534 import J2534,TRANSPORTS
+from honda_scan import GEARS,ROUTES,candidates,identify,description,HONDA_PATHS,PATH_LABELS,active_profiles
 from can_parameters import STANDARD,HONDA,discover,profile_list
 
 MIN_REQUEST_GAP=.012
@@ -12,7 +12,7 @@ class Session:
     def __init__(self):
         self.lock=threading.Lock();self.stop=threading.Event();self.worker=None
         self.last_ui=time.monotonic();self.events=deque(maxlen=3000);self.dropped=0
-        self.state={"scan":{},"phase":"idle","message":"Not connected","data":{},"raw":{},"seq":0,"transport":"","time":None,"rates":{},"sample_key":None,"received_at":{},"inventory":{},"bitmap_pages":{},"profiles":[],"dropped":0}
+        self.state={"probes":{},"scan":{},"phase":"idle","message":"Not connected","data":{},"raw":{},"seq":0,"transport":"","time":None,"rates":{},"sample_key":None,"received_at":{},"inventory":{},"bitmap_pages":{},"profiles":[],"dropped":0}
     def update(self,**kwargs):
         with self.lock:self.state.update(kwargs)
     def snapshot(self):
@@ -20,39 +20,61 @@ class Session:
     def drain_samples(self):
         with self.lock:
             events=list(self.events);self.events.clear();return events
-    def start(self,key,profiles=(),gear="Auto"):
+    def start(self,key,profiles=(),gear="Auto",match_engine=False):
         if gear not in GEARS:raise ValueError("Invalid transmission")
         if key!="auto" and key not in TRANSPORTS:raise ValueError("Unsupported transport")
         profiles=profile_list(profiles)
-        if "at_da1d" in profiles and gear!="AT":raise ValueError("DA1D requires a manual AT selection for this connection.")
+        if "at_da1d" in profiles and (gear!="AT" or key!="can29_11"):raise ValueError("DA1D requires a manual AT selection for this connection.")
         if profiles and key!="auto" and not TRANSPORTS[key].extended:raise ValueError("Honda reference modules require CAN 29-bit. Select can29 or disable profiles.")
-        if profiles and key!="auto" and key not in candidates("auto",profiles):
+        if profiles and key!="auto" and any(p not in active_profiles(key,profiles,match_engine) for p in profiles):
             raise ValueError("Choose auto or the selected Honda reference route.")
         with self.lock:
             if self.worker and self.worker.is_alive():raise ValueError("Stop current connection first")
             self.stop.clear();self.last_ui=time.monotonic();self.events.clear();self.dropped=0
-            self.state.update(phase="connecting",message="Opening Openport 2.0…",data={},raw={},seq=0,time=None,rates={},sample_key=None,received_at={},scan={},driver="",transport="Honda Auto Scan" if key=="auto" else TRANSPORTS[key].label,inventory={},bitmap_pages={},profiles=profiles,dropped=0)
-            self.worker=threading.Thread(target=self.run,args=(key,profiles,gear),daemon=True);self.worker.start()
+            self.state.update(phase="connecting",message="Opening Openport 2.0…",data={},raw={},seq=0,time=None,rates={},sample_key=None,received_at={},scan={},probes={},driver="",transport="Honda Auto Scan" if key=="auto" else TRANSPORTS[key].label,inventory={},bitmap_pages={},profiles=profiles,dropped=0)
+            self.worker=threading.Thread(target=self.run,args=(key,profiles,gear,match_engine),daemon=True);self.worker.start()
     def disconnect(self):
         with self.lock:
             if self.worker and self.worker.is_alive():
                 self.stop.set();self.state.update(phase="stopping",message="Closing J2534 connection…",data={},raw={},rates={},received_at={},sample_key=None)
             else:self.state.update(phase="idle",message="Not connected",data={},raw={},rates={},received_at={},sample_key=None)
-    def run(self,key,profiles=(),gear="Auto"):
+    def run(self,key,profiles=(),gear="Auto",match_engine=False):
         port=None;error=None
         try:
             routes=candidates(key,profiles)
-            for index,route in enumerate(routes,1):
+            matches=[]
+            probes={}
+            for route in routes:
                 if self.stop.is_set():return
-                transport=honda_transport(0x0E) if route=="can29_0e" else TRANSPORTS[route]
-                self.update(message=f"Honda scan {index}/{len(routes)} · {ROUTES[route]} · checking RPM")
-                port=J2534(transport)
-                if self.stop.is_set():return
-                rpm=port.read_pid(0x0C,2)
-                if rpm is not None and len(rpm)==2:break
-                port.close()
-                port=None
-            if not port:raise OSError("No ECM RPM reply. Check ignition, adapter and CAN profile. Close HDS / WinOLS first.")
+                transport=TRANSPORTS[route]
+                if not transport.extended and matches:break
+                self.update(message=f"Honda scan  ·  {PATH_LABELS[route]}  ·  Reading RPM twice")
+                if port and transport.extended:
+                    port.select_ecm(route)
+                else:
+                    if port:port.close();port=None
+                    port=J2534(transport)
+                samples=[]
+                for _ in range(2):
+                    if self.stop.is_set():return
+                    rpm=port.read_pid(0x0C,2)
+                    if rpm is None or len(rpm)!=2:break
+                    samples.append(rpm.hex().upper())
+                    if len(samples)==1 and self.stop.wait(MIN_REQUEST_GAP):return
+                probes[route]=tuple(samples)
+                self.update(probes=dict(probes))
+                if len(samples)==2:matches.append(route)
+            if self.stop.is_set():return
+            responders=[key for key,values in probes.items() if values and key in HONDA_PATHS]
+            if len(responders)>1:
+                addresses=", ".join(PATH_LABELS[k] for k in responders)
+                raise OSError(f"Multiple replies: {addresses}. Gearbox unconfirmed. Select a physical address.")
+            if not matches:raise OSError("No stable RPM reply. Check ignition, adapter and CAN profile. Close HDS / WinOLS first.")
+            route=matches[0]
+            transport=TRANSPORTS[route]
+            if key=="auto" and transport.extended:port.select_ecm(route)
+            profiles=active_profiles(route,profiles,match_engine)
+            self.update(profiles=profiles)
             if self.stop.is_set():return
             self.update(message="Reading supported Honda channels and calibration ID…",transport=transport.label)
             pids,pages=discover(port.read_pid,self.stop.is_set,max(STANDARD))
@@ -61,10 +83,11 @@ class Session:
             if self.stop.is_set():return
             ids=port.read_calids(self.stop.is_set) if hasattr(port,"read_calids") else ()
             scan=identify(route,ids,gear)
+            scan["automatic"]=key=="auto"
             if self.stop.is_set():return
             if hasattr(port,"set_advertised"):port.set_advertised(pids)
             if profiles:port.configure_honda(profiles)
-            queries=[STANDARD[pid] for pid in sorted(pids)]
+            queries=[STANDARD[0x0C]]+[STANDARD[pid] for pid in sorted(pids-{0x0C})]
             queries.extend(q for profile in profiles for q in HONDA[profile])
             byid={q.id:q for q in queries};expiry={f.key:max(3.5,2.5*q.period) for q in queries for f in q.fields};origin=time.monotonic()
             due={q.id:origin for q in queries}

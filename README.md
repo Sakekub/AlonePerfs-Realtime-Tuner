@@ -1,18 +1,28 @@
-# DidisTuningSuite 0.7.0
+# DidisTuningSuite 0.7.1
 
 Native Windows x86 Honda calibration workbench and read-only Tactrix Openport 2.0 logger. This is an unsigned bench prerelease. The application and shortcuts use DidisTuningSuite. Legacy executable names, installation directory, settings location and updater contract are retained. See [Thai instructions](README_TH.txt).
 
 ## Honda Auto Scan
 
-Park safely, turn the ignition on and close other diagnostic tools. Leave the transport on **auto**, press **F3** and confirm. Press F3 again to cancel or disconnect. Open **ECU > Honda Auto Scan / Channels** for the scan result, driver detection, software hints and manual gearbox selection.
+Park safely, turn the ignition on and close other diagnostic tools. Leave the transport on **Auto scan**, press **F3** and confirm. Press F3 again to cancel or disconnect. Open **ECU > Honda Auto Scan / Channels** for the scan result, driver detection, software hints and manual address selection.
 
-* The default route tries physical DA11, DA10 and 7E0 in order at 500 kbit/s. The first valid RPM response wins, including zero RPM. A response alone cannot identify the vehicle make or gearbox. No broadcast sweep or VIN request is performed. A manually chosen transport is still available.
+The workshop maps the following 29-bit diagnostic paths to controller variants. These mappings are specific to the supplied reference. They have not been established across all Honda vehicles.
+
+| Path | Request | Response |
+| --- | --- | --- |
+| MT | 18DA10F1 | 18DAF110 |
+| AT | 18DA11F1 | 18DAF111 |
+| CVT | 18DA0EF1 | 18DAF10E |
+
+* Auto checks all three paths at 500 kbit/s. Two valid RPM responses, including zero RPM, are required on a single path. Multiple responsive 29-bit paths leave the selection unresolved. Inspect **Scan CSV** or choose one path explicitly. The 7E0 fallback provides engine data without a transmission label. No VIN or ECU write services are requested.
+* The result describes the responding controller. If swapped software also changes the diagnostic address, or the gearbox is physically converted, the observed path alone cannot establish the mechanical transmission. The displayed path is independent of CALID. A conflicting known software hint is marked **SW mismatch**.
 * The session follows Mode 01 capability pages through 40 hex at most, polls only 16 curated service IDs (17 decoded channels) when supported and keeps the verified RPM probe. Generic and unmapped PID polling has been removed. Previously configured channels outside this set are filtered out.
 * When Mode 09 advertises InfoType 04, the scan reads the CALID list. Unknown, malformed or conflicting IDs give no software hint. Exact RNA-Y330 (MT) and RNA-Y730 (AT) associations are workshop reports. RB7-Z530 is recognized without a transmission claim. The 5AA-A07 and 5AA-A58 examples are from [Honda's US Civic software table, page 5](https://static.nhtsa.gov/odi/tsbs/2019/MC-10154474-0001.pdf).
-* Software hints cannot verify installed hardware, especially after a calibration swap. Manual MT, AT or CVT selection is connection-specific. It never selects memory addresses or alters BIN files. Unconfirmed is the default.
-* The 37 optional Honda reference channels use separate read-only 29-bit profiles. Saved engine references constrain the auto route to that module. DA1D is gated on manual AT selection for that connection. Compare candidate data against HDS on an isolated bench. No Honda REF scaling, address or transmission identification has been verified on physical RNA/RB7 vehicles.
+* The 37 Honda reference channels remain optional. **Engine REF** follows the responding path. Previous model-based selections are retired. Use **Save REF** to enable optional reads after comparing with HDS. DA1D requires explicit selection of the AT path. Reference scaling has not been checked on physical RNA/RB7 vehicles.
 
 ## Desktop
+
+The dark F3 prompt supports Esc to cancel. The 2D, Stack and Split editors move the selection outline, highlights and 3D point while retaining cell objects and the surface mesh. Dragging, Shift selection and arrow keys share the same range. The release event immediately commits the latest selection for editing.
 
 Startup displays initialization stages. Esc or click skips the minimum display time. Use Ctrl+F to find maps, [ and ] to switch layouts, right-click for channel options and Settings for staged appearance previews. Barlow Condensed is packaged under its [OFL license](assets/fonts/OFL.txt).
 
