@@ -36,3 +36,12 @@ def initial(prefs):
     for k,flag in (("explorer","sidebar"),("telemetry","telemetry"),("graph","plot")):
         if not prefs[flag]:rects[k]=None
     return rects
+
+
+def drop(layout,key,rect,target=None):
+    """Exchange compatible dock slots, or move into free grid space."""
+    source=normalize(layout)
+    if source is None or key not in NAMES or source[key] is None:return None
+    if target and target!=key and target in source and source[target] is not None:
+        return normalize({**source,key:source[target],target:source[key]})
+    return move(source,key,rect)

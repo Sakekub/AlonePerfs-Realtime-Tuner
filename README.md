@@ -21,3 +21,10 @@ Windows CI checks x86 GUI, SD maps, ribbon, trace, themes, demo edits, locked pr
 - Time-based 5/10/20-second live/review plot; 30/45/60 FPS display target (actual graph FPS shown separately from ECU rates).
 - Retained native canvas traces, cached axes, bounded visible history, display-only peak-preserving thinning. No graph smoothing or fabricated/extrapolated samples; Datalog raw values unchanged.
 - Source and installed native tests exercise all 11 channels and report measured frame cadence and render timing (simulation, not hardware).
+
+## v0.5.3 workspace tuning
+- Map adjustment bar and selection summary hidden by default; right-click the map or Edit → Map tools to show them. Keyboard editing and CSV remain available.
+- Click 3D or 2D at the top of a table. Drag the 3D surface to rotate, wheel to zoom, double-click to reset. 3D is a preview of the current offline/demo table.
+- Drag visible panel headers directly onto compatible panel slots to exchange positions, or into free space. Drop targets that cannot fit are rejected; Edit layout remains available for resizing. Custom layout is saved automatically.
+- Trace uses full-cell highlighter fill and contrasting text; the existing color, delay and trail settings are retained. Fresh preferences use vivid yellow.
+- Connection state and write lock share the workspace tab row; details move to the footer. Hardware write gates and sampling stay unchanged.
