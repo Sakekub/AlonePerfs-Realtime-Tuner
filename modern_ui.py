@@ -1,17 +1,19 @@
 """Native Tk chrome and flat controls; no embedded web engine."""
 import tkinter as tk
 from tkinter import font as tkfont, ttk
-import os
+import os, math
+from display_config import fraction,limits,SERIES_BY_KEY
 
 def rounded(c,x1,y1,x2,y2,r,**kw):
     r=min(r,(x2-x1)/2,(y2-y1)/2)
     return c.create_polygon(x1+r,y1,x2-r,y1,x2,y1,x2,y1+r,x2,y2-r,x2,y2,x2-r,y2,x1+r,y2,x1,y2,x1,y2-r,x1,y1+r,x1,y1,smooth=True,splinesteps=12,**kw)
 
 class FlatButton(tk.Canvas):
+    compact=True
     def __init__(self,parent,text,command,background,foreground,hover,disabled,face="Segoe UI",size=10,primary=False):
         self._text=text;self._command=command;self._state="normal";self._color=background;self._fg=foreground;self._hover=hover;self._disabled=disabled;self._inside=False;self._focus=False
         self._font=tkfont.Font(family=face,size=size,weight="bold" if primary else "normal")
-        super().__init__(parent,bg=parent.cget("bg"),bd=0,highlightthickness=0,width=max(36,self._font.measure(text)+22),height=max(32,self._font.metrics("linespace")+13),takefocus=True,cursor="hand2")
+        super().__init__(parent,bg=parent.cget("bg"),bd=0,highlightthickness=0,width=max(28 if self.compact else 36,self._font.measure(text)+(16 if self.compact else 22)),height=max(26 if self.compact else 32,self._font.metrics("linespace")+(9 if self.compact else 13)),takefocus=True,cursor="hand2")
         self.bind("<Configure>",lambda e:self.paint());self.bind("<Enter>",lambda e:self.hover(True));self.bind("<Leave>",lambda e:self.hover(False))
         self.bind("<ButtonRelease-1>",self.invoke_event);self.bind("<Return>",self.invoke_event);self.bind("<space>",self.invoke_event)
         self.bind("<FocusIn>",lambda e:self.focus(True));self.bind("<FocusOut>",lambda e:self.focus(False))
@@ -28,7 +30,7 @@ class FlatButton(tk.Canvas):
         if not kw:return super().config()
         for k,attr in (("text","_text"),("state","_state"),("bg","_color"),("fg","_fg"),("command","_command")):
             if k in kw:setattr(self,attr,kw.pop(k))
-        if "_text" in self.__dict__:super().config(width=max(36,self._font.measure(self._text)+22),cursor="arrow" if self._state=="disabled" else "hand2",takefocus=self._state!="disabled")
+        if "_text" in self.__dict__:super().config(width=max(28 if self.compact else 36,self._font.measure(self._text)+(16 if self.compact else 22)),cursor="arrow" if self._state=="disabled" else "hand2",takefocus=self._state!="disabled")
         if kw:super().config(**kw)
         self.paint()
     configure=config
@@ -43,6 +45,74 @@ class FlatButton(tk.Canvas):
         bg=self._color if not self._inside or self._state=="disabled" else self._hover
         rounded(self,1,1,w-1,h-1,7,fill=bg,outline=self._disabled if self._focus else bg,width=1)
         self.create_text(w/2,h/2,text=self._text,fill=self._disabled if self._state=="disabled" else self._fg,font=self._font)
+
+def blend_color(base,accent,amount):
+    """Mix palette colors for restrained hover/selection surfaces."""
+    a=tuple(int(base[i:i+2],16) for i in (1,3,5))
+    b=tuple(int(accent[i:i+2],16) for i in (1,3,5))
+    t=max(0.,min(1.,amount))
+    return "#"+"".join(f"{round(x+(y-x)*t):02x}" for x,y in zip(a,b))
+
+class ChannelSwitch(tk.Canvas):
+    """Native full-card toggle with a clear non-color state and keyboard focus."""
+    def __init__(self,parent,variable,title,detail,color,palette,face="Segoe UI"):
+        self.variable=variable;self.title=title;self.detail=detail;self.color=color
+        self.bg,self.panel,self.card,self.line,self.fg,self.muted,self.accent,_,_=palette
+        self.hovering=False;self.focused=False
+        self.title_font=tkfont.Font(family=face,size=10,weight="bold")
+        self.detail_font=tkfont.Font(family=face,size=9)
+        self.scale=max(.85,min(2.,float(parent.winfo_fpixels("1p"))/(96/72)))
+        height=max(round(51*self.scale),self.title_font.metrics("linespace")+self.detail_font.metrics("linespace")+16)
+        super().__init__(parent,bg=parent.cget("bg"),height=height,width=205,highlightthickness=0,bd=0,cursor="hand2",takefocus=True)
+        self._trace=self.variable.trace_add("write",self.changed)
+        self.bind("<Configure>",lambda e:self.paint())
+        self.bind("<Enter>",lambda e:self.hover(True));self.bind("<Leave>",lambda e:self.hover(False))
+        self.bind("<FocusIn>",lambda e:self.focus_changed(True));self.bind("<FocusOut>",lambda e:self.focus_changed(False))
+        self.bind("<Button-1>",self.press)
+        self.bind("<space>",self.toggle);self.bind("<Return>",self.toggle)
+        self.bind("<Destroy>",self.cleanup,add="+")
+    def cleanup(self,e):
+        if e.widget==self:
+            try:self.variable.trace_remove("write",self._trace)
+            except tk.TclError:pass
+    def changed(self,*args):
+        if self.winfo_exists():self.paint()
+    def hover(self,on):self.hovering=on;self.paint()
+    def focus_changed(self,on):self.focused=on;self.paint()
+    def press(self,e=None):self.focus_set();return self.toggle(e)
+    def toggle(self,e=None):
+        self.variable.set(not self.variable.get());return "break"
+    def invoke(self):return self.toggle()
+    def _fit(self,text,font,width):
+        if font.measure(text)<=width:return text
+        while text and font.measure(text+"…")>width:text=text[:-1]
+        return text+"…" if text else ""
+    def paint(self):
+        if not self.winfo_exists():return
+        w,h=self.winfo_width(),self.winfo_height()
+        if w<65 or h<25:return
+        self.delete("all");active=bool(self.variable.get())
+        surface=blend_color(self.card,self.color,.10 if active else 0)
+        if self.hovering:surface=blend_color(surface,self.fg,.055)
+        border=self.accent if self.focused else blend_color(self.line,self.color,.46) if active else blend_color(self.card,self.line,.55)
+        rounded(self,1,1,w-1,h-1,9,fill=surface,outline=border,width=1)
+        cy=h/2;r=max(3,round(4*self.scale));dotx=round(13*self.scale)
+        self.create_oval(dotx-r,cy-r,dotx+r,cy+r,fill=self.color,outline="")
+        tw=max(28,round(39*self.scale));th=max(17,round(22*self.scale))
+        right=w-max(8,round(11*self.scale));left=right-tw;top=cy-th/2
+        track=self.color if active else blend_color(self.line,self.muted,.19)
+        self.create_rectangle(left+th/2,top,right-th/2,top+th,fill=track,outline="")
+        self.create_oval(left,top,left+th,top+th,fill=track,outline="")
+        self.create_oval(right-th,top,right,top+th,fill=track,outline="")
+        radius=max(5,th/2-3);cx=right-th/2 if active else left+th/2
+        knob="#101317" if active else self.fg
+        self.create_oval(cx-radius,cy-radius,cx+radius,cy+radius,fill=knob,outline="")
+        # Label and scale occupy independent lines, away from the switch.
+        x=round(25*self.scale);available=max(5,left-x-7)
+        title_y=cy-(self.detail_font.metrics("linespace")+2)/2
+        range_y=cy+(self.title_font.metrics("linespace")+2)/2
+        self.create_text(x,title_y,text=self._fit(self.title,self.title_font,available),font=self.title_font,fill=self.fg,anchor="w",tags=("channel_name",))
+        self.create_text(x,range_y,text=self._fit(self.detail,self.detail_font,available),font=self.detail_font,fill=self.muted,anchor="w",tags=("channel_scale",))
 
 class Chrome:
     """Optional custom titlebar on Windows, plus manual move/resize and native taskbar.
@@ -174,19 +244,24 @@ class _Metric:
     def cget(self,key):return getattr(self,key)
 
 class RuntimeBoard(tk.Frame):
-    """Responsive, scrollable runtime tiles with size-aware text layout."""
-    def __init__(self,parent,signals,palette,face="Segoe UI",size=10,scroll_style="Modern.TScrollbar"):
-        from ui_geometry import telemetry_geometry
-        self.geometry_for=telemetry_geometry
+    """Flat Parameter List or Hybrid RPM + list. Native, retained Canvas items."""
+    STYLES=("Parameter List","Hybrid","Custom")
+    def __init__(self,parent,signals,palette,face="Segoe UI",size=9,scroll_style="Modern.TScrollbar",style="Hybrid",custom_widgets=None):
+        from ui_geometry import runtime_layout
+        self.geometry_for=runtime_layout
+        self.custom_widgets=list(custom_widgets or []);self.custom_items={}
         self.bg,self.panel,self.card,self.line,self.fg,self.muted,self.accent,self.teal,self.red=palette
         super().__init__(parent,bg=self.panel)
-        self.canvas=tk.Canvas(self,background=self.panel,bd=0,highlightthickness=0)
-        self.canvas.pack(fill="both",expand=True,side="left")
-        self.scrollbar=ttk.Scrollbar(self,orient="vertical",command=self.canvas.yview,style=scroll_style)
-        if self.scrollbar:self.scrollbar.pack(side="right",fill="y");self.canvas.configure(yscrollcommand=self.scrollbar.set)
-        self.signals=list(signals);self.views={key:_Metric(self,key,self.fg) for key,_,_,_ in signals}
-        self.items={};self.fonts={};self.rects={};self.face=face;self.size=size
-        self.scale=max(.85,min(1.6,float(self.winfo_fpixels("1p"))/1.3333))
+        self.canvas=tk.Canvas(self,bg=self.panel,bd=0,highlightthickness=0)
+        # Reserve a narrow scroll gutter; the thumb is dark and can be used even
+        # on a tall narrow dock with many channels.
+        self.scrollbar=ttk.Scrollbar(self,orient="vertical",command=self.canvas.yview,style="Vertical.Modern.TScrollbar")
+        self.canvas.configure(yscrollcommand=self.scrollbar.set)
+        self.canvas.pack(fill="both",expand=True,padx=(0,9))
+        self.signals=list(signals);self.views={k:_Metric(self,k,self.fg) for k,*_ in signals}
+        self.items={};self.fonts={};self.rects={};self.bars={};self.face=face;self.size=size
+        self.style=style if style in self.STYLES else "Parameter List"
+        self.scale=max(.85,min(2.,float(self.winfo_fpixels("1p"))/1.3333))
         self.canvas.bind("<Configure>",lambda e:self.paint())
         self.canvas.bind("<MouseWheel>",lambda e:self.canvas.yview_scroll(-int(e.delta/120),"units"))
         self.canvas.bind("<Button-4>",lambda e:self.canvas.yview_scroll(-1,"units"))
@@ -196,48 +271,153 @@ class RuntimeBoard(tk.Frame):
         if key not in self.fonts:self.fonts[key]=tkfont.Font(family=self.face,size=size,weight="bold" if bold else "normal")
         return self.fonts[key]
     def fit_font(self,text,width,start,minimum=7,bold=False):
-        for p in range(start,minimum-1,-1):
+        for p in range(max(minimum,start),minimum-1,-1):
             ft=self._face(p,bold)
             if ft.measure(text)<=width:return ft
         return self._face(minimum,bold)
+    def shorten(self,label,font,width):
+        if font.measure(label)<=width:return label
+        while label and font.measure(label+"…")>width:label=label[:-1]
+        return label+"…" if label else ""
     def paint(self):
         c=self.canvas;w=c.winfo_width();h=c.winfo_height()
         if w<5 or h<5:return
-        c.delete("all");self.items.clear();self.rects.clear()
-        rects=self.geometry_for(w,h,len(self.signals),self.scale)
-        for (key,name,unit,_),(x,y,ww,hh) in zip(self.signals,rects):
-            self.rects[key]=(x,y,ww,hh)
-            rounded(c,x+1,y+1,x+ww-1,y+hh-1,7,fill=self.card,outline=self.line,width=1)
-            color={"rpm":"#d08b24","map":"#008e9d","tps":"#9165d3"}.get(key,self.line)
-            c.create_line(x+7,y+9,x+7,y+hh-9,width=3,fill=color,capstyle="round")
-            label_font=self.fit_font(name,max(10,ww-25),max(8,self.size-1),7,True)
-            c.create_text(x+15,y+8,text=name,anchor="nw",font=label_font,fill=self.muted,tags=("metric_label",key))
-            unit_font=self._face(max(8,self.size-1))
-            unit_id=c.create_text(x+ww-10,y+hh-10,text=unit,anchor="se",fill=self.muted,font=unit_font,tags=("metric_unit",key))
-            val=c.create_text(x+15,y+hh-8,text="",anchor="sw",fill=self.fg,tags=("metric_value",key))
-            self.items[key]=(val,unit_id,unit)
+        c.delete("all");self.items.clear();self.rects.clear();self.bars.clear();self.custom_items.clear()
+        if self.style=="Custom":self.paint_custom(w,h);return
+        self.rects=self.geometry_for(w,h,[key for key,*_ in self.signals],self.style,self.scale)
+        signals={key:(name,unit,dp) for key,name,unit,dp in self.signals}
+        for key,(x,y,ww,hh) in self.rects.items():
+            name,unit,dp=signals[key];hero=self.style=="Hybrid" and key=="rpm"
+            color={"rpm":self.teal,"map":"#62cde4","tps":"#b6a3f4","ign":"#f0bb83"}.get(key,self.muted)
+            if hero:
+                c.create_rectangle(x+1,y+1,x+ww-1,y+hh-1,fill=self.bg,outline="")
+                label_font=self._face(max(8,self.size),True)
+                c.create_text(x+10,y+4,text="ENGINE SPEED",font=label_font,anchor="nw",fill=self.muted,tags=("metric_label",key))
+                if ww>230*self.scale:c.create_text(x+ww-10,y+4,text="0–9000 rpm",font=self._face(max(7,self.size-1)),anchor="ne",fill=self.muted)
+                unit_font=self._face(max(8,self.size))
+                unit_id=c.create_text(x+ww-10,y+hh-24,text=unit,anchor="se",font=unit_font,fill=self.muted,tags=("metric_unit",key))
+                val=c.create_text(x+10,y+hh-23,text="",anchor="sw",fill=color,tags=("metric_value",key))
+                c.create_line(x+10,y+hh-13,x+ww-10,y+hh-13,fill=self.line,width=4,capstyle="round")
+                self.bars[key]=c.create_line(x+10,y+hh-13,x+10,y+hh-13,fill=color,width=4,capstyle="round")
+                self.items[key]=(val,unit_id,unit,True,max(18,ww-28-unit_font.measure(unit)))
+            else:
+                # Flat rows: label left, value and unit flush right; no tile/card.
+                c.create_line(x+4,y+hh-1,x+ww-3,y+hh-1,fill=self.line)
+                c.create_line(x+4,y+7,x+4,y+hh-7,fill=color,width=2,capstyle="round")
+                unit_font=self._face(max(7,self.size-1))
+                unit_w=unit_font.measure(unit)+5 if unit else 0
+                value_w=max(round(54*self.scale),min(round(105*self.scale),int(ww*.43))-unit_w)
+                label_w=max(10,ww-25-value_w-unit_w)
+                lf=self.fit_font(name,label_w,self.size,7)
+                shown=self.shorten(name,lf,label_w)
+                c.create_text(x+11,y+hh/2,text=shown,anchor="w",font=lf,fill=self.muted,tags=("metric_label",key))
+                unit_id=c.create_text(x+ww-7,y+hh/2,text=unit,anchor="e",font=unit_font,fill=self.muted,tags=("metric_unit",key))
+                val=c.create_text(x+ww-7-unit_w,y+hh/2,text="",anchor="e",fill=self.fg,tags=("metric_value",key))
+                self.items[key]=(val,unit_id,unit,False,value_w-3)
             self.update_value(key)
-        self.canvas.configure(scrollregion=(0,0,w,max(h,max((y+hh for x,y,ww,hh in rects),default=h))),yscrollincrement=20)
+        total=max((y+hh for x,y,ww,hh in self.rects.values()),default=h)
+        c.configure(scrollregion=(0,0,w,max(h,total)),yscrollincrement=max(12,round(25*self.scale)))
+        if total>h:
+            self.scrollbar.place(relx=1,x=-9,rely=0,relheight=1,width=9)
+            self.scrollbar.lift()
+        else:
+            self.scrollbar.place_forget();c.yview_moveto(0)
+    def paint_custom(self,w,h):
+        from ui_geometry import custom_runtime_layout
+        c=self.canvas;self.rects=custom_runtime_layout(w,h,self.custom_widgets,self.scale)
+        definitions={k:(name,unit,dp) for k,name,unit,dp in self.signals}
+        for item in self.custom_widgets:
+            key=item["key"];kind=item["kind"]
+            if key not in definitions or key not in self.rects:continue
+            name,unit,_=definitions[key];x,y,ww,hh=self.rects[key];color=self.teal if key=="rpm" else SERIES_BY_KEY.get(key,(None,None,None,self.teal))[3]
+            c.create_rectangle(x+1,y+1,x+ww-1,y+hh-1,fill=self.bg,outline=self.line)
+            lf=self.fit_font(name,ww-14,self.size,7,True)
+            c.create_text(x+7,y+5,text=self.shorten(name,lf,ww-14),anchor="nw",fill=self.muted,font=lf,tags=("metric_label",key))
+            meta={"kind":kind,"color":color,"unit":unit,"shape":None}
+            if kind=="Gauge":
+                cx=x+ww/2;cy=y+hh*.56;r=max(8,min((ww-58)/2,hh*.31))
+                bounds=(cx-r,cy-r,cx+r,cy+r)
+                c.create_arc(*bounds,start=0,extent=180,style="arc",outline=self.line,width=5)
+                meta["shape"]=c.create_arc(*bounds,start=180,extent=0,style="arc",outline=color,width=5,state="hidden")
+                meta["needle"]=c.create_line(cx,cy,cx-r*.83,cy,fill=color,width=2,state="hidden")
+                meta["gauge"]=(cx,cy,r)
+                lo,hi=limits(key)
+                f=self._face(7);c.create_text(cx-r-4,cy+5,text=f"{lo:g}",anchor="se",font=f,fill=self.muted)
+                c.create_text(cx+r+4,cy+5,text=f"{hi:g}",anchor="sw",font=f,fill=self.muted)
+                vx,vy,anchor,max_width,size=cx,y+hh-5,"s",ww-16,max(12,min(19,int(hh*.19)))
+            elif kind=="Horizontal bar":
+                a,b=x+9,x+ww-9;yy=y+hh-15
+                c.create_line(a,yy,b,yy,fill=self.line,width=7,capstyle="round")
+                meta["shape"]=c.create_line(a,yy,a,yy,fill=color,width=7,capstyle="round",state="hidden")
+                meta["bar"]=(a,yy,b,yy)
+                vx,vy,anchor,max_width,size=x+ww/2,y+hh*.49,"center",ww-14,23
+            elif kind=="Vertical bar":
+                a=x+15;bottom=y+hh-12;top=y+27
+                c.create_line(a,top,a,bottom,fill=self.line,width=9,capstyle="round")
+                meta["shape"]=c.create_line(a,bottom,a,bottom,fill=color,width=9,capstyle="round",state="hidden")
+                meta["bar"]=(a,bottom,a,top)
+                vx,vy,anchor,max_width,size=x+33,y+hh*.58,"w",ww-41,22
+            else:
+                vx,vy,anchor,max_width,size=x+ww/2,y+hh*.57,"center",ww-14,17 if kind=="Parameter" else 27
+            meta["value"]=c.create_text(vx,vy,text="",anchor=anchor,fill=self.fg,tags=("metric_value",key))
+            meta["max_width"]=max(12,max_width);meta["font_size"]=max(8,round(size/self.scale));self.custom_items[key]=meta
+            self.update_custom(key)
+        total=max((y+hh for x,y,ww,hh in self.rects.values()),default=h)
+        c.configure(scrollregion=(0,0,w,max(h,total)),yscrollincrement=max(12,round(25*self.scale)))
+        if total>h:self.scrollbar.place(relx=1,x=-9,rely=0,relheight=1,width=9);self.scrollbar.lift()
+        else:self.scrollbar.place_forget();c.yview_moveto(0)
+    def update_custom(self,key):
+        meta=self.custom_items.get(key)
+        if meta is None:return
+        c=self.canvas;view=self.views[key];v=view.text;unit=meta["unit"];text=v+(" "+unit if unit and v!="—" else "")
+        ft=self.fit_font(text,meta["max_width"],meta["font_size"],7,True)
+        c.itemconfigure(meta["value"],text=text,font=ft,fill=view.fg if meta["kind"] in ("Digital","Parameter","Status") else meta["color"])
+        f=fraction(key,v);shape=meta["shape"]
+        if shape is not None:
+            c.itemconfigure(shape,state="hidden" if f is None else "normal")
+            if meta["kind"]=="Gauge":
+                cx,cy,r=meta["gauge"]
+                c.itemconfigure(meta["needle"],state="hidden" if f is None else "normal")
+                if f is not None:
+                    a=math.pi*(1-f);c.itemconfigure(shape,extent=-180*f)
+                    c.coords(meta["needle"],cx,cy,cx+math.cos(a)*r*.83,cy-math.sin(a)*r*.83)
+            elif f is not None:
+                x,y,x2,y2=meta["bar"];c.coords(shape,x,y,x+(x2-x)*f,y+(y2-y)*f)
     def update_value(self,key):
+        if self.style=="Custom":self.update_custom(key);return
         if key not in self.items:return
-        val,unit_id,unit=self.items[key];x,y,w,h=self.rects[key];view=self.views[key]
-        unit_width=self._face(max(8,self.size-1)).measure(unit)+4 if unit else 0
-        max_size=min(24,max(12,int(h/self.scale*.30)+self.size-10))
-        ft=self.fit_font(view.text,max(12,w-27-unit_width),max_size,8,True)
-        # Fit vertically too so the name and value never collide.
-        available=h-23-self._face(max(8,self.size-1)).metrics("linespace")
-        size=int(ft.cget("size"))
-        while size>8 and ft.metrics("linespace")>available:size-=1;ft=self._face(size,True)
-        self.canvas.itemconfigure(val,text=view.text,fill=view.fg,font=ft)
+        val,unit_id,unit,hero,width=self.items[key];x,y,w,h=self.rects[key];view=self.views[key]
+        if hero:
+            available=max(10,h-23-self._face(max(8,self.size),True).metrics("linespace")-6)
+            ft=self.fit_font(view.text,width,min(32,max(17,int(h*.30/self.scale))),8,True)
+            size=int(ft.cget("size"))
+            while size>8 and ft.metrics("linespace")>available:size-=1;ft=self._face(size,True)
+            fill=self.teal if view.text!="—" else self.muted
+        else:
+            ft=self.fit_font(view.text,width,max(10,self.size+1),7,True)
+            fill=view.fg
+        self.canvas.itemconfigure(val,text=view.text,fill=fill,font=ft)
+        if hero:
+            try:f=max(0.,min(1.,float(view.text)/9000))
+            except ValueError:f=0.
+            self.canvas.coords(self.bars[key],x+10,y+h-13,x+10+max(0,w-20)*f,y+h-13)
+    def configure_signals(self,signals,style,custom_widgets=None):
+        if style not in self.STYLES:raise ValueError("Invalid Runtime style")
+        self.style=style;self.signals=list(signals);self.custom_widgets=list(custom_widgets or [])
+        self.views={k:self.views.get(k,_Metric(self,k,self.fg)) for k,*_ in signals}
+        self.canvas.yview_moveto(0);self.paint()
     def geometry_ok(self):
-        """Check text bounds inside tile and label/value non-overlap for CI."""
+        """Bounds and pairwise text non-overlap, including narrow scroll docks."""
         for key,(x,y,w,h) in self.rects.items():
-            c=self.canvas;value,unit_id,_=self.items[key]
+            c=self.canvas;boxes=[]
             for tag in ("metric_label","metric_value","metric_unit"):
                 for item in c.find_withtag(tag):
-                    if key not in c.gettags(item):continue
+                    if key not in c.gettags(item) or not c.itemcget(item,"text"):continue
                     b=c.bbox(item)
-                    if b and c.itemcget(item,"text") and not(x<=b[0] and b[2]<=x+w and y<=b[1] and b[3]<=y+h):return False
-            labels=[i for i in c.find_withtag("metric_label") if key in c.gettags(i)]
-            if labels and c.bbox(labels[0])[3]>c.bbox(value)[1]:return False
+                    if b:
+                        if not(x<=b[0] and b[2]<=x+w and y<=b[1] and b[3]<=y+h):return False
+                        boxes.append(b)
+            for i,a in enumerate(boxes):
+                for b in boxes[i+1:]:
+                    if a[0]<b[2] and b[0]<a[2] and a[1]<b[3] and b[1]<a[3]:return False
         return bool(self.rects)

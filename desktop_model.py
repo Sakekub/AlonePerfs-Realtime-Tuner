@@ -3,6 +3,7 @@ import hashlib, math, struct, json
 from pathlib import Path
 from dataclasses import dataclass, field
 from bench_probe import PROFILE_HASHES
+from axis_model import strictly_ascending
 
 RPM = [500,750,1000,1250,1500,1750,2000,2250,2500,2750,3000,3500,4000,4500,5000,5500,6000,6500,7000,7500]
 LOAD = [20,30,40,50,60,70,80,90,100,110]
@@ -27,6 +28,8 @@ class Map:
     x:list=field(default_factory=lambda:RPM[:])
     y:list=field(default_factory=lambda:LOAD[:])
     source:str="Sample axes / simulation"
+    def __post_init__(self):
+        self.original_x=self.x[:];self.original_y=self.y[:]
     @property
     def rows(self):return len(self.y)
     @property
@@ -149,11 +152,43 @@ class Workspace:
         if self.raw is None or self.sha is None:raise ValueError("Simulation has no firmware BIN. Export the edit audit instead.")
         if self.changes():raise ValueError("Unverified edited firmware cannot be saved as BIN")
         # Copy only: exact reference bytes, no recalculated or invented checksum.
-        Path(path).write_bytes(self.raw)
+        with Path(path).open("xb") as stream:stream.write(self.raw)
+    def apply_many(self,updates,mode="demo",phase="idle"):
+        """One atomic, undoable offline/demo transaction over multiple maps."""
+        if not self.editable(mode,phase):raise ValueError("Map editing locked")
+        prepared={}
+        for index,values in updates.items():
+            if not 0<=index<len(self.maps):raise ValueError("Map index invalid")
+            m=self.maps[index];out=m.cells[:]
+            for i,v in values.items():
+                if not 0<=i<len(out) or not isinstance(v,(float,int)) or not math.isfinite(v):
+                    raise ValueError("Invalid cell")
+                out[i]=round(max(m.lo,min(m.hi,v)),m.dp)
+            if out!=m.cells:prepared[index]=out
+        if not prepared:return
+        self.undo.append(("batch",{i:self.maps[i].cells[:] for i in prepared}))
+        if len(self.undo)>100:self.undo.pop(0)
+        for index,out in prepared.items():self.maps[index].cells=out
+    def edit_axes(self,x,y,mode="demo",phase="idle"):
+        if not self.editable(mode,phase):raise ValueError("Axis editing locked")
+        m=self.active;x=strictly_ascending(x,m.cols);y=strictly_ascending(y,m.rows)
+        if x==m.x and y==m.y:return
+        self.undo.append(("axes",(self.index,m.x[:],m.y[:])))
+        if len(self.undo)>100:self.undo.pop(0)
+        m.x=x;m.y=y
     def revert(self,mode="demo",phase="idle"):
         if not self.editable(mode,phase):raise ValueError("Map editing locked")
         if self.undo:
-            i,cells=self.undo.pop();self.choose(i);self.active.cells=cells
+            i,cells=self.undo.pop()
+            if i=="batch":
+                for index,values in cells.items():self.maps[index].cells=values
+            elif i=="axes":
+                index,x,y=cells;self.choose(index);self.active.x=x;self.active.y=y
+            else:self.choose(i);self.active.cells=cells
     def changes(self):
-        return [{"map":m.id,"row":i//m.cols+1,"column":i%m.cols+1,"original":a,"value":b}
+        changes=[{"map":m.id,"row":i//m.cols+1,"column":i%m.cols+1,"original":a,"value":b}
           for m in self.maps for i,(a,b) in enumerate(zip(m.original,m.cells)) if a!=b]
+        changes.extend({"map":m.id,"axis":name,"index":i+1,"original":a,"value":b}
+            for m in self.maps for name,old,new in (("rpm",m.original_x,m.x),("map",m.original_y,m.y))
+            for i,(a,b) in enumerate(zip(old,new)) if a!=b)
+        return changes

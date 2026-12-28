@@ -1,0 +1,284 @@
+"""Native modal designers for display configuration only."""
+import tkinter as tk
+from tkinter import ttk,messagebox
+from copy import deepcopy
+import display_config as dc
+from can_parameters import ALL_FIELDS, REQUEST_BY_FIELD
+from modern_ui import FlatButton,ChannelSwitch
+
+class Designer:
+    def __init__(self,app,title,geometry):
+        self.app=app
+        import appearance
+        self.bg,self.panel,self.card,self.line,self.fg,self.muted,self.accent,self.teal,self.red=appearance.PALETTES[app.prefs["theme"]]
+        self.face=app.prefs["face"]
+        self.win=tk.Toplevel(app.root);self.win.title(title);self.win.geometry(geometry)
+        self.win.configure(bg=self.bg);self.win.transient(app.root);self.win.grab_set()
+        ww,hh=map(int,geometry.split("x"));x=max(0,app.root.winfo_rootx()+(app.root.winfo_width()-ww)//2);y=max(0,app.root.winfo_rooty()+(app.root.winfo_height()-hh)//2)
+        self.win.geometry(f"{ww}x{hh}+{x}+{y}")
+    def frame(self,p,**kw):return tk.Frame(p,bg=self.panel,**kw)
+    def label(self,p,text,size=10,color=None):return tk.Label(p,text=text,bg=p.cget("bg"),fg=color or self.fg,font=(self.face,size),anchor="w")
+    def btn(self,p,text,fn,primary=False):return FlatButton(p,text,fn,self.accent if primary else self.card,"#ffffff" if primary else self.fg,self.line,self.muted,self.face,9,primary)
+    def entry(self,p,var):return tk.Entry(p,textvariable=var,bg=self.card,fg=self.fg,insertbackground=self.fg,relief="flat",font=(self.face,10))
+    def listbox(self,p,**kw):return tk.Listbox(p,bg=self.card,fg=self.fg,selectbackground=self.accent,selectforeground="#ffffff",highlightthickness=0,relief="flat",exportselection=False,font=(self.face,10),**kw)
+    def footer(self,apply):
+        f=self.frame(self.win);f.pack(fill="x",side="bottom",padx=12,pady=10)
+        self.btn(f,"Cancel",self.win.destroy).pack(side="right",padx=4)
+        self.btn(f,"Apply & save",apply,True).pack(side="right",padx=4)
+    def warning(self,txt):messagebox.showwarning(self.win.title(),txt,parent=self.win)
+    def select(self,listbox,i):
+        listbox.selection_clear(0,"end");listbox.selection_set(i);listbox.see(i)
+
+class ChannelPicker:
+    """Searchable native switch grid, scrollable even for large ECU catalogs."""
+    def __init__(self,designer,parent,keys,selected=(),changed=None):
+        self.designer=designer;self.keys=list(keys);self.changed=changed;self.visible=[];self.traces={}
+        self.vars={k:tk.BooleanVar(master=designer.win,value=k in selected) for k in self.keys}
+        self.host=designer.frame(parent);self.host.pack(fill="both",expand=True)
+        top=designer.frame(self.host);top.pack(fill="x",pady=(0,5))
+        self.search=tk.StringVar(master=designer.win);self.filter=tk.StringVar(master=designer.win,value="Core")
+        designer.label(top,"Search",9,designer.muted).pack(side="left",padx=(0,6))
+        entry=designer.entry(top,self.search);entry.pack(side="left",fill="x",expand=True,ipady=4)
+        entry.configure(highlightthickness=1,highlightbackground=designer.line,highlightcolor=designer.accent)
+        self.filterbox=ttk.Combobox(top,textvariable=self.filter,values=("Core","All","OBD-II","Honda reference","Received now","Selected"),state="readonly",width=17)
+        self.filterbox.pack(side="right",padx=(6,0))
+        mid=designer.frame(self.host);mid.pack(fill="both",expand=True)
+        self.canvas=tk.Canvas(mid,bg=designer.panel,bd=0,highlightthickness=0);self.canvas.pack(side="left",fill="both",expand=True)
+        sb=ttk.Scrollbar(mid,orient="vertical",command=self.canvas.yview,style="Vertical.Modern.TScrollbar");sb.pack(side="right",fill="y")
+        self.canvas.configure(yscrollcommand=sb.set)
+        self.cards=designer.frame(self.canvas);self.window=self.canvas.create_window(0,0,anchor="nw",window=self.cards)
+        self.cards.bind("<Configure>",lambda e:self.canvas.configure(scrollregion=self.canvas.bbox("all")))
+        self.canvas.bind("<Configure>",lambda e:self.canvas.itemconfigure(self.window,width=e.width))
+        self.canvas.bind("<MouseWheel>",self.wheel)
+        self.switches={}
+        for i in range(2):self.cards.columnconfigure(i,weight=1,uniform="channels")
+        for k in self.keys:self.traces[k]=self.vars[k].trace_add("write",lambda *a,k=k:self.on_change(k))
+        self.search.trace_add("write",lambda *a:self.refresh());self.filter.trace_add("write",lambda *a:self.refresh())
+        self.host.bind("<Destroy>",self.cleanup,add="+")
+        self.refresh()
+    def cleanup(self,e):
+        if e.widget==self.host:
+            for k,t in self.traces.items():
+                try:self.vars[k].trace_remove("write",t)
+                except tk.TclError:pass
+    def wheel(self,e):
+        self.canvas.yview_scroll(-1 if e.delta>0 else 1,"units");return "break"
+    def on_change(self,k):
+        if self.changed:self.changed()
+    def selected(self):return [k for k in self.keys if self.vars[k].get()]
+    def refresh(self):
+        d=self.designer;mode=self.filter.get();query=self.search.get().strip().lower()
+        core={m[0] for m in dc.BASE_METRICS}
+        received=set(d.app.data) if d.app.mode=="hardware" and d.app.phase=="live" else set()
+        palette=(d.bg,d.panel,d.card,d.line,d.fg,d.muted,d.accent,d.teal,d.red)
+        for widget in self.cards.winfo_children():widget.destroy()
+        self.switches.clear();self.visible=[]
+        for k in self.keys:
+            m=dc.METRIC_BY_KEY[k];f=ALL_FIELDS.get(k);honda=k.startswith("h_")
+            if not query and mode=="Core" and k not in core:continue
+            if mode=="OBD-II" and honda or mode=="Honda reference" and not honda or mode=="Received now" and k not in received or mode=="Selected" and not self.vars[k].get():continue
+            searchable=" ".join((k,m[1],m[2],f.category if f else "",f.source if f else "",REQUEST_BY_FIELD.get(k,""))).lower()
+            if query and not all(term in searchable for term in query.split()):continue
+            self.visible.append(k)
+        for i,k in enumerate(self.visible):
+            m=dc.METRIC_BY_KEY[k];series=dc.SERIES_BY_KEY.get(k)
+            title=m[1] if k not in dc.BASE_SERIES_KEYS else series[1]
+            if k.startswith("h_"):
+                title=title.rsplit(" · ",1)[0]
+                detail=REQUEST_BY_FIELD[k].split("_")[-1]+" · REF · "+dc.scale_label(k)
+            else:detail=dc.scale_label(k) if series else "State"
+            switch=ChannelSwitch(self.cards,self.vars[k],title,detail,series[3] if series else d.teal,palette,d.face)
+            self.switches[k]=switch;switch.grid(row=i//2,column=i%2,sticky="ew",padx=3,pady=3)
+            switch.bind("<MouseWheel>",self.wheel,add="+")
+            switch.bind("<Button-4>",lambda e:self.canvas.yview_scroll(-1,"units"));switch.bind("<Button-5>",lambda e:self.canvas.yview_scroll(1,"units"))
+        if not self.visible:d.label(self.cards,"No matching channels",10,d.muted).grid(row=0,column=0,columnspan=2,pady=20)
+        self.canvas.yview_moveto(0)
+
+class GraphGroupEditor(Designer):
+    def __init__(self,app):
+        scale=max(1.,min(2.,float(app.root.winfo_fpixels("1p"))/(96/72)))
+        w=min(app.root.winfo_screenwidth()-32,round(790*scale))
+        h=min(app.root.winfo_screenheight()-58,round(640*scale))
+        super().__init__(app,"Datalog · Graph groups",f"{w}x{h}")
+        self.win.minsize(min(w,round(710*scale)),min(h,round(630*scale)))
+        self.data=deepcopy(app.prefs["graph_groups"]);self.index=0;self.loading=False
+        h=self.frame(self.win);h.pack(fill="x",padx=12,pady=10)
+        self.label(h,"Graph groups",17,self.fg).pack(anchor="w")
+        self.label(h,"Overlay signals on a shared time axis. Mixed units use normalized scales.",9,self.muted).pack(anchor="w",pady=(3,0))
+        self.footer(self.apply)
+        body=self.frame(self.win);body.pack(fill="both",expand=True,padx=12)
+        left=self.frame(body,width=round(235*scale));left.pack(side="left",fill="y",padx=(0,8));left.pack_propagate(False)
+        self.label(left,"Groups").pack(anchor="w",pady=5)
+        self.lst=self.listbox(left,height=14);self.lst.pack(fill="both",expand=True)
+        self.lst.bind("<<ListboxSelect>>",self.selected)
+        tools=self.frame(left);tools.pack(fill="x",pady=5)
+        for t,fn in (("+ Add",self.add),("Duplicate",self.duplicate),("Delete",self.delete)):
+            self.btn(tools,t,fn).pack(side="left",padx=2)
+        tools2=self.frame(left);tools2.pack(fill="x",pady=3)
+        self.btn(tools2,"↑ Up",lambda:self.move(-1)).pack(side="left",padx=2)
+        self.btn(tools2,"↓ Down",lambda:self.move(1)).pack(side="left",padx=2)
+        right=self.frame(body);right.pack(side="left",fill="both",expand=True,padx=3)
+        self.label(right,"Group name").pack(anchor="w",pady=(5,3))
+        self.name=tk.StringVar();entry=self.entry(right,self.name)
+        entry.configure(highlightthickness=1,highlightbackground=self.line,highlightcolor=self.accent,bd=0)
+        entry.pack(fill="x",ipady=6,pady=(0,12))
+        channel_header=self.frame(right);channel_header.pack(fill="x",pady=(0,6))
+        self.label(channel_header,"Channels to overlay",10,self.fg).pack(side="left")
+        self.selected_count=self.label(channel_header,"",9,self.teal);self.selected_count.pack(side="right")
+        tools=self.frame(right);tools.pack(side="bottom",fill="x",pady=(7,0))
+        self.select_all_button=self.btn(tools,"Select shown",lambda:self.set_all_channels(True));self.select_all_button.pack(side="left",padx=(0,4))
+        self.clear_button=self.btn(tools,"Clear group",lambda:self.set_all_channels(False));self.clear_button.pack(side="left")
+        self.picker=ChannelPicker(self,right,[s[0] for s in dc.SERIES],changed=self.update_channel_count)
+        self.checks=self.picker.vars;self.switches=self.picker.switches
+        self.fill(0)
+    def set_all_channels(self,enabled):
+        self.loading=True
+        if enabled:
+            for k in self.picker.visible:
+                if sum(v.get() for v in self.checks.values())>=dc.MAX_GRAPH_CHANNELS:break
+                self.checks[k].set(True)
+        else:
+            for v in self.checks.values():v.set(False)
+        self.loading=False;self.update_channel_count()
+    def update_channel_count(self,*args):
+        if self.loading or not hasattr(self,"checks"):return
+        count=sum(v.get() for v in self.checks.values())
+        self.selected_count.config(text=f"{count} selected · max {dc.MAX_GRAPH_CHANNELS}")
+        # Keep the selected group summary in sync without altering other groups.
+        if self.lst.size()>self.index:
+            title=self.name.get().strip() or "Untitled"
+            self.lst.delete(self.index);self.lst.insert(self.index,f"{self.index+1}. {title}   ({count})")
+            self.select(self.lst,self.index)
+    def commit(self):
+        if self.loading:return
+        self.data[self.index]={"name":self.name.get().strip(),"channels":[k for k,v in self.checks.items() if v.get()]}
+    def fill(self,i):
+        self.loading=True;self.index=i;self.lst.delete(0,"end")
+        for j,g in enumerate(self.data):self.lst.insert("end",f"{j+1}. {g['name'] or 'Untitled'}   ({len(g['channels'])})")
+        self.select(self.lst,i);g=self.data[i];self.name.set(g["name"])
+        for k,v in self.checks.items():v.set(k in g["channels"])
+        self.loading=False;self.update_channel_count()
+    def selected(self,e=None):
+        sel=self.lst.curselection()
+        if self.loading or not sel or sel[0]==self.index:return
+        i=sel[0];self.commit();self.fill(i)
+    def add(self):
+        if len(self.data)>=dc.MAX_GROUPS:return self.warning(f"Maximum {dc.MAX_GROUPS} groups.")
+        self.commit();self.data.append({"name":f"Group {len(self.data)+1}","channels":["rpm"]});self.fill(len(self.data)-1)
+    def duplicate(self):
+        if len(self.data)>=dc.MAX_GROUPS:return self.warning(f"Maximum {dc.MAX_GROUPS} groups.")
+        self.commit();g=deepcopy(self.data[self.index]);g["name"]+=" copy";self.data.insert(self.index+1,g);self.fill(self.index+1)
+    def delete(self):
+        if len(self.data)==1:return self.warning("Keep at least one group.")
+        self.commit();self.data.pop(self.index);self.fill(min(self.index,len(self.data)-1))
+    def move(self,d):
+        self.commit();i=self.index;j=i+d
+        if 0<=j<len(self.data):self.data[i],self.data[j]=self.data[j],self.data[i];self.fill(j)
+    def apply(self):
+        self.commit()
+        if any(not g["name"] or not g["channels"] for g in self.data):return self.warning("Every group needs a name and at least one channel.")
+        if any(len(g["channels"])>dc.MAX_GRAPH_CHANNELS for g in self.data):return self.warning(f"Choose at most {dc.MAX_GRAPH_CHANNELS} channels per graph group.")
+        self.app.configure_graph_groups(self.data);self.win.destroy()
+
+class RuntimeDesigner(Designer):
+    def __init__(self,app,key=None):
+        super().__init__(app,"Runtime · Widget designer","860x570")
+        self.data=deepcopy(app.prefs["runtime_tabs"]);self.tab=app.prefs["runtime_tab"];self.index=0;self.loading=False
+        h=self.frame(self.win);h.pack(fill="x",padx=12,pady=10)
+        self.label(h,"RUNTIME DESIGNER",15,self.teal).pack(anchor="w")
+        self.label(h,"Create tabs and choose each widget's channel, display type, size and position.",9,self.muted).pack(anchor="w")
+        self.footer(self.apply)
+        body=self.frame(self.win);body.pack(fill="both",expand=True,padx=12)
+        left=self.frame(body,width=210);left.pack(side="left",fill="y",padx=(0,7));left.pack_propagate(False)
+        self.label(left,"Runtime tabs").pack(anchor="w",pady=5)
+        self.tabs=self.listbox(left);self.tabs.pack(fill="both",expand=True);self.tabs.bind("<<ListboxSelect>>",self.pick_tab)
+        row=self.frame(left);row.pack(fill="x",pady=4)
+        self.btn(row,"+ Tab",self.add_tab).pack(side="left",padx=2)
+        self.btn(row,"Delete tab",self.remove_tab).pack(side="left",padx=2)
+        row=self.frame(left);row.pack(fill="x",pady=3)
+        self.btn(row,"↑ Up",lambda:self.move_tab(-1)).pack(side="left",padx=2);self.btn(row,"↓ Down",lambda:self.move_tab(1)).pack(side="left",padx=2)
+        center=self.frame(body,width=320);center.pack(side="left",fill="both",expand=True,padx=6)
+        self.label(center,"Tab name").pack(anchor="w",pady=5)
+        self.name=tk.StringVar();self.entry(center,self.name).pack(fill="x",ipady=5)
+        self.label(center,"Widgets (display order)").pack(anchor="w",pady=(12,5))
+        self.widgets=self.listbox(center);self.widgets.pack(fill="both",expand=True);self.widgets.bind("<<ListboxSelect>>",self.pick_widget)
+        row=self.frame(center);row.pack(fill="x",pady=5)
+        for t,fn in (("+ Widget",self.add_widget),("Delete",self.remove_widget),("↑",lambda:self.move_widget(-1)),("↓",lambda:self.move_widget(1))):self.btn(row,t,fn).pack(side="left",padx=2)
+        right=self.frame(body,width=265);right.pack(side="right",fill="y",padx=(8,0));right.pack_propagate(False)
+        self.label(right,"Selected widget",11).pack(anchor="w",pady=5)
+        self.ch=tk.StringVar();self.kind=tk.StringVar();self.size=tk.StringVar()
+        self.channel_options={f"{m[1]}  ({m[2] or 'state'})"+(" [REF]" if m[0].startswith("h_") else ""):m[0] for m in dc.METRICS};self.channel_labels={v:k for k,v in self.channel_options.items()}
+        find=tk.StringVar(master=self.win);self.label(right,"Find channel").pack(anchor="w",pady=(5,3));self.entry(right,find).pack(fill="x",ipady=4)
+        for title,var,values in (("Channel",self.ch,list(self.channel_options)),("Display",self.kind,dc.KINDS),("Size",self.size,dc.SIZES)):
+            self.label(right,title).pack(anchor="w",pady=(12,3))
+            combo=ttk.Combobox(right,textvariable=var,values=values,state="readonly",width=24);combo.pack(fill="x")
+            if title=="Channel":self.channel_combo=combo
+        find.trace_add("write",lambda *a:self.channel_combo.configure(values=[n for n in self.channel_options if find.get().lower() in n.lower()]))
+        self.btn(right,"Update widget",self.update_widget,True).pack(fill="x",pady=14)
+        self.label(right,"Gauge / bars use display ranges.",9,self.muted).pack(anchor="w")
+        self.label(right,"No ECU limits are changed.",9,self.muted).pack(anchor="w")
+        if key:
+            self.index=next((i for i,w in enumerate(self.data[self.tab]["widgets"]) if w["key"]==key),0)
+        self.fill(self.tab,self.index)
+    def commit(self):
+        if self.loading:return True
+        page=self.data[self.tab];page["name"]=self.name.get().strip()
+        k=self.channel_options.get(self.ch.get())
+        if not k:return True
+        if any(w["key"]==k for i,w in enumerate(page["widgets"]) if i!=self.index):
+            self.warning("This channel is already on this tab.");return False
+        raw=dc.widget(k,self.kind.get(),self.size.get())
+        if raw["kind"] not in dc.KINDS or raw["size"] not in dc.SIZES:return False
+        if k=="loop" and raw["kind"] not in ("Status","Digital","Parameter"):
+            self.warning("Fuel loop is a status signal. Choose Status, Digital or Parameter.");return False
+        if k!="loop" and raw["kind"]=="Status":
+            self.warning("Choose a numeric widget for this channel.");return False
+        page["widgets"][self.index]=raw;return True
+    def fill(self,tab,index):
+        self.loading=True;self.tab=tab;self.index=index;self.tabs.delete(0,"end");self.widgets.delete(0,"end")
+        for t in self.data:self.tabs.insert("end",t["name"] or "Untitled")
+        self.select(self.tabs,tab)
+        page=self.data[tab];self.name.set(page["name"])
+        for w in page["widgets"]:self.widgets.insert("end",f"{dc.METRIC_BY_KEY[w['key']][1]}  ·  {w['kind']}  ·  {w['size']}")
+        self.select(self.widgets,index);w=page["widgets"][index];self.ch.set(self.channel_labels[w["key"]]);self.kind.set(w["kind"]);self.size.set(w["size"])
+        self.loading=False
+    def pick_tab(self,e=None):
+        s=self.tabs.curselection()
+        if self.loading or not s or s[0]==self.tab:return
+        if self.commit():self.fill(s[0],0)
+        else:self.select(self.tabs,self.tab)
+    def pick_widget(self,e=None):
+        s=self.widgets.curselection()
+        if self.loading or not s or s[0]==self.index:return
+        if self.commit():self.fill(self.tab,s[0])
+        else:self.select(self.widgets,self.index)
+    def update_widget(self):
+        if self.commit():self.fill(self.tab,self.index)
+    def add_tab(self):
+        if len(self.data)>=dc.MAX_TABS:return self.warning(f"Maximum {dc.MAX_TABS} tabs.")
+        if self.commit():self.data.append({"name":f"Tab {len(self.data)+1}","widgets":[dc.widget("rpm","Gauge")]});self.fill(len(self.data)-1,0)
+    def remove_tab(self):
+        if len(self.data)<=1:return self.warning("Keep at least one tab.")
+        if self.commit():self.data.pop(self.tab);self.fill(min(self.tab,len(self.data)-1),0)
+    def move_tab(self,d):
+        if not self.commit():return
+        j=self.tab+d
+        if 0<=j<len(self.data):self.data[self.tab],self.data[j]=self.data[j],self.data[self.tab];self.fill(j,self.index)
+    def add_widget(self):
+        if not self.commit():return
+        items=self.data[self.tab]["widgets"];used={w["key"] for w in items}
+        key=next((k for k in dc.METRIC_BY_KEY if k not in used),None)
+        if key is None:return self.warning("All available channels are already on this tab.")
+        items.append(dc.widget(key,"Status" if key=="loop" else "Digital"));self.fill(self.tab,len(items)-1)
+    def remove_widget(self):
+        items=self.data[self.tab]["widgets"]
+        if len(items)<=1:return self.warning("Keep at least one widget per tab.")
+        if self.commit():items.pop(self.index);self.fill(self.tab,min(self.index,len(items)-1))
+    def move_widget(self,d):
+        if not self.commit():return
+        items=self.data[self.tab]["widgets"];i=self.index;j=i+d
+        if 0<=j<len(items):items[i],items[j]=items[j],items[i];self.fill(self.tab,j)
+    def apply(self):
+        if not self.commit():return
+        if any(not t["name"] for t in self.data):return self.warning("Every tab needs a name.")
+        self.app.configure_runtime_tabs(self.data,self.tab);self.win.destroy()

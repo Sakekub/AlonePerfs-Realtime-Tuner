@@ -60,10 +60,8 @@ def capture(root,path):
                 select(mem,old);delete_bitmap(bmp);delete_dc(mem);release(None,dc)
     pos(hwnd,W.HWND(-2),0,0,0,0,0x0011)
     raw=bytes(out)
-    # If the desktop compositor failed and black-filled a substantial area,
-    # don't publish a misleading preview.
-    if sum(1 for i in range(0,len(raw),4) if raw[i:i+3]==b"\0\0\0")/(width*height)>.035:
-        raise RuntimeError("Preview contains an unexpected black region")
+    # Track Black intentionally uses a pure black canvas. Individual tile
+    # diversity checks above still reject blank compositor captures.
     rows=[]
     for y in range(height):
         row=raw[y*width*4:(y+1)*width*4]
@@ -79,7 +77,7 @@ def capture(root,path):
 if __name__=="__main__":
     root=tk.Tk();app=Desktop(root,preferences=appearance.DEFAULT,auto_updates=False)
     root.geometry("1640x950+0+0")
-    app.reset_demo("Stock Honda");app.ws.choose(2);app.refresh_workspace()
+    app.reset_demo("Stock Honda");app.switch_workspace("Fuel");app.refresh_workspace()
     try:
         end=time.monotonic()+1.25
         while time.monotonic()<end:root.update();time.sleep(.03)

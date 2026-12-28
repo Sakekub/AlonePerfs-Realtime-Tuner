@@ -1,27 +1,38 @@
 """Desktop preferences, no credentials or firmware stored here."""
 import json, os, re, tempfile
 import workspace_layout
+import display_config
+from can_parameters import profile_list
+from build_info import DRAFT
 from pathlib import Path
-DEFAULT = {"theme":"Light","accent":"#1676d2","font":10,"face":"Segoe UI","heatmap":"Spectrum","sidebar":True,"telemetry":True,"plot":True,"plot_position":"Bottom","sidebar_width":208,"telemetry_width":300,"cell_font":10,"modern_chrome":True,"trace_color":"#F7FF36","trace_delay_ms":0,"trace_hold_ms":650,"trace_enabled":True,"workspace":None,"custom_workspace":None,"explorer_collapsed":False,"workspace_profiles":{},"telemetry_signals":["rpm","map","tps","ign","stft","ect","ltft","maf","iat","load","speed","loop"],"auto_update":True,"auto_install":False,"layout_revision":2,"active_page":"Tuning","plot_fps":60,"plot_window_s":10}
+DEFAULT = {"theme":"Track Black","accent":"#187db5","font":9,"face":"Segoe UI","heatmap":"Spectrum","sidebar":True,"telemetry":True,"plot":True,"plot_position":"Bottom","sidebar_width":208,"telemetry_width":300,"cell_font":9,"modern_chrome":True,"trace_color":"#F7FF36","trace_delay_ms":0,"trace_hold_ms":650,"trace_enabled":True,"workspace":None,"custom_workspace":None,"explorer_collapsed":False,"workspace_profiles":{},"telemetry_signals":["rpm","map","tps","ign","stft","ect","ltft","maf","iat","load","speed","loop"],"auto_update":True,"auto_install":False,"layout_revision":2,"runtime_style":"Hybrid","density":"Compact FHD","runtime_collapsed":False,"datalog_collapsed":False,"active_page":"Tuning","plot_fps":60,"plot_window_s":10,"cell_zoom":100,"graph_mode":"Auto","family_view":"Stack","graph_groups":display_config.DEFAULT_GROUPS,"runtime_tabs":display_config.DEFAULT_TABS,"runtime_tab":0,"honda_profiles":[]}
 PALETTES={
+ "Track Black":("#000000","#101010","#191919","#35393d","#f2f6fa","#b3b8bf","#187db5","#54dab4","#ffa38f"),
+ "Track Hybrid":("#101820","#202c38","#293a48","#405466","#f2f6fa","#a0b3c3","#187db5","#54dab4","#ffa38f"),
  "Light":("#e9eef5","#ffffff","#f3f6fa","#d7e0ec","#14263c","#596c82","#1676d2","#087c69","#b23c32"),
  "Soft Gray":("#dce1e7","#f2f4f7","#e3e8ee","#c4cdd8","#253347","#566478","#1676d2","#168173","#b23c32"),
  "Dark":("#101720","#1b2634","#233244","#3a4b60","#edf4fb","#a1b2c6","#f5ab57","#5bd1bf","#ff967f"),
 }
 
 def settings_path():
-    return Path(os.environ.get("LOCALAPPDATA",str(Path.home()/".config")))/"AlonePerfs"/"Realtime Tuner"/"settings.json"
+    return Path(os.environ.get("LOCALAPPDATA",str(Path.home()/".config")))/"AlonePerfs"/("Realtime Studio Draft" if DRAFT else "Realtime Tuner")/"settings.json"
 
 def normalize(data):
     out=dict(DEFAULT)
-    for k,choices in {"theme":PALETTES,"heatmap":["Spectrum","Cool","Warm"],"plot_position":["Top","Bottom"],"face":["Segoe UI","Arial","Tahoma"]}.items():
+    for k,choices in {"theme":PALETTES,"heatmap":["Spectrum","Cool","Warm"],"plot_position":["Top","Bottom"],"runtime_style":["Parameter List","Hybrid","Custom"],"density":["Compact FHD","Comfort"],"graph_mode":["Auto","Stacked","Overlay","Groups"],"family_view":["2D","Stack","Split","3D"],"face":["Segoe UI","Arial","Tahoma"]}.items():
         if data.get(k) in choices:out[k]=data[k]
+    # Migrate the retired tile formats without changing saved channel choices.
+    old_style={"Digital":"Parameter List","Compact":"Parameter List","Bar":"Hybrid"}
+    if data.get("runtime_style") in old_style:out["runtime_style"]=old_style[data["runtime_style"]]
     for k in ("accent","trace_color"):
         if isinstance(data.get(k),str) and re.fullmatch(r"#[0-9a-fA-F]{6}",data[k]):out[k]=data[k]
     for k,lo,hi in [("font",9,13),("cell_font",7,13),("sidebar_width",170,360),("telemetry_width",220,380),("trace_delay_ms",0,2000),("trace_hold_ms",100,5000)]:
         if type(data.get(k)) is int:out[k]=max(lo,min(hi,data[k]))
+    if "density" not in data:
+        if data.get("font")==10:out["font"]=9
+        if data.get("cell_font")==10:out["cell_font"]=9
     out["explorer_collapsed"]=False
-    for k in ["sidebar","telemetry","plot","modern_chrome","trace_enabled","auto_update","auto_install","explorer_collapsed"]:
+    for k in ["sidebar","telemetry","plot","modern_chrome","trace_enabled","auto_update","auto_install","explorer_collapsed","runtime_collapsed","datalog_collapsed"]:
         if type(data.get(k)) is bool:out[k]=data[k]
     out["workspace"]=workspace_layout.normalize(data.get("workspace"))
     out["custom_workspace"]=workspace_layout.normalize(data.get("custom_workspace"))
@@ -43,23 +54,30 @@ def normalize(data):
         out.update(workspace=None,sidebar=True,telemetry=True,plot=True,plot_position="Bottom")
     elif isinstance(data.get("active_page"),str):
         page=data["active_page"]
-        out["active_page"]=page if page in ("Tuning","Datalog","Dyno","Wide map","Full table","Custom") or page in out["workspace_profiles"] else "Custom"
+        out["active_page"]=page if page in (*workspace_layout.PRESETS,"Custom") or page in out["workspace_profiles"] else "Custom"
+    if out["active_page"] in ("Fuel","Ignition","Lambda") and out["workspace"] in (workspace_layout.PREVIOUS_TUNE_PRESET,workspace_layout.V059_TUNE_PRESET):
+        out["workspace"]=workspace_layout.normalize(workspace_layout.PRESETS[out["active_page"]])
     if out["active_page"]=="Custom":
         if out["workspace"]:out["custom_workspace"]=workspace_layout.normalize(out["workspace"])
         else:out["active_page"]="Tuning"
     signals=data.get("telemetry_signals")
     if isinstance(signals,list):
-        selected=[k for k in DEFAULT["telemetry_signals"] if k in signals]
+        selected=list(dict.fromkeys(k for k in signals if isinstance(k,str) and k in display_config.METRIC_BY_KEY))
         if selected:out["telemetry_signals"]=selected
     if out["workspace"]:
         for flag,panel in (("sidebar","explorer"),("telemetry","telemetry"),("plot","graph")):out[flag]=out["workspace"][panel] is not None
-    for k,allowed in (("plot_fps",(30,45,60)),("plot_window_s",(5,10,20))):
+    for k,allowed in (("plot_fps",(30,45,60)),("plot_window_s",(5,10,20)),("cell_zoom",(75,100,125,150))):
         if type(data.get(k)) is int and data[k] in allowed:out[k]=data[k]
+    out["graph_groups"]=display_config.groups(data.get("graph_groups"))
+    out["runtime_tabs"]=display_config.tabs(data.get("runtime_tabs"))
+    tab=data.get("runtime_tab");out["runtime_tab"]=max(0,min(len(out["runtime_tabs"])-1,tab)) if type(tab) is int else 0
+    try:out["honda_profiles"]=profile_list(data.get("honda_profiles")) if isinstance(data.get("honda_profiles"),list) and all(isinstance(x,str) for x in data["honda_profiles"]) else []
+    except ValueError:out["honda_profiles"]=[]
     return out
 
 def load(path=None):
     try:return normalize(json.loads((path or settings_path()).read_text(encoding="utf-8")))
-    except (OSError,ValueError,TypeError,AttributeError):return dict(DEFAULT)
+    except (OSError,ValueError,TypeError,AttributeError):return normalize({})
 
 def save(data,path=None):
     path=path or settings_path();path.parent.mkdir(parents=True,exist_ok=True)

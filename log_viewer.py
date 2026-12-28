@@ -4,14 +4,14 @@ import tkinter as tk
 from tkinter import ttk,filedialog,messagebox
 from pathlib import Path
 from log_model import LogData,PREFERRED,view_range,pixel_runs
-from modern_ui import FlatButton
+from modern_ui import FlatButton,blend_color
 
 BG="#0b1421";PANEL="#132133";CARD="#1b2e42";GRID="#293c53";FG="#edf4fb";MUTED="#91a6bd";ACCENT="#45d5bc"
 FONT="Segoe UI";MONO="Consolas"
 
-def text(parent,value="",size=10,color=FG,bg=PANEL,**kw):
-    return tk.Label(parent,text=value,fg=color,bg=bg,font=(FONT,size),**kw)
-def frame(parent,bg=PANEL,**kw):return tk.Frame(parent,bg=bg,**kw)
+def text(parent,value="",size=10,color=None,bg=None,**kw):
+    return tk.Label(parent,text=value,fg=color or FG,bg=bg or PANEL,font=(FONT,size),**kw)
+def frame(parent,bg=None,**kw):return tk.Frame(parent,bg=bg or PANEL,**kw)
 def button(parent,name,fn,primary=False):
     return FlatButton(parent,name,fn,ACCENT if primary else CARD,"#102235" if primary else FG,GRID,MUTED,FONT,10,primary)
 def fmt(value,dp=1):return "—" if value is None else f"{value:.{dp}f}"
@@ -22,19 +22,23 @@ def clock(sec):
 class LogViewer:
     """Review an independent snapshot or follow the recorded list. No live ECU commands."""
     def __init__(self,app):
-        self.app=app;self.win=tk.Toplevel(app.root);self.win.title("AlonePerfs  /  Log Analysis")
-        self.win.geometry("1460x870");self.win.minsize(1050,650);self.win.configure(bg=BG)
-        self.win.protocol("WM_DELETE_WINDOW",self.close)
+        global BG,PANEL,CARD,GRID,FG,MUTED,ACCENT
+        if app.prefs.get("theme")=="Track Black":
+            BG,PANEL,CARD,GRID,FG,MUTED,ACCENT=("#000000","#101010","#191919","#35393d","#f2f6fa","#b3b8bf","#54dab4")
+        else:
+            BG,PANEL,CARD,GRID,FG,MUTED,ACCENT=("#0b1421","#132133","#1b2e42","#293c53","#edf4fb","#91a6bd","#45d5bc")
+        self.app=app;self.win=tk.Frame(app.body,bg=BG);self.win.place(relwidth=1,relheight=1);self.win.lift();self.visible=True
         self.data=LogData();self.record_ref=None;self.current=True;self.imports=queue.Queue();self.import_busy=False
         self.follow=tk.BooleanVar(master=self.win,value=True);self.playing=False;self.play_time=0.;self.play_clock=0.
-        self.start=0.;self.end=1.;self.cursor=0.;self.selected=[];self.choices={};self.choice_signature=()
-        self.cards={};self.cursor_labels={};self.plot_rect=None;self.render_job=None;self.timer=None;self.closed=False;self.last_sync=0.
+        self.start=0.;self.end=1.;self.cursor=0.;self.selected=[];self.choices={};self.choice_signature=();self.selection_explicit=False;self.parameter_menu=None;self.channel_dialog=None;self.dialog_refresh=None
+        self.cards={};self.parameter_labels={};self.parameter_rows={};self.cursor_labels={};self.plot_rect=None;self.render_job=None;self.timer=None;self.closed=False;self.last_sync=0.
         self.speed=tk.StringVar(master=self.win,value="1×");self._widgets()
         self.load_current();self.timer=self.win.after(100,self.tick)
 
     def _widgets(self):
         mast=frame(self.win,BG);mast.pack(fill="x",padx=18,pady=(14,6))
         brand=text(mast,"ALONEPERFS  /  LOG ANALYSIS",16,FG,BG);brand.config(font=(FONT,16,"bold"));brand.pack(side="left")
+        button(mast,"Back to tune",lambda:self.app.switch_workspace("Tuning")).pack(side="right",padx=(8,0))
         self.source=text(mast,"Recorded data",10,ACCENT,BG);self.source.pack(side="right")
         tools=frame(self.win);tools.pack(fill="x",padx=12,pady=(0,8))
         for name,fn,primary in (("Current log",self.load_current,True),("Open CSV",self.open_csv,False),
@@ -43,28 +47,38 @@ class LogViewer:
         self.play_btn=button(tools,"Play  Space",self.toggle_play);self.play_btn.pack(side="left",padx=(10,3),pady=6)
         speeds=ttk.Combobox(tools,textvariable=self.speed,values=("0.25×","0.5×","1×","2×","4×"),state="readonly",width=6)
         speeds.pack(side="left",padx=4)
-        self.follow_btn=tk.Checkbutton(tools,text="Follow recording",variable=self.follow,command=self.change_follow,bg=PANEL,fg=FG,activebackground=PANEL,activeforeground=FG,selectcolor=CARD,highlightthickness=0)
+        self.follow_btn=button(tools,"Follow recording",self.toggle_follow)
         self.follow_btn.pack(side="right",padx=10)
+        self.follow_trace=self.follow.trace_add("write",lambda *a:self.refresh_follow_button())
+        self.refresh_follow_button()
         content=frame(self.win,BG);content.pack(fill="both",expand=True,padx=12)
-        sidebar=frame(content);sidebar.pack(side="left",fill="y",padx=(0,8));sidebar.config(width=184);sidebar.pack_propagate(False)
-        text(sidebar,"CHANNELS",11,ACCENT).pack(anchor="w",padx=12,pady=(12,5))
+        sidebar=frame(content);sidebar.pack(side="right",fill="y",padx=(8,0));sidebar.config(width=288);sidebar.pack_propagate(False)
+        title=frame(sidebar);title.pack(fill="x",padx=10,pady=(12,8))
+        heading=text(title,"PARAMETERS",11,ACCENT);heading.pack(side="left")
+        value_head=text(title,"Value",9,MUTED);value_head.pack(side="right")
+        for widget in (title,heading,value_head):self.bind_parameter_context(widget)
         self.choice_canvas=tk.Canvas(sidebar,bg=PANEL,bd=0,highlightthickness=0,width=164)
         self.choice_canvas.pack(side="left",fill="both",expand=True,padx=(5,0))
-        side_scroll=ttk.Scrollbar(sidebar,orient="vertical",command=self.choice_canvas.yview);side_scroll.pack(side="right",fill="y")
+        side_scroll=ttk.Scrollbar(sidebar,orient="vertical",command=self.choice_canvas.yview,style="Vertical.Modern.TScrollbar");side_scroll.pack(side="right",fill="y")
         self.choice_canvas.config(yscrollcommand=side_scroll.set)
         self.choice_body=frame(self.choice_canvas);self.choice_inner=self.choice_canvas.create_window(0,0,anchor="nw",window=self.choice_body)
         self.choice_body.bind("<Configure>",lambda e:self.choice_canvas.configure(scrollregion=self.choice_canvas.bbox("all")))
         self.choice_canvas.bind("<Configure>",lambda e:self.choice_canvas.itemconfigure(self.choice_inner,width=e.width))
+        self.bind_parameter_context(sidebar)
+        self.bind_parameter_context(self.choice_canvas)
+        self.bind_parameter_context(self.choice_body)
         center=frame(content);center.pack(side="left",fill="both",expand=True)
         bar=frame(center);bar.pack(fill="x")
         self.range_label=text(bar,"No samples",10,MUTED);self.range_label.pack(side="left",padx=10,pady=8)
         self.cursor_time=text(bar,"Cursor —",11,ACCENT);self.cursor_time.pack(side="right",padx=12)
         chart=frame(center);chart.pack(fill="both",expand=True)
         self.canvas=tk.Canvas(chart,bg=BG,highlightthickness=0,bd=0,cursor="crosshair",takefocus=True)
-        sy=ttk.Scrollbar(chart,orient="vertical",command=self.canvas.yview);sy.pack(side="right",fill="y")
+        sy=ttk.Scrollbar(chart,orient="vertical",command=self.canvas.yview,style="Vertical.Modern.TScrollbar");sy.pack(side="right",fill="y")
         self.canvas.configure(yscrollcommand=sy.set);self.canvas.pack(side="left",fill="both",expand=True)
         self.canvas.bind("<Configure>",lambda e:self.mark_draw())
         self.canvas.bind("<Button-1>",self.seek_event);self.canvas.bind("<B1-Motion>",self.seek_event)
+        self.canvas.bind("<Button-3>",self.graph_context)
+        self.canvas.bind("<Shift-F10>",lambda e:self.open_graph_picker())
         self.canvas.bind("<MouseWheel>",self.wheel)
         self.canvas.bind("<Button-4>",lambda e:self.zoom(.8,self.time_at(e.x)))
         self.canvas.bind("<Button-5>",lambda e:self.zoom(1.25,self.time_at(e.x)))
@@ -74,23 +88,34 @@ class LogViewer:
         self.overview.bind("<Button-1>",self.pan_event);self.overview.bind("<B1-Motion>",self.pan_event)
         self.card_row=frame(self.win,BG);self.card_row.pack(fill="x",padx=12,pady=(8,4))
         self.notice=text(self.win,"",9,MUTED,BG,anchor="w");self.notice.pack(fill="x",padx=16,pady=(0,8))
-        self.win.bind("<space>",lambda e:self.key(e,self.toggle_play))
-        self.win.bind("<Left>",lambda e:self.key(e,lambda:self.step(-1)))
-        self.win.bind("<Right>",lambda e:self.key(e,lambda:self.step(1)))
-        self.win.bind("<Home>",lambda e:self.key(e,lambda:self.seek(0)))
-        self.win.bind("<End>",lambda e:self.key(e,lambda:self.seek(self.data.duration)))
+        self.canvas.bind("<space>",lambda e:self.key(e,self.toggle_play))
+        self.canvas.bind("<Left>",lambda e:self.key(e,lambda:self.step(-1)))
+        self.canvas.bind("<Right>",lambda e:self.key(e,lambda:self.step(1)))
+        self.canvas.bind("<Home>",lambda e:self.key(e,lambda:self.seek(0)))
+        self.canvas.bind("<End>",lambda e:self.key(e,lambda:self.seek(self.data.duration)))
     def key(self,e,fn):
         if isinstance(e.widget,(tk.Entry,ttk.Combobox,tk.Text,ttk.Entry)):return
         fn();return "break"
-    def close(self):
+    def show(self):
+        self.visible=True;self.win.place(relwidth=1,relheight=1);self.win.lift();self.mark_draw();self.canvas.focus_set()
+    def hide(self):
+        self.visible=False;self.stop_play();self.win.place_forget()
+    def close(self,navigate=True):
         if self.closed:return
         self.closed=True
+        self.close_channel_dialog()
+        if self.parameter_menu is not None:
+            try:self.parameter_menu.destroy()
+            except tk.TclError:pass
+        try:self.follow.trace_remove("write",self.follow_trace)
+        except tk.TclError:pass
         for job in (self.timer,self.render_job):
             if job is not None:
                 try:self.win.after_cancel(job)
                 except tk.TclError:pass
         if getattr(self.app,"log_viewer",None) is self:self.app.log_viewer=None
         self.win.destroy()
+        if navigate and self.app.prefs.get("active_page")=="Logging":self.app.switch_workspace("Tuning")
 
     def open_csv(self):
         if self.import_busy:return
@@ -123,23 +148,146 @@ class LogViewer:
         self.cursor=self.data.duration
         self.start,self.end=view_range(self.data.duration,0,max(.001,self.data.duration))
         self.rebuild_channels();self.draw()
+    def refresh_follow_button(self):
+        active=self.follow.get()
+        self.follow_btn.config(text="Follow: ON" if active else "Follow: OFF",bg=ACCENT if active else CARD,fg=BG if active else FG)
+    def toggle_follow(self):
+        self.follow.set(not self.follow.get());self.change_follow()
     def change_follow(self):
         if self.follow.get():
             self.stop_play();self.refresh_current()
+    def parameter_scroll(self,e):
+        delta=getattr(e,"delta",0)
+        self.choice_canvas.yview_scroll(-1 if delta>0 or getattr(e,"num",0)==4 else 1,"units")
+        return "break"
+    def bind_parameter_context(self,w,key=None):
+        w.bind("<Button-3>",lambda e,k=key:self.post_parameter_menu(e,k))
+        w.bind("<MouseWheel>",self.parameter_scroll)
+        w.bind("<Button-4>",self.parameter_scroll)
+        w.bind("<Button-5>",self.parameter_scroll)
+    def build_parameter_menu(self,key=None):
+        if self.parameter_menu is not None:
+            try:self.parameter_menu.destroy()
+            except tk.TclError:pass
+        menu=tk.Menu(self.win,tearoff=False,bg=CARD,fg=FG,activebackground=ACCENT,activeforeground=BG,disabledforeground=MUTED,font=(FONT,10),borderwidth=1,relief="flat")
+        self.parameter_menu=menu
+        if key in self.choices:
+            ch=self.data.channels[key]
+            menu.add_command(label=ch.label,state="disabled")
+            menu.add_separator()
+            if key in self.selected:
+                menu.add_command(label="Hide from graph",command=lambda:self.toggle_graph(key,False))
+            else:
+                menu.add_command(label="Show on graph",command=lambda:self.toggle_graph(key,True))
+            menu.add_command(label="Show only this parameter",command=lambda:self.set_graph_channels([key]))
+            menu.add_separator()
+        menu.add_command(label="Choose graph channels…",command=self.open_graph_picker,state="normal" if self.choices else "disabled")
+        menu.add_command(label="Hide all graphs",command=lambda:self.set_graph_channels([]),state="normal" if self.selected else "disabled")
+        return menu
+    def post_parameter_menu(self,e,key=None):
+        menu=self.build_parameter_menu(key)
+        try:menu.tk_popup(e.x_root,e.y_root)
+        finally:menu.grab_release()
+        return "break"
+    def graph_context(self,e):
+        key=None
+        if self.plot_rect and self.selected:
+            total=self.plot_rect[2];lane=total/len(self.selected)
+            idx=int(self.canvas.canvasy(e.y)//max(1,lane))
+            if 0<=idx<len(self.selected):key=self.selected[idx]
+        return self.post_parameter_menu(e,key)
+    def set_graph_channels(self,keys):
+        wanted=set(keys)
+        for k,v in self.choices.items():v.set(k in wanted)
+        self.choose()
+    def toggle_graph(self,key,enable):
+        wanted=set(self.selected)
+        if enable:wanted.add(key)
+        else:wanted.discard(key)
+        self.set_graph_channels(wanted)
+    def close_channel_dialog(self):
+        w=self.channel_dialog;self.channel_dialog=None;self.dialog_refresh=None
+        if w is not None:
+            try:w.destroy()
+            except tk.TclError:pass
+    def open_graph_picker(self):
+        """Right-click channel chooser: two lists, with no checkboxes."""
+        if self.channel_dialog is not None and self.channel_dialog.winfo_exists():
+            self.channel_dialog.lift();self.channel_dialog.focus_set();return
+        if not self.choices:return
+        win=tk.Toplevel(self.win);self.channel_dialog=win
+        win.title("Log analysis · Graph channels");win.configure(bg=BG);win.transient(self.win.winfo_toplevel())
+        width,height=700,470
+        self.win.update_idletasks()
+        x=max(0,self.win.winfo_rootx()+(self.win.winfo_width()-width)//2);y=max(0,self.win.winfo_rooty()+(self.win.winfo_height()-height)//2)
+        win.geometry(f"{width}x{height}+{x}+{y}");win.minsize(560,360);win.grab_set();win.protocol("WM_DELETE_WINDOW",self.close_channel_dialog)
+        head=frame(win);head.pack(fill="x",padx=12,pady=12)
+        text(head,"Graph channels",16,FG).pack(anchor="w",padx=8,pady=(4,8))
+        search=tk.StringVar(master=win)
+        finder=frame(win);finder.pack(fill="x",padx=12,pady=(0,8))
+        text(finder,"Search",9,MUTED).pack(side="left",padx=8)
+        entry=tk.Entry(finder,textvariable=search,bg=CARD,fg=FG,insertbackground=FG,relief="flat",highlightthickness=1,highlightbackground=GRID,highlightcolor=ACCENT,font=(FONT,10));entry.pack(side="left",fill="x",expand=True,ipady=6)
+        footer=frame(win);footer.pack(fill="x",side="bottom",padx=12,pady=10)
+        button(footer,"Done",self.close_channel_dialog,True).pack(side="right")
+        body=frame(win);body.pack(fill="both",expand=True,padx=12)
+        panes={};lists={};keys={}
+        for side,title in (("available","Available parameters"),("shown","On graph")):
+            pane=frame(body);pane.pack(side="left",fill="both",expand=True,padx=4)
+            panes[side]=pane;text(pane,title,10,FG).pack(anchor="w",padx=3,pady=5)
+            box=frame(pane);box.pack(fill="both",expand=True)
+            lst=tk.Listbox(box,bg=CARD,fg=FG,selectbackground=ACCENT,selectforeground=BG,highlightthickness=0,relief="flat",exportselection=False,selectmode="extended",font=(FONT,10))
+            sb=ttk.Scrollbar(box,orient="vertical",command=lst.yview,style="Vertical.Modern.TScrollbar");sb.pack(side="right",fill="y")
+            lst.configure(yscrollcommand=sb.set);lst.pack(side="left",fill="both",expand=True);lists[side]=lst
+        def refresh():
+            query=search.get().strip().lower();selected=set(self.selected)
+            for side,lst in lists.items():
+                keep={keys.get(side,[])[i] for i in lst.curselection() if i<len(keys.get(side,[]))}
+                values=[k for k in self.choices if (k in selected)==(side=="shown") and all(t in (k+" "+self.data.channels[k].label+" "+self.data.channels[k].unit).lower() for t in query.split())]
+                keys[side]=values;lst.delete(0,"end")
+                for i,k in enumerate(values):
+                    ch=self.data.channels[k];lst.insert("end",ch.label+("  ·  "+ch.unit if ch.unit else ""))
+                    if k in keep:lst.selection_set(i)
+        def transfer(side):
+            ids=[keys[side][i] for i in lists[side].curselection()]
+            if not ids:return
+            chosen=set(self.selected)
+            if side=="available":chosen.update(ids)
+            else:chosen.difference_update(ids)
+            self.set_graph_channels(chosen);refresh()
+        button(panes["available"],"Show on graph →",lambda:transfer("available"),True).pack(anchor="e",pady=(6,3))
+        button(panes["shown"],"← Hide from graph",lambda:transfer("shown")).pack(anchor="w",pady=(6,3))
+        lists["available"].bind("<Double-Button-1>",lambda e:transfer("available"))
+        lists["shown"].bind("<Double-Button-1>",lambda e:transfer("shown"))
+        search.trace_add("write",lambda *a:refresh());self.dialog_refresh=refresh;refresh();entry.focus_set()
+        # Keep the chooser keyboard accessible.
+        win.bind("<Escape>",lambda e:self.close_channel_dialog())
     def rebuild_channels(self):
         available=tuple(k for k in self.data.channels if k in self.data.columns)
         ordered=tuple(dict.fromkeys(k for k in (*PREFERRED,*available) if k in available))
         if ordered==self.choice_signature:return
         old=set(self.selected);self.selected=[k for k in ordered if k in old]
-        if not self.selected:self.selected=list(ordered[:6])
-        self.choice_signature=ordered;self.choices={}
+        if not self.selected and not self.selection_explicit:self.selected=list(ordered[:6])
+        self.choice_signature=ordered;self.choices={};self.parameter_labels={};self.parameter_rows={}
         for child in self.choice_body.winfo_children():child.destroy()
         if not ordered:text(self.choice_body,"No recorded channels",9,MUTED).pack(anchor="w",padx=5,pady=10)
-        for k in ordered:
-            ch=self.data.channels[k];var=tk.BooleanVar(master=self.win,value=k in self.selected);self.choices[k]=var
-            tk.Checkbutton(self.choice_body,text=ch.label,variable=var,command=self.choose,bg=PANEL,fg=ch.color,activebackground=PANEL,activeforeground=ch.color,selectcolor=CARD,anchor="w",font=(FONT,9)).pack(fill="x",padx=2,pady=2)
+        for i,k in enumerate(ordered):
+            ch=self.data.channels[k]
+            # Variables are internal graph selection state only: not visible controls.
+            self.choices[k]=tk.BooleanVar(master=self.win,value=k in self.selected)
+            row_bg=PANEL if i%2==0 else blend_color(PANEL,CARD,.38)
+            hover_bg=blend_color(row_bg,FG,.08)
+            row=frame(self.choice_body,row_bg);row.pack(fill="x",padx=2,pady=1)
+            val=text(row,"—",10,ch.color,row_bg,anchor="e");val.pack(side="right",padx=(3,7),pady=6);self.parameter_labels[k]=val
+            name=text(row,ch.label,9,ch.color,row_bg,anchor="w",justify="left",wraplength=156);name.pack(side="left",fill="x",expand=True,padx=(7,2),pady=6)
+            self.parameter_rows[k]=row
+            for widget in (row,name,val):
+                self.bind_parameter_context(widget,k)
+                widget.bind("<Enter>",lambda e,r=row,n=name,v=val,b=hover_bg:[x.configure(bg=b) for x in (r,n,v)])
+                widget.bind("<Leave>",lambda e,r=row,n=name,v=val,b=row_bg:[x.configure(bg=b) for x in (r,n,v)])
         self.rebuild_cards()
+        if self.dialog_refresh:self.dialog_refresh()
     def choose(self):
+        self.selection_explicit=True
         self.selected=[k for k,v in self.choices.items() if v.get()]
         self.rebuild_cards();self.draw()
     def rebuild_cards(self):
@@ -154,7 +302,7 @@ class LogViewer:
         if self.render_job is None and not self.closed:self.render_job=self.win.after_idle(self.draw)
     def draw(self):
         self.render_job=None
-        if self.closed:return
+        if self.closed or not self.visible:return
         c=self.canvas;c.delete("all");self.cursor_labels={};self.plot_rect=None
         n=len(self.selected);w=c.winfo_width();h=c.winfo_height()
         if w<100 or h<50:return
@@ -162,7 +310,7 @@ class LogViewer:
         self.range_label.config(text=f"{self.data.count:,} samples  ·  Duration {clock(self.data.duration)}  /  View {clock(self.start)} – {clock(self.end)}")
         if not n or not self.data.count:
             c.configure(scrollregion=(0,0,w,h))
-            c.create_text(w/2,h/2,text="No recorded samples yet\nPress LOG Start / Stop in the tuner, or open a recorded CSV." if not self.data.count else "Select channels to display.",fill=MUTED,font=(FONT,13),justify="center",width=w-35)
+            c.create_text(w/2,h/2,text="No recorded samples yet\nPress LOG Start / Stop in the tuner, or open a recorded CSV." if not self.data.count else "Right-click to choose graph channels.",fill=MUTED,font=(FONT,13),justify="center",width=w-35)
             self.draw_overview();self.update_cursor();return
         lane=max(86,(h-4)//n);left=70;right=w-96;total=lane*n
         if right<=left+50:return
@@ -217,6 +365,8 @@ class LogViewer:
     def update_cursor(self):
         i=self.data.nearest(self.cursor);t=self.data.times[i] if i is not None else None
         self.cursor_time.config(text=f"Cursor {clock(t)}" if t is not None else "Cursor —")
+        for key,val in self.parameter_labels.items():
+            ch=self.data.channels[key];v=self.data.columns[key][i] if i is not None else None;val.config(text=f"{fmt(v,ch.dp)} {ch.unit}")
         for key,card in self.cards.items():
             ch=self.data.channels[key];v=self.data.columns[key][i] if i is not None else None
             card.config(text=f"{fmt(v,ch.dp)} {ch.unit}")
@@ -283,10 +433,10 @@ class LogViewer:
                 self.data=value;self.current=False;self.record_ref=None;self.follow.set(False);self.follow_btn.config(state="disabled")
                 self.new_dataset()
             else:messagebox.showerror("Log import",value,parent=self.win)
-        if now-self.last_sync>=1:
+        if self.visible and now-self.last_sync>=1:
             self.last_sync=now;self.refresh_current()
             status="RECORDING" if self.app.recording else "STOPPED"
-            if not self.import_busy:self.notice.config(text=f"Current logger: {status}  ·  Click / drag cursor  ·  Wheel zoom  ·  Shift+wheel scroll  ·  Drag overview to pan")
+            if not self.import_busy:self.notice.config(text=f"Current logger: {status}  ·  Right-click parameters or graph to choose channels  ·  Click / drag cursor  ·  Wheel zoom  ·  Shift+wheel scroll  ·  Drag overview to pan")
         if self.playing:
             factor=float(self.speed.get().rstrip("×"))
             self.play_time=min(self.data.duration,self.play_time+(now-self.play_clock)*factor);self.play_clock=now;self.cursor=self.play_time

@@ -1,5 +1,6 @@
 """Time-based plotting and retained canvas items. Input samples are never modified."""
-from math import floor, isfinite
+from math import floor, isfinite, ceil
+from display_config import native_group, limits, scale_label, METRIC_BY_KEY, SERIES_BY_KEY
 
 def next_deadline(previous, now, interval):
     """Advance periodic clock without accumulating callback/render time or replaying missed frames."""
@@ -50,7 +51,7 @@ def series_paths(rows,series,end_time,seconds,rect):
     paths={}
     for key,_,scale,color in series:
         segments=[];points=[];previous=None
-        signed=key in ("stft","ltft","ign")
+        low,high=limits(key) or (0,scale)
         def flush():
             if len(points)>=2:
                 segments.append(tuple(v for p in _envelope(points,width) for v in p))
@@ -58,7 +59,7 @@ def series_paths(rows,series,end_time,seconds,rect):
             t=row["_t"];v=row.get(key)
             if not isinstance(v,(int,float)) or isinstance(v,bool) or not isfinite(v):
                 flush();points=[];previous=None;continue
-            frac=(v+scale)/(2*scale) if signed else v/scale
+            frac=(v-low)/(high-low)
             y=bottom-max(0,min(1,frac))*height
             if previous is not None and (t-previous[2]>3.5 or t<previous[2]):
                 flush();points=[];previous=None
@@ -73,27 +74,108 @@ def series_paths(rows,series,end_time,seconds,rect):
         paths[key]=segments
     return paths
 
+def group_layout(width,height,groups):
+    """Shared time axis, variable legend rows, minimum readable lane heights."""
+    columns=max(1,min(3,(max(160,width)-55)//205))
+    minima=[max(108,43+16*ceil(len(g["channels"])/columns)+55) for g in groups]
+    logical=max(height,sum(minima)+24);extra=max(0,logical-24-sum(minima))
+    result=[];y=5
+    for i,(g,minimum) in enumerate(zip(groups,minima)):
+        h=minimum+round(extra*(i+1)/len(groups))-round(extra*i/len(groups))
+        legend_rows=ceil(len(g["channels"])/columns)
+        result.append((y,y+22+16*legend_rows,y+h-5,columns));y+=h
+    return logical,result
+
 class RetainedPlot:
     """Reuse line items and axes; no delete/recreate per frame."""
     def __init__(self,canvas,line_color,muted,font):
         self.canvas=canvas;self.line_color=line_color;self.muted=muted;self.font=font
         self.size=None;self.rect=None;self.pool={};self.visible={};self.caption=None;self.caption_text=None
-        self.axis_rebuilds=0;self.created_lines=0
-    def prepare(self,w,h):
+        self.axis_rebuilds=0;self.created_lines=0;self.grouped=False;self.group_rects=[]
+    def prepare(self,w,h,series=(),stacked=False):
         if w<60 or h<40:return False
-        if self.size==(w,h):return True
-        self.size=(w,h);left=33;right=w-8;top=9;bottom=h-18
-        self.rect=(left,top,right,bottom)
+        self.grouped=False
+        # Avoid overlapping labels on cramped layouts. Overlay remains available.
+        self.stacked=bool(stacked and series and h>=len(series)*55+22 and w>=160)
+        key=(w,h,tuple(series) if self.stacked else None)
+        if self.size==key:return True
+        self.size=key;left=43 if self.stacked else 33;right=w-8;top=9;bottom=h-21
+        self.rect=(left,top,right,bottom);self.lane_rects={}
         c=self.canvas;c.delete("plot_axes");self.axis_rebuilds+=1
-        for i in range(5):
-            y=top+(bottom-top)*i/4
-            c.create_line(left,y,right,y,fill=self.line_color,tags=("plot_axes",))
-            c.create_text(left-4,y,text=str(100-i*25),anchor="e",fill=self.muted,font=self.font,tags=("plot_axes",))
-            x=left+(right-left)*i/4
-            c.create_line(x,top,x,bottom,fill=self.line_color,tags=("plot_axes",))
+        if self.stacked:
+            units={key:v[2] for key,v in METRIC_BY_KEY.items()}
+            lane=(bottom-top)/len(series)
+            for j,(key,name,scale,color) in enumerate(series):
+                low,scale=limits(key) or (0,scale)
+                a=top+j*lane;lt=a+19;lb=a+lane-5
+                self.lane_rects[key]=(left,lt,right,lb)
+                c.create_text(left,a,text=f"{name}  ·  {units.get(key,'')}",anchor="nw",fill=color,font=self.font,tags=("plot_axes",))
+                for i in range(3):
+                    y=lt+(lb-lt)*i/2
+                    c.create_line(left,y,right,y,fill=self.line_color,tags=("plot_axes",))
+                    c.create_text(left-4,y,text=f"{scale-(scale-low)*i/2:g}",anchor="e",fill=self.muted,font=self.font,tags=("plot_axes",))
+                for i in range(5):
+                    x=left+(right-left)*i/4
+                    c.create_line(x,lt,x,lb,fill=self.line_color,tags=("plot_axes",))
+        else:
+            for i in range(5):
+                y=top+(bottom-top)*i/4
+                c.create_line(left,y,right,y,fill=self.line_color,tags=("plot_axes",))
+                c.create_text(left-4,y,text=str(100-i*25),anchor="e",fill=self.muted,font=self.font,tags=("plot_axes",))
+                x=left+(right-left)*i/4
+                c.create_line(x,top,x,bottom,fill=self.line_color,tags=("plot_axes",))
         self.caption=c.create_text(right,bottom+10,text="",anchor="e",fill=self.muted,font=self.font,tags=("plot_axes",))
         self.caption_text=None;c.tag_lower("plot_axes")
         return True
+    def prepare_groups(self,w,h,groups):
+        if w<120 or h<40 or not groups:return False
+        logical,bands=group_layout(w,h,groups)
+        self.grouped=True;self.stacked=False
+        signature=(w,logical,"groups",tuple((g["name"],tuple(g["channels"])) for g in groups))
+        self.logical_height=logical
+        if self.size==signature:return True
+        self.size=signature;self.axis_rebuilds+=1
+        c=self.canvas;c.delete("plot_axes");left=43;right=w-8;self.rect=(left,5,right,logical-19)
+        self.group_rects=[];self.lane_rects={}
+        for j,(g,(y,top,bottom,cols)) in enumerate(zip(groups,bands)):
+            native=native_group(g["channels"]);first=g["channels"][0]
+            title=g["name"]
+            if len(title)>max(10,(w-70)//7):title=title[:max(9,(w-70)//7-1)]+"…"
+            unit=METRIC_BY_KEY[first][2] if native else "normalized %"
+            c.create_text(left,y,text=f"{title}  ·  {unit}",anchor="nw",fill=self.muted,font=self.font,tags=("plot_axes",))
+            for i,k in enumerate(g["channels"]):
+                name=SERIES_BY_KEY[k][1];color=SERIES_BY_KEY[k][3]
+                x=left+(i%cols)*(right-left)/cols
+                c.create_text(x,y+19+(i//cols)*16,text=f"{name} {scale_label(k)}",anchor="nw",fill=color,font=self.font,tags=("plot_axes",))
+            low,high=limits(first) if native else (0,100)
+            for i in range(3):
+                yy=top+(bottom-top)*i/2
+                c.create_line(left,yy,right,yy,fill=self.line_color,tags=("plot_axes",))
+                c.create_text(left-4,yy,text=f"{high-(high-low)*i/2:g}",anchor="e",fill=self.muted,font=self.font,tags=("plot_axes",))
+            for i in range(5):
+                xx=left+(right-left)*i/4;c.create_line(xx,top,xx,bottom,fill=self.line_color,tags=("plot_axes",))
+            self.group_rects.append((left,top,right,bottom,tuple(g["channels"])))
+        self.caption=c.create_text(right,logical-9,text="",anchor="e",fill=self.muted,font=self.font,tags=("plot_axes",))
+        self.caption_text=None;c.tag_lower("plot_axes")
+        return True
+    def project_groups(self,rows,end,seconds,visible=None):
+        """Project unique channels once; repeated channels use distinct retained items."""
+        selected=[(i,r) for i,r in enumerate(self.group_rects) if visible is None or r[3]>=visible[0]-20 and r[1]<=visible[1]+20]
+        unique=dict.fromkeys(k for _,r in selected for k in r[4])
+        left,_,right,_=self.rect
+        base=series_paths(rows,[SERIES_BY_KEY[k] for k in unique],end,seconds,(left,0,right,1))
+        paths={};colors={}
+        for j,(_,top,_,bottom,keys) in selected:
+            span=bottom-top
+            for k in keys:
+                token=f"g{j}:{k}";colors[token]=SERIES_BY_KEY[k][3]
+                paths[token]=[tuple(v if i%2==0 else top+v*span for i,v in enumerate(run)) for run in base[k]]
+        return paths,colors
+    def project(self,rows,series,end,seconds):
+        if not self.stacked:return series_paths(rows,series,end,seconds,self.rect)
+        paths={}
+        for signal in series:paths.update(series_paths(rows,[signal],end,seconds,self.lane_rects[signal[0]]))
+        return paths
     def render(self,paths,colors,caption):
         c=self.canvas
         for key in set(self.pool)|set(paths):

@@ -1,10 +1,11 @@
-"""Read-only J2534 04.04 OBD-II client. Sends Mode 01 only; no memory writes."""
+"""Read-only J2534 04.04 diagnostic client. Allowlisted Mode 01 and Honda Mode 22."""
 import ctypes as C
 import os
 import struct
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from can_parameters import STANDARD, HONDA, BITMAPS, profile_list
 
 CAN = 5
 EXTENDED = 0x100
@@ -30,6 +31,7 @@ TRANSPORTS = {
     "can11": Transport("CAN 11-bit / physical", 0x7E0, 0x7E8, False),
     "can11f": Transport("CAN 11-bit / functional", 0x7DF, 0x7E8, False),
     "can29": Transport("CAN 29-bit / physical", 0x18DA10F1, 0x18DAF110, True),
+    "can29_11": Transport("CAN 29-bit / DA11 physical", 0x18DA11F1, 0x18DAF111, True),
 }
 
 def make_msg(data, flags):
@@ -41,7 +43,7 @@ def make_msg(data, flags):
     return m
 
 def request_bytes(transport, pid):
-    if pid not in PID_DEFS and pid != 0:
+    if pid not in STANDARD and pid not in BITMAPS:
         raise ValueError("Only allowlisted Mode 01 PIDs are accepted")
     return struct.pack(">I", transport.tx) + bytes((2, 1, pid, 0, 0, 0, 0, 0))
 
@@ -65,27 +67,50 @@ def ab(b): return b[0] * 256 + b[1]
 def pct(b): return b[0] * 100 / 255
 def trim(b): return (b[0] - 128) * 100 / 128
 
-# key, expected length, decoder
-PID_DEFS = {
-    0x0C: ("rpm", 2, lambda b: ab(b)/4),
-    0x0B: ("map", 1, lambda b: b[0]),
-    0x11: ("tps", 1, pct),
-    0x0E: ("ign", 1, lambda b: b[0]/2-64),
-    0x06: ("stft", 1, trim),
-    0x07: ("ltft", 1, trim),
-    0x05: ("ect", 1, lambda b: b[0]-40),
-    0x0F: ("iat", 1, lambda b: b[0]-40),
-    0x10: ("maf", 2, lambda b: ab(b)/100),
-    0x0D: ("speed", 1, lambda b: b[0]),
-    0x04: ("load", 1, pct),
-    0x03: ("loop", 2, lambda b: {1:"OPEN", 2:"CLOSED", 4:"OPEN / LOAD", 8:"OPEN / FAULT", 16:"CLOSED / FAULT"}.get(b[0], "0x%02X"%b[0])),
-}
-
+# Compatibility interface for existing scripts and callers.
+PID_DEFS={pid:(q.fields[0].key,q.length,q.fields[0].decode) for pid,q in STANDARD.items()}
 def supported_pids(mask):
-    if mask is None or len(mask) != 4:
-        return list(PID_DEFS)
-    bits = int.from_bytes(mask,"big")
-    return [p for p in PID_DEFS if bits & (1 << (32-p)) or p == 0x0C]
+    if mask is None or len(mask)!=4:return [0x0C]
+    bits=int.from_bytes(mask,"big")
+    return [p for p in PID_DEFS if p<=32 and (bits&(1<<(32-p)) or p==0x0C)]
+
+def frame_data(m,transport):
+    if m.ProtocolID!=CAN or m.RxStatus&1 or not 5<=m.DataSize<=12:return None
+    b=bytes(m.Data[:m.DataSize])
+    if int.from_bytes(b[:4],"big")!=transport.rx or bool(m.RxStatus&EXTENDED)!=transport.extended:return None
+    return b[4:]
+
+class IsoTpResponse:
+    """Bounded classic CAN reassembly for one expected positive response.
+    Returns (payload,flow_control_needed); malformed streams cannot return partial data.
+    """
+    def __init__(self,prefix,max_length=4095):
+        self.prefix=bytes(prefix);self.max_length=max_length;self.buf=bytearray();self.total=0;self.seq=1;self.bad=False
+    def feed(self,b):
+        if not b or self.bad:return None,False
+        kind=b[0]>>4
+        if kind==0:
+            if self.total:return None,False
+            n=b[0]&15
+            if not 1<=n<=7 or len(b)<1+n:return None,False
+            val=bytes(b[1:1+n])
+            return (val if val.startswith(self.prefix) else None),False
+        if kind==1:
+            if self.total or len(b)!=8:return None,False
+            n=(b[0]&15)*256+b[1]
+            if not 7<n<=self.max_length or not b[2:].startswith(self.prefix):return None,False
+            self.total=n;self.buf.extend(b[2:]);return None,True
+        if kind==2 and self.total:
+            remain=self.total-len(self.buf)
+            if b[0]&15!=self.seq or len(b)<min(remain,7)+1:
+                self.bad=True;return None,False
+            self.buf.extend(b[1:]);self.seq=(self.seq+1)&15
+            if len(self.buf)>=self.total:return bytes(self.buf[:self.total]),False
+        return None,False
+
+def honda_transport(module):
+    if module not in {q.module for qs in HONDA.values() for q in qs}:raise ValueError("Unknown Honda reference module")
+    return Transport(f"Honda DA{module:02X}",0x18DA00F1|(module<<8),0x18DAF100|module,True)
 
 def driver_path():
     if os.name != "nt":
@@ -122,6 +147,7 @@ def driver_path():
 class J2534:
     def __init__(self, transport):
         self.t = transport
+        self.advertised=set();self.honda_queries={};self.filters=set()
         self.flags = EXTENDED if transport.extended else 0
         self.dev = C.c_uint32()
         self.ch = C.c_uint32()
@@ -147,10 +173,7 @@ class J2534:
             self.opened = True
             self.check("PassThruConnect",self.dll.PassThruConnect(self.dev,CAN,self.flags,500000,C.byref(self.ch)))
             self.connected = True
-            mask = make_msg(b"\xff"*4,self.flags)
-            pattern = make_msg(struct.pack(">I",transport.rx),self.flags)
-            filter_id = U()
-            self.check("PassThruStartMsgFilter",self.dll.PassThruStartMsgFilter(self.ch,PASS_FILTER,C.byref(mask),C.byref(pattern),None,C.byref(filter_id)))
+            self.add_filter(transport)
         except Exception:
             self.close()
             raise
@@ -172,19 +195,65 @@ class J2534:
                 try: self.dll.PassThruClose(self.dev)
                 finally: self.opened = False
 
-    def read_pid(self,pid,expected,timeout=.22):
-        m = make_msg(request_bytes(self.t,pid),self.flags)
-        count = C.c_uint32(1)
+    def add_filter(self,t):
+        identity=(t.rx,t.extended)
+        if identity in self.filters:return
+        flags=EXTENDED if t.extended else 0
+        mask=make_msg(b"\xff"*4,flags);pattern=make_msg(struct.pack(">I",t.rx),flags);filter_id=C.c_uint32()
+        self.check("PassThruStartMsgFilter",self.dll.PassThruStartMsgFilter(self.ch,PASS_FILTER,C.byref(mask),C.byref(pattern),None,C.byref(filter_id)))
+        self.filters.add(identity)
+
+    def set_advertised(self,pids):
+        self.advertised={p for p in pids if type(p) is int and 1<=p<=255 and p not in BITMAPS}
+
+    def configure_honda(self,profiles):
+        self.honda_queries={}
+        if profiles and not self.t.extended:
+            raise ValueError("Honda candidate profiles require the CAN 29-bit connection.")
+        for profile in profile_list(profiles):
+            for q in HONDA[profile]:
+                self.add_filter(honda_transport(q.module));self.honda_queries[(q.module,q.code)]=q
+
+    def _send(self,t,can_id,payload):
+        m=make_msg(struct.pack(">I",can_id)+bytes(payload),EXTENDED if t.extended else 0)
+        count=C.c_uint32(1)
         self.check("PassThruWriteMsgs",self.dll.PassThruWriteMsgs(self.ch,C.byref(m),C.byref(count),100))
-        if count.value != 1: raise OSError("CAN request not transmitted")
-        until = time.monotonic()+timeout
+        if count.value!=1:raise OSError("CAN frame not transmitted")
+
+    def _exchange(self,t,request,prefix,timeout):
+        # Request must be a single-frame Mode 01 or allowlisted Mode 22.
+        self._send(t,t.tx,bytes((len(request),))+request+b"\x00"*(7-len(request)))
+        until=time.monotonic()+timeout;decoder=IsoTpResponse(prefix)
         while time.monotonic()<until:
-            rx = Msg(); count = C.c_uint32(1)
-            ms=max(1,min(40,int((until-time.monotonic())*1000)))
-            rc = self.dll.PassThruReadMsgs(self.ch,C.byref(rx),C.byref(count),ms)
-            if rc not in (0,TIMEOUT,EMPTY): self.check("PassThruReadMsgs",rc)
-            if count.value == 1 and rc in (0,TIMEOUT):
-                result = parse_reply(rx,self.t,pid,expected)
-                if result is not None: return result
-            if rc == EMPTY: time.sleep(.005)
+            rx=Msg();count=C.c_uint32(1)
+            ms=max(1,min(20,int((until-time.monotonic())*1000)))
+            rc=self.dll.PassThruReadMsgs(self.ch,C.byref(rx),C.byref(count),ms)
+            if rc not in (0,TIMEOUT,EMPTY):self.check("PassThruReadMsgs",rc)
+            if count.value==1 and rc in (0,TIMEOUT):
+                frame=frame_data(rx,t)
+                if frame:
+                    if frame[0]>>4==0 and len(frame)>=4 and frame[1:3]==bytes((0x7F,request[0])):
+                        if frame[3]!=0x78:return None
+                    payload,flow=decoder.feed(frame)
+                    if flow:
+                        # Functional 7DF request, physical ECM 7E8 answer -> physical 7E0 FC.
+                        tx=0x7E0 if t.tx==0x7DF else t.tx
+                        self._send(t,tx,b"\x30\x00\x00\x00\x00\x00\x00\x00")
+                    if decoder.bad:return None
+                    if payload is not None:return payload[len(prefix):]
+            if rc==EMPTY:time.sleep(.002)
         return None
+
+    def read_pid(self,pid,expected,timeout=.22):
+        request_bytes(self.t,pid)  # preserve allowlist; bitmap queries allowed
+        b=self._exchange(self.t,bytes((1,pid)),bytes((0x41,pid)),timeout)
+        return b[:expected] if b is not None and len(b)>=expected else None
+
+    def read_advertised(self,pid,timeout=.18):
+        if pid not in self.advertised:raise ValueError("PID not advertised by this ECM")
+        return self._exchange(self.t,bytes((1,pid)),bytes((0x41,pid)),timeout)
+
+    def read_honda(self,module,did,timeout=.25):
+        if (module,did) not in self.honda_queries:raise ValueError("Honda DID not enabled")
+        code=did.to_bytes(2,"big")
+        return self._exchange(honda_transport(module),b"\x22"+code,b"\x62"+code,timeout)

@@ -70,6 +70,22 @@ class PlotTests(unittest.TestCase):
         renderer.render({"rpm":[(33,20,40,50)]},{"rpm":"#f00"},"Live")
         self.assertEqual(c.items[item][1]["state"],"normal")
         self.assertEqual(renderer.pool["rpm"][0],item)
+    def test_stacked_axes_retained(self):
+        renderer=RetainedPlot(FakeCanvas(),"#ccc","#999",None)
+        series=((*S[0],),("ign","Ignition",64,"#aaf"))
+        self.assertTrue(renderer.prepare(400,500,series,True))
+        self.assertTrue(renderer.stacked)
+        a,b=renderer.lane_rects["rpm"],renderer.lane_rects["ign"]
+        self.assertLess(a[3],b[1])
+        rows=[{"_t":1,"rpm":4000,"ign":0},{"_t":2,"rpm":4000,"ign":0}]
+        paths=renderer.project(rows,series,2,2)
+        self.assertAlmostEqual(paths["rpm"][0][1],(a[1]+a[3])/2)
+        self.assertAlmostEqual(paths["ign"][0][1],(b[1]+b[3])/2)
+        renderer.render(paths,{"rpm":"#f00","ign":"#aaf"},"Live")
+        renderer.prepare(400,500,series,True)
+        self.assertEqual(renderer.axis_rebuilds,1)
+        self.assertTrue(renderer.prepare(400,70,series,True))
+        self.assertFalse(renderer.stacked)
     def test_settings(self):
         self.assertEqual(appearance.normalize({})["plot_fps"],60)
         self.assertEqual(appearance.normalize({"plot_fps":30,"plot_window_s":20})["plot_window_s"],20)

@@ -18,6 +18,7 @@ RX_ID=0x7E8
 CHUNK=256
 READ_DELAY=.02
 ID_REQUEST=b"\x09\x04"
+CVN_REQUEST=b"\x09\x06"
 RPM_REQUEST=b"\x01\x0c"
 SPEED_REQUEST=b"\x01\x0d"
 
@@ -27,7 +28,7 @@ def rom_request(address,length):
     return b"\x23\x24"+struct.pack(">IH",address,length)
 
 def validate_request(payload):
-    if payload in (ID_REQUEST,RPM_REQUEST,SPEED_REQUEST):return
+    if payload in (ID_REQUEST,CVN_REQUEST,RPM_REQUEST,SPEED_REQUEST):return
     if len(payload)==8 and payload[:2]==b"\x23\x24":
         addr,n=struct.unpack(">IH",payload[2:])
         if rom_request(addr,n)==payload:return
@@ -77,12 +78,27 @@ class IsoReadPort:
             try:self.dll.PassThruGetLastError(buf)
             except Exception:pass
             raise OSError(f"{name}: 0x{rc:02X} {buf.value.decode('ascii','replace')}")
-    def close(self):
+    def voltage(self):
+        if not self.opened:return {"status":"UNAVAILABLE"}
+        fn=getattr(self.dll,"PassThruIoctl",None)
+        if fn is None:return {"status":"UNAVAILABLE"}
+        fn.argtypes=[C.c_uint32,C.c_uint32,C.c_void_p,C.c_void_p];fn.restype=C.c_int32
+        mv=C.c_uint32()
         try:
-            if self.connected:self.dll.PassThruDisconnect(self.ch)
-        finally:
-            self.connected=False
-            if self.opened:self.dll.PassThruClose(self.dev);self.opened=False
+            self.check("READ_VBATT",fn(self.dev,3,None,C.byref(mv)))
+            return {"status":"SAMPLED","millivolts":mv.value,"continuous_supervision":False} if 0<mv.value<100000 else {"status":"INVALID"}
+        except (OSError,ValueError) as e:return {"status":"UNAVAILABLE","error":str(e)}
+    def close(self):
+        errors=[]
+        if self.connected:
+            try:self.check("PassThruDisconnect",self.dll.PassThruDisconnect(self.ch))
+            except Exception as e:errors.append(str(e))
+            finally:self.connected=False
+        if self.opened:
+            try:self.check("PassThruClose",self.dll.PassThruClose(self.dev))
+            except Exception as e:errors.append(str(e))
+            finally:self.opened=False
+        if errors:raise OSError("J2534 CLOSE FAILED: "+"; ".join(errors))
     def exchange(self,payload):
         validate_request(payload)
         m=msg(struct.pack(">I",TX_ID)+payload);n=C.c_uint32(1)
@@ -110,6 +126,30 @@ def read_block(port,addr,n):
     if len(response)!=n+1 or response[0]!=0x63:raise OSError("Invalid or short memory response; no partial BIN saved")
     return response[1:]
 
+class ReadTrace:
+    def __init__(self,port):self.port=port;self.first=[];self.tail=[];self.count=0
+    def exchange(self,p):
+        validate_request(p);start=time.monotonic();row={"request":p.hex().upper()}
+        try:
+            v=self.port.exchange(p);row.update(response=v.hex().upper() if len(v)<=36 else None,sha256=sha(v),length=len(v));return v
+        except Exception as e:row["error"]=str(e);raise
+        finally:
+            row["ms"]=round((time.monotonic()-start)*1000,2);self.count+=1
+            if len(self.first)<12:self.first.append(row)
+            else:self.tail=(self.tail+[row])[-16:]
+    def snapshot(self):return {"count":self.count,"first":self.first,"recent":self.tail}
+def parse_cvns(data):
+    if len(data)<3 or data[:2]!=b"\x49\x06" or not 1<=data[2]<=8 or len(data)!=3+4*data[2]:raise ValueError("Unexpected CVN format")
+    return [data[3+i*4:7+i*4].hex().upper() for i in range(data[2])]
+def identify(port,reference):
+    profile=get_profile(reference);stationary(port)
+    ids=parse_cal_ids(port.exchange(ID_REQUEST))
+    if ids!=[profile.cal_id]:raise ValueError("CALID mismatch: "+str(ids))
+    report={"status":"CALID_MATCH_ONLY","calibration_ids":ids,"profile":profile.key,"flash_authorized":False}
+    try:report["cvn"]={"status":"OBSERVED_ONLY","values":parse_cvns(port.exchange(CVN_REQUEST))}
+    except (OSError,ValueError) as e:report["cvn"]={"status":"UNAVAILABLE","error":str(e)}
+    return report
+
 def probe(port,reference):
     p=get_profile(reference)
     stationary(port)
@@ -135,11 +175,13 @@ def capture_full(port,reference,stop=None,progress=lambda stage,n,total:None):
             if len(buf)%0x1000==0:progress(f"Read pass {number}",len(buf),ROM_SIZE)
             if stop.wait(READ_DELAY):raise InterruptedError("Read cancelled. No partial file saved.")
         stationary(port)
+        probe(port,reference)
         return bytes(buf)
     first=pass_read(1);second=pass_read(2)
+    if stop.is_set():raise InterruptedError("Read cancelled; no backup saved")
     if first!=second:raise ValueError("Independent readbacks differ. No verified backup saved.")
-    report.update(status="TWO_READS_MATCH",sha256=sha(first),bytes=len(first),exact_stock_match=first==reference,
+    report.update(status="TWO_READS_MATCH",pass_count=2,reads_equal=True,sha256=sha(first),bytes=len(first),exact_stock_match=first==reference,
                   preflight=inspect(reference,first),flash_write_verified=False,recovery_verified=False)
-    if not report["preflight"]["checks"]["boot_identical"] or not report["preflight"]["checks"]["calibration_id_identical"]:
+    if not all(report["preflight"]["checks"][k] for k in ("boot_identical","calibration_id_identical","header_identical_except_sum8","reference_sum8_valid")):
         raise ValueError("Readbacks match each other but protected reference mismatch; no backup saved.")
     return first,report

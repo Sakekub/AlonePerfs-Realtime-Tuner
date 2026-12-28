@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime
 import csv, math, re
 from pathlib import Path
+from can_parameters import ALL_FIELDS
 
 @dataclass(frozen=True)
 class Channel:
@@ -31,7 +32,18 @@ CHANNELS={
     "lambda2":Channel("Lambda bank 2","λ","#6cb8d4",3),
     "afr":Channel("Air/fuel ratio","AFR","#d9a7f2",2),
     "knock":Channel("Knock retard","°","#ef9a8a"),
+    "lambda_target":Channel("Target Lambda","λ","#96af63",3),
+    "oil_pressure":Channel("Oil pressure","kPa","#eaa14e"),
+    "oil_temp":Channel("Oil temperature","°C","#f0ad80"),
+    "egt":Channel("Exhaust gas temperature","°C","#d97d80",0),
+    "ethanol":Channel("Ethanol content","%","#b4b9f4"),
+    "torque_nm":Channel("Dyno torque","Nm","#ffac66"),
+    "power_kw":Channel("Dyno power","kW","#7bd4bf"),
+    "power_hp":Channel("Dyno power","hp","#81cfde"),
+    "dyno_rpm":Channel("Dyno RPM","rpm","#90a4fa",0),
 }
+for _k,_f in ALL_FIELDS.items():
+    if _k!="loop":CHANNELS.setdefault(_k,Channel(_f.label,_f.unit,_f.color,_f.dp))
 PREFERRED=("rpm","tps","map","ign","fuel_pressure","injector_duty","injector_pw","lambda","lambda2","afr","stft","ltft")
 ALIASES={
     "enginespeed":"rpm","enginerpm":"rpm","enginespeedrpm":"rpm",
@@ -45,7 +57,7 @@ ALIASES={
     "coolanttemperature":"ect","intaketemperature":"iat","vehiclespeed":"speed",
 }
 MAX_ROWS=250_000
-MAX_CHANNELS=32
+MAX_CHANNELS=256
 MAX_FILE=100*1024*1024
 
 def numeric(value):
@@ -80,7 +92,8 @@ class LogData:
     @property
     def source(self):
         if self.sources=={"simulation"}:return "Simulation"
-        if self.sources=={"ecu_obd"}:return "OBD-II read-only"
+        if any(s.startswith("simulation") for s in self.sources):return "Simulation / derived or mixed"
+        if self.sources=={"ecu_obd"}:return "CAN read-only / Honda REF" if any(k.startswith("h_") for k in self.columns) else "OBD-II read-only"
         if self.sources:return "Mixed / imported sources"
         return "Imported / unlabelled"
     def append(self,row,t):

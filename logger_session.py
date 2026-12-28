@@ -1,95 +1,117 @@
-"""Read-only background J2534 polling; shared by desktop and legacy preview."""
+"""Read-only CAN acquisition and discovery. One outstanding request at a time."""
 import threading
 from collections import deque
 import time
-from datetime import datetime, timezone
-from j2534 import J2534, TRANSPORTS, PID_DEFS, supported_pids
+from datetime import datetime,timezone
+from j2534 import J2534,TRANSPORTS
+from can_parameters import STANDARD,HONDA,Query,discover,profile_list
 
-# One Mode 01 transaction at a time; targets are not guaranteed ECU rates.
-# Roughly 80–100 requests/s maximum aggregate when the ECU responds instantly.
-PERIOD = {0x0C:.04,0x0B:.04,0x11:.07,0x0E:.10,0x06:.30,0x07:.50,
-          0x05:1.0,0x0F:1.0,0x10:.20,0x0D:.25,0x04:.20,0x03:.50}
-MIN_REQUEST_GAP=.01
+MIN_REQUEST_GAP=.012
 class Session:
     def __init__(self):
-        self.lock=threading.Lock()
-        self.stop=threading.Event()
-        self.worker=None
-        self.last_ui=time.monotonic()
-        self.state={"phase":"idle","message":"Not connected","data":{},"raw":{},"seq":0,"transport":"","time":None,"rates":{},"sample_key":None,"received_at":{}}
+        self.lock=threading.Lock();self.stop=threading.Event();self.worker=None
+        self.last_ui=time.monotonic();self.events=deque(maxlen=3000);self.dropped=0
+        self.state={"phase":"idle","message":"Not connected","data":{},"raw":{},"seq":0,"transport":"","time":None,"rates":{},"sample_key":None,"received_at":{},"inventory":{},"bitmap_pages":{},"profiles":[],"dropped":0}
     def update(self,**kwargs):
-        with self.lock: self.state.update(kwargs)
+        with self.lock:self.state.update(kwargs)
     def snapshot(self):
+        with self.lock:self.last_ui=time.monotonic();return dict(self.state)
+    def drain_samples(self):
         with self.lock:
-            self.last_ui=time.monotonic()
-            return dict(self.state)
-    def start(self,key):
-        if key not in TRANSPORTS: raise ValueError("Unsupported transport")
+            events=list(self.events);self.events.clear();return events
+    def start(self,key,profiles=()):
+        if key not in TRANSPORTS:raise ValueError("Unsupported transport")
+        profiles=profile_list(profiles)
+        if profiles and not TRANSPORTS[key].extended:raise ValueError("Honda reference modules require CAN 29-bit. Select can29 or disable profiles.")
         with self.lock:
-            if self.worker and self.worker.is_alive(): raise ValueError("Stop current connection first")
-            self.stop.clear()
-            self.last_ui=time.monotonic()
-            self.state.update(phase="connecting",message="Opening Openport 2.0...",data={},raw={},seq=0,time=None,rates={},sample_key=None,received_at={},transport=TRANSPORTS[key].label)
-            self.worker=threading.Thread(target=self.run,args=(key,),daemon=True)
-            self.worker.start()
+            if self.worker and self.worker.is_alive():raise ValueError("Stop current connection first")
+            self.stop.clear();self.last_ui=time.monotonic();self.events.clear();self.dropped=0
+            self.state.update(phase="connecting",message="Opening Openport 2.0…",data={},raw={},seq=0,time=None,rates={},sample_key=None,received_at={},transport=TRANSPORTS[key].label,inventory={},bitmap_pages={},profiles=profiles,dropped=0)
+            self.worker=threading.Thread(target=self.run,args=(key,profiles),daemon=True);self.worker.start()
     def disconnect(self):
         with self.lock:
             if self.worker and self.worker.is_alive():
-                self.stop.set()
-                self.state.update(phase="stopping",message="Closing J2534 connection...",data={},raw={},rates={},received_at={},sample_key=None)
-            else:
-                self.state.update(phase="idle",message="Not connected",data={},raw={},rates={},received_at={},sample_key=None)
-    def run(self,key):
-        port=None
-        error=None
+                self.stop.set();self.state.update(phase="stopping",message="Closing J2534 connection…",data={},raw={},rates={},received_at={},sample_key=None)
+            else:self.state.update(phase="idle",message="Not connected",data={},raw={},rates={},received_at={},sample_key=None)
+    def run(self,key,profiles=()):
+        port=None;error=None
         try:
             port=J2534(TRANSPORTS[key])
-            if self.stop.is_set(): return
+            if self.stop.is_set():return
             rpm=port.read_pid(0x0C,2)
-            if rpm is None: raise OSError("No RPM reply from ECM. Check ignition, OBD wiring and CAN profile. Close HDS/WinOLS logger first.")
-            pid_mask=port.read_pid(0x00,4)
-            pids=supported_pids(pid_mask)
-            self.update(phase="live",message="ECM responding to Mode 01 (READ ONLY)",driver=port.path)
-            seq=0; misses=0
-            origin=time.monotonic()
-            due={pid:origin for pid in pids}
-            vals={};raw={};received={};times={name:deque(maxlen=120) for name,_,_ in PID_DEFS.values()}
+            if rpm is None:raise OSError("No RPM reply from ECM. Verify ignition, wiring and CAN profile; close HDS/WinOLS first.")
+            self.update(message="Discovering supported Mode 01 PID pages…")
+            pids,pages=discover(port.read_pid,self.stop.is_set);pids.add(0x0C)
+            if self.stop.is_set():return
+            if hasattr(port,"set_advertised"):port.set_advertised(pids)
+            if profiles:port.configure_honda(profiles)
+            queries=[STANDARD.get(pid,Query(1,pid,0,(),5)) for pid in sorted(pids)]
+            queries.extend(q for profile in profiles for q in HONDA[profile])
+            byid={q.id:q for q in queries};expiry={f.key:max(3.5,2.5*q.period) for q in queries for f in q.fields};origin=time.monotonic()
+            due={q.id:origin for q in queries}
+            vals={};raw={};received={};raw_received={};times={f.key:deque(maxlen=120) for q in queries for f in q.fields};misses=0;seq=0
+            inventory={q.id:{"request":q.id,"source":"Honda reference" if q.service==0x22 else "OBD-II","status":"Reference / pending" if q.service==0x22 else "Advertised" if q.code in pids and pages else "RPM probe","fields":[f.key for f in q.fields],"raw":"","received_at":None,"misses":0} for q in queries}
+            rpm_id=STANDARD[0x0C].id
+            self.update(phase="live",message=f"CAN read-only • {len(pids)} PIDs • {len(queries)-len(pids)} Honda reference requests",driver=port.path,inventory=inventory,bitmap_pages=pages)
             while not self.stop.is_set():
                 tick=time.monotonic()
-                with self.lock: idle_ui=tick-self.last_ui
-                if idle_ui>15: raise OSError("Dashboard inactive for 15 seconds; connection closed.")
-                pid=min(due,key=due.get)
-                if due[pid]>tick:
-                    self.stop.wait(min(.05,due[pid]-tick));continue
-                name,n,decoder=PID_DEFS[pid]
-                b=port.read_pid(pid,n)
+                with self.lock:idle_ui=tick-self.last_ui
+                if idle_ui>15:raise OSError("Dashboard inactive for 15 seconds; connection closed.")
+                ready=[k for k,d in due.items() if d<=tick]
+                if not ready:self.stop.wait(min(.05,max(0,min(due.values())-tick)));continue
+                # RPM stays responsive; others ordered by normalized lateness so slower
+                # requests eventually run rather than starving behind the fast set.
+                if rpm_id in ready and tick-due[rpm_id]>.12:q=byid[rpm_id]
+                else:q=byid[max(ready,key=lambda k:(tick-due[k])/max(.2,byid[k].period))]
+                if q.service==0x22:b=port.read_honda(q.module,q.code)
+                elif q.fields:
+                    # Preserve full OBD payload when supported; compatible with existing mock.
+                    b=port.read_advertised(q.code) if hasattr(port,"read_advertised") else port.read_pid(q.code,q.length)
+                else:b=port.read_advertised(q.code)
                 now=time.monotonic()
                 if self.stop.is_set():break
-                due[pid]=now+(PERIOD[pid] if b is not None else max(PERIOD[pid],.40 if pid==0x0C else 1.5))
-                if pid==0x0C:
-                    misses=misses+1 if b is None else 0
+                valid=b is not None and len(b)>=max(1,q.length)
+                decoded=q.decode(b) if valid else {}
+                prev=inventory[q.id]
+                fail=0 if valid else prev["misses"]+1
+                due[q.id]=now+(q.period if valid else min(20,max(.4 if q.id==rpm_id else 1.5,q.period)*2**min(3,fail-1)))
+                if q.id==rpm_id:
+                    misses=0 if valid else misses+1
                     if misses>=3:raise OSError("ECM RPM response lost; connection closed.")
+                raw_id="raw_"+q.id.lower()
                 if b is not None:
-                    vals[name]=decoder(b);raw[name]=b.hex().upper();received[name]=now;times[name].append(now)
-                else:
-                    vals.pop(name,None);raw.pop(name,None);received.pop(name,None);times[name].clear()
+                    raw[raw_id]=b.hex().upper();raw_received[raw_id]=now
+                else:raw.pop(raw_id,None);raw_received.pop(raw_id,None)
+                for f in q.fields:
+                    k=f.key
+                    if k in decoded:
+                        vals[k]=decoded[k];received[k]=now;raw[k]=b.hex().upper();times[k].append(now)
+                    else:vals.pop(k,None);received.pop(k,None);raw.pop(k,None);times[k].clear()
+                # Explicit per-signal expiry: do not display stale values as live.
                 for old,t in list(received.items()):
-                    if now-t>3.5:vals.pop(old,None);raw.pop(old,None);received.pop(old,None);times[old].clear()
+                    if now-t>expiry[old]:vals.pop(old,None);received.pop(old,None);raw.pop(old,None);times[old].clear()
+                for old,t in list(raw_received.items()):
+                    if now-t>12:raw.pop(old,None);raw_received.pop(old,None)
+                status=("Reference / received" if q.service==0x22 else "Received") if valid else ("Short reply" if b is not None else "No reply")
+                if valid and not q.fields:status="Raw only"
+                inventory={**inventory,q.id:{**prev,"status":status,"raw":b.hex().upper() if b is not None else "","received_at":now if valid else None,"misses":fail}}
                 rates={}
-                for k,q in times.items():
-                    while q and q[0]<now-3:q.popleft()
-                    if len(q)>1 and q[-1]>q[0] and now-q[-1]<max(.3,2*(q[-1]-q[0])/(len(q)-1)):
-                        rates[k]=(len(q)-1)/(q[-1]-q[0])
-                seq+=1
-                self.update(data=dict(vals),raw=dict(raw),rates=rates,received_at=dict(received),sample_key=name if b is not None else None,seq=seq,time=datetime.now(timezone.utc).isoformat(),message="ECM responding • READ ONLY" if "rpm" in vals else "Waiting for RPM reply")
+                for k,buf in times.items():
+                    while buf and buf[0]<now-5:buf.popleft()
+                    if len(buf)>1 and buf[-1]>buf[0] and now-buf[-1]<max(.3,2*(buf[-1]-buf[0])/(len(buf)-1)):rates[k]=(len(buf)-1)/(buf[-1]-buf[0])
+                seq+=1;stamp=datetime.now(timezone.utc).isoformat()
+                # Keep complete raw request response on its own event (not resampling).
+                # UI may process multiple events in one tick.
+                event={"_t":now,"stamp":stamp,"data":dict(vals),"raw":dict(raw),"sample_request":q.id,"sample_fields":tuple(decoded),"response_raw":b.hex().upper() if b is not None else "","received_at":dict(received)}
+                with self.lock:
+                    if len(self.events)==self.events.maxlen:self.dropped+=1
+                    self.events.append(event)
+                    self.state.update(data=dict(vals),raw=dict(raw),rates=rates,received_at=dict(received),sample_key=next(iter(decoded),None),seq=seq,time=stamp,inventory=inventory,dropped=self.dropped)
                 self.stop.wait(max(0,MIN_REQUEST_GAP-(time.monotonic()-tick)))
-        except Exception as e:
-            error=str(e)
+        except Exception as e:error=str(e)
         finally:
             if port:
-                try: port.close()
+                try:port.close()
                 except Exception as e:
-                    if not error: error=str(e)
-            self.update(phase="error" if error and not self.stop.is_set() else "idle",
-                        message=error if error and not self.stop.is_set() else "Disconnected",data={},raw={},rates={},received_at={},sample_key=None,time=None)
-
+                    if not error:error=str(e)
+            self.update(phase="error" if error and not self.stop.is_set() else "idle",message=error if error and not self.stop.is_set() else "Disconnected",data={},raw={},rates={},received_at={},sample_key=None,time=None)

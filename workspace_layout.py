@@ -1,10 +1,17 @@
 """Validated, grid-snapped workspace geometry. Rectangles are x, y, width, height."""
 COLS,ROWS=24,12
 NAMES={"explorer":"Calibration explorer","map":"Calibration table","telemetry":"Telemetry","graph":"Datalog graph"}
-MIN={"explorer":(3,3),"map":(10,4),"telemetry":(4,3),"graph":(8,3)}
+MIN={"explorer":(3,3),"map":(10,4),"telemetry":(4,2),"graph":(6,2)}
+PREVIOUS_TUNE_PRESET={"explorer":None,"map":[0,3,24,6],"telemetry":[0,0,24,3],"graph":[0,9,24,3]}
+V059_TUNE_PRESET={"explorer":None,"map":[0,2,24,8],"telemetry":[0,0,24,2],"graph":[0,10,24,2]}
+COMPACT_TUNE_PRESET={"explorer":[0,0,3,12],"map":[3,0,14,10],"telemetry":[3,10,14,2],"graph":[17,0,7,12]}
 PRESETS={
     "Tuning":{"explorer":[0,0,4,12],"map":[4,0,15,8],"telemetry":[19,0,5,12],"graph":[4,8,15,4]},
     "Datalog":{"explorer":[0,0,4,12],"map":[4,5,15,7],"telemetry":[19,0,5,12],"graph":[4,0,15,5]},
+    "Fuel":{k:(v[:] if v else None) for k,v in COMPACT_TUNE_PRESET.items()},
+    "Ignition":{k:(v[:] if v else None) for k,v in COMPACT_TUNE_PRESET.items()},
+    "Lambda":{k:(v[:] if v else None) for k,v in COMPACT_TUNE_PRESET.items()},
+    "Logging":{"explorer":None,"map":[0,0,24,12],"telemetry":None,"graph":None},
     "Dyno":{"explorer":None,"map":[0,3,14,9],"telemetry":[0,0,24,3],"graph":[14,3,10,9]},
     "Wide map":{"explorer":None,"map":[0,0,19,9],"telemetry":[19,0,5,12],"graph":[0,9,19,3]},
     "Full table":{"explorer":None,"map":[0,0,24,12],"telemetry":None,"graph":None},
@@ -75,14 +82,17 @@ def page_preferences(prefs,name):
     elif name in PRESETS:rects=normalize(PRESETS[name])
     else:rects=normalize(prefs["workspace_profiles"][name])
     return {**prefs,"active_page":name,"workspace":rects,"custom_workspace":saved,
-            "sidebar":True,"telemetry":True,"plot":True,"plot_position":"Bottom"}
+            "sidebar":True,"telemetry":True,"plot":True,"plot_position":"Bottom","runtime_collapsed":False,"datalog_collapsed":False,"explorer_collapsed":False}
 
 
 def collapse_explorer(layout):
+    return collapse_panel(layout,"explorer")
+
+def collapse_panel(layout,panel):
     """Hide the explorer temporarily, expanding abutting panes into its free space."""
     out=normalize(layout)
-    if not out or not out["explorer"]:return out
-    x,y,w,h=out["explorer"];out["explorer"]=None
+    if panel not in ("explorer","telemetry","graph") or not out or not out[panel]:return out
+    x,y,w,h=out[panel];out[panel]=None
     for key,r in list(out.items()):
         if r is None:continue
         a,b,c,d=r;expanded=None
