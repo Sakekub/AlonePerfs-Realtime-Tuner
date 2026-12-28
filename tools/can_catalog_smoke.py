@@ -22,6 +22,9 @@ def capture(win,file):
 try:
     pump();app.reset_demo("Stock Honda");app.switch_workspace("Ignition");pump()
     w=CanParameterWindow(app);pump();assert len(w.rows)==len(ALL_FIELDS)
+    assert app.transport.get()=="auto" and w.gear.get()=="Auto"
+    w.gear.set("CVT");w.set_gear();assert app.gear_override=="CVT"
+    w.mode.set("Honda core");pump();assert len(w.tree.get_children())==17
     w.mode.set("Honda reference");pump();assert len(w.tree.get_children())==37
     w.search.set("knock");pump();assert len(w.tree.get_children())==3
     w.search.set("");pump()
@@ -46,5 +49,5 @@ try:
     r=RuntimeDesigner(app);pump();assert any("Knock control" in name for name in r.channel_options)
     r.win.destroy();pump()
     assert not errors,errors
-    print("PASS: 139-channel catalog, searchable modern switches, Honda REF filters, group persistence, runtime, expanded CSV, integrated log viewer")
+    print("PASS: Honda catalog, searchable modern switches, Honda REF filters, group persistence, runtime, expanded CSV, integrated log viewer")
 finally:root.destroy()

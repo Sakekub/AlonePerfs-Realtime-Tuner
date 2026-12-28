@@ -115,6 +115,11 @@ std(0x5E,2,"fuel_rate","Engine fuel rate","L/h",2,0,3276.75,"Fuel",linear(n=2,m=
 std(0x61,1,"driver_torque_pct","Driver demand torque","%",0,-125,130,"Engine",linear(c=-125),.6)
 std(0x62,1,"actual_torque_pct","Actual engine torque","%",0,-125,130,"Engine",linear(c=-125),.6)
 std(0x63,2,"ref_torque","Reference torque","Nm",0,0,65535,"Engine",linear(n=2),3)
+# Retain only the engine channels used for Honda tuning. No generic raw polling.
+CORE_PIDS=frozenset((0x03,0x04,0x05,0x06,0x07,0x0B,0x0C,0x0D,0x0E,0x0F,0x10,0x11,0x33,0x34,0x42,0x44))
+# Pre-0.7 CSVs can still be read without exposing these requests on the bus.
+ARCHIVED_FIELDS={f.key:f for pid,q in STANDARD.items() if pid not in CORE_PIDS for f in q.fields}
+STANDARD={pid:q for pid,q in STANDARD.items() if pid in CORE_PIDS}
 # OEM: explicit modules, distinct channel keys to prevent mixing calibrations.
 HONDA={}
 PROFILES={"fd_da11":"Civic FD — DA11 reference","da10":"Civic / City — DA10 reference","da0e":"Civic 2012–13 — DA0E reference","at_da1d":"AT — DA1D reference","fuel_da60":"Fuel level — DA60 reference"}
@@ -156,11 +161,11 @@ def advertised(mask,base):
     if mask is None or len(mask)!=4:return set()
     bits=int.from_bytes(mask,"big")
     return {base+i for i in range(1,33) if base+i<=255 and bits&(1<<(32-i))}
-def discover(read,stop=lambda:False):
+def discover(read,stop=lambda:False,max_base=255):
     """Follow advertised bitmap continuation only; no blind scanning."""
     result=set();pages={}
     for base in BITMAPS:
-        if stop():break
+        if base>max_base or stop():break
         b=read(base,4)
         if b is None or len(b)!=4:break
         pages[base]=b.hex().upper()

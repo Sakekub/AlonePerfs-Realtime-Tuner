@@ -1,4 +1,6 @@
-"""Native embedded engineering workbench for AlonePerfs, entirely offline."""
+"""Native embedded engineering workbench for DidisTuningSuite, entirely offline."""
+from font_style import font_spec, table_spec
+from build_info import PRODUCT_NAME
 import csv, math, sys, tkinter as tk
 from tkinter import ttk,filedialog,messagebox,simpledialog
 from pathlib import Path
@@ -17,7 +19,7 @@ class EngineeringStudio:
         mast=tk.Frame(self.root,bg="#152a32");mast.pack(fill="x")
         left=tk.Frame(mast,bg="#152a32");left.pack(side="left",padx=18,pady=10)
         d.label(left,"ENGINEERING STUDIO",17,"#f2f8fa","#152a32").pack(anchor="w")
-        d.label(left,"ALONEPERFS   /   TRACK WORKBENCH",9,"#9fb9c4","#152a32").pack(anchor="w",pady=(3,0))
+        d.label(left,PRODUCT_NAME+"   /   TRACK WORKBENCH",9,"#9fb9c4","#152a32").pack(anchor="w",pady=(3,0))
         d.button(mast,"‹  Back to tune",self.close).pack(side="right",padx=14)
         d.label(mast,"OFFLINE ANALYSIS  ·  ECU WRITE LOCKED",9,"#ffbaa7","#152a32").pack(side="right",padx=10)
         tabs=d.frame(self.root,d.BG);tabs.pack(fill="x",padx=12,pady=(8,6));self.tab_buttons={}
@@ -87,10 +89,10 @@ class EngineeringStudio:
     def draw_grid(self,c,x,y,values,kind,hits=None):
         c.delete("all");w=max(50,min(95,(max(850,c.winfo_width())-75)//len(x)));h=35;left=65;top=45
         c.config(scrollregion=(0,0,left+len(x)*w+14,top+len(y)*h+15))
-        c.create_text(left,12,text="RPM →",anchor="w",fill=self.d.MUTED,font=(self.d.FONT,9))
-        for i,v in enumerate(x):c.create_text(left+(i+.5)*w,30,text=f"{v:g}",fill=self.d.MUTED,font=(self.d.MONO,9))
+        c.create_text(left,12,text="RPM →",anchor="w",fill=self.d.MUTED,font=font_spec(9))
+        for i,v in enumerate(x):c.create_text(left+(i+.5)*w,30,text=f"{v:g}",fill=self.d.MUTED,font=table_spec(9))
         for j,v in enumerate(y):
-            c.create_text(left-8,top+(j+.5)*h,text=f"{v:g}",anchor="e",fill=self.d.MUTED,font=(self.d.MONO,9))
+            c.create_text(left-8,top+(j+.5)*h,text=f"{v:g}",anchor="e",fill=self.d.MUTED,font=table_spec(9))
             for i in range(len(x)):
                 k=j*len(x)+i;v=values[k];a=left+i*w;b=top+j*h
                 if v is None:color=self.d.CARD;fg=self.d.MUTED;txt="—"
@@ -98,8 +100,8 @@ class EngineeringStudio:
                 elif kind=="knock":color="#ffc8a4" if v>0.2 else "#b9e5d5";fg="#273649";txt=f"{v:.2f}"
                 else:color="#f2a790" if v>2 else "#9ac7ec" if v< -2 else "#c3e4d8";fg="#17373b";txt=f"{v:+.2f}"
                 c.create_rectangle(a,b,a+w-1,b+h-1,fill=color,outline=self.d.PANEL)
-                c.create_text(a+w/2,b+(12 if hits is not None else h/2),text=txt,fill=fg,font=(self.d.MONO,10,"bold"))
-                if hits is not None:c.create_text(a+w/2,b+25,text=f"n={hits[k]}",fill=fg,font=(self.d.MONO,8))
+                c.create_text(a+w/2,b+(12 if hits is not None else h/2),text=txt,fill=fg,font=table_spec(10))
+                if hits is not None:c.create_text(a+w/2,b+25,text=f"n={hits[k]}",fill=fg,font=table_spec(8))
     def mixture(self):
         d=self.d;self.sourcebar(self.body)
         opts=d.frame(self.body,d.PANEL);opts.pack(fill="x",pady=(0,8),ipady=5)
@@ -214,7 +216,7 @@ class EngineeringStudio:
         rpm=data.columns.get("dyno_rpm") or data.columns.get("rpm")
         channels=[k for k in ("torque_nm","power_kw","power_hp") if k in data.columns]
         if not rpm or not channels:
-            c.create_text(w/2,h/2,text="Import RPM + measured dyno torque or power channels",fill=self.d.MUTED,font=(self.d.FONT,13));return
+            c.create_text(w/2,h/2,text="Import RPM + measured dyno torque or power channels",fill=self.d.MUTED,font=font_spec(13));return
         valid=[v for v in rpm if v is not None]
         if not valid:return
         lo,hi=min(valid),max(valid)
@@ -225,10 +227,10 @@ class EngineeringStudio:
             if not vs:continue
             vlo=min(0,min(vs));vhi=max(vs);vhi=max(vlo+1,vhi)
             color=CHANNELS[k].color
-            c.create_text(left,a-3,text=CHANNELS[k].label+" ("+CHANNELS[k].unit+")",fill=self.d.FG,anchor="sw",font=(self.d.FONT,10,"bold"))
+            c.create_text(left,a-3,text=CHANNELS[k].label+" ("+CHANNELS[k].unit+")",fill=self.d.FG,anchor="sw",font=font_spec(10))
             for z in range(4):
                 y=b-(b-a)*z/3;c.create_line(left,y,right,y,fill=self.d.LINE)
-                c.create_text(left-5,y,text=f"{vlo+(vhi-vlo)*z/3:.0f}",fill=self.d.MUTED,anchor="e",font=(self.d.MONO,9))
+                c.create_text(left-5,y,text=f"{vlo+(vhi-vlo)*z/3:.0f}",fill=self.d.MUTED,anchor="e",font=font_spec(9))
             # Render no more than two points per horizontal pixel, preserving peaks.
             buckets={}
             for x,v in zip(rpm,ys):
@@ -240,7 +242,7 @@ class EngineeringStudio:
             for x,v in (p for pair in buckets.values() for p in set(pair)):
                 xx=left+(x-lo)/(hi-lo)*(right-left);yy=b-(v-vlo)/(vhi-vlo)*(b-a)
                 c.create_oval(xx-1.3,yy-1.3,xx+1.3,yy+1.3,fill=color,outline="")
-        for j in range(6):c.create_text(left+(right-left)*j/5,h-14,text=f"{lo+(hi-lo)*j/5:.0f}",fill=self.d.MUTED,font=(self.d.MONO,9))
+        for j in range(6):c.create_text(left+(right-left)*j/5,h-14,text=f"{lo+(hi-lo)*j/5:.0f}",fill=self.d.MUTED,font=font_spec(9))
     def convert_afr(self):
         data=self.external if self.external and "afr" in self.external.columns else self.base
         if not data:raise ValueError("Import AFR CSV first")

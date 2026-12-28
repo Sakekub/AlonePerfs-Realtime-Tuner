@@ -1,10 +1,11 @@
-"""Read-only J2534 04.04 diagnostic client. Allowlisted Mode 01 and Honda Mode 22."""
+"""Read-only J2534 04.04 diagnostic client. Allowlisted Mode 01, CALID and Honda Mode 22."""
 import ctypes as C
 import os
 import struct
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from honda_scan import parse_calids
 from can_parameters import STANDARD, HONDA, BITMAPS, profile_list
 
 CAN = 5
@@ -204,7 +205,7 @@ class J2534:
         self.filters.add(identity)
 
     def set_advertised(self,pids):
-        self.advertised={p for p in pids if type(p) is int and 1<=p<=255 and p not in BITMAPS}
+        self.advertised={p for p in pids if type(p) is int and p in STANDARD}
 
     def configure_honda(self,profiles):
         self.honda_queries={}
@@ -221,7 +222,7 @@ class J2534:
         if count.value!=1:raise OSError("CAN frame not transmitted")
 
     def _exchange(self,t,request,prefix,timeout):
-        # Request must be a single-frame Mode 01 or allowlisted Mode 22.
+        # Request must be a single-frame Mode 01, Mode 09 or allowlisted Mode 22.
         self._send(t,t.tx,bytes((len(request),))+request+b"\x00"*(7-len(request)))
         until=time.monotonic()+timeout;decoder=IsoTpResponse(prefix)
         while time.monotonic()<until:
@@ -249,8 +250,14 @@ class J2534:
         b=self._exchange(self.t,bytes((1,pid)),bytes((0x41,pid)),timeout)
         return b[:expected] if b is not None and len(b)>=expected else None
 
+    def read_calids(self,stop):
+        if stop():return ()
+        mask=self._exchange(self.t,b"\x09\x00",b"\x49\x00",.25)
+        if not mask or len(mask)!=4 or not mask[0]&0x10 or stop():return ()
+        return parse_calids(self._exchange(self.t,b"\x09\x04",b"\x49\x04",.55))
+
     def read_advertised(self,pid,timeout=.18):
-        if pid not in self.advertised:raise ValueError("PID not advertised by this ECM")
+        if pid not in STANDARD or pid not in self.advertised:raise ValueError("PID not advertised by this ECM")
         return self._exchange(self.t,bytes((1,pid)),bytes((0x41,pid)),timeout)
 
     def read_honda(self,module,did,timeout=.25):

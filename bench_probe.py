@@ -142,7 +142,7 @@ def classify(samples):
             else "SCALAR_BASELINE_MATCH_ONLY")
 
 def run_interactive(bin_path=None, output=None):
-    print("\nAlonePerfs RNA Y330 / RB7 Z530 RAM Bench Probe | READ ONLY")
+    print("\nDidisTuningSuite RNA Y330 / RB7 Z530 RAM Bench Probe | READ ONLY")
     print("This is an experimental standard read-memory transport test, NOT live tuning.")
     print("Use only the identified ECU on a current-limited isolated bench, engine absent, outputs disconnected.")
     print("Close HDS, WinOLS logger and other J2534 applications. Do not run on a vehicle.")
@@ -182,7 +182,7 @@ def run_interactive(bin_path=None, output=None):
         if port:
             try: port.close()
             except OSError as e: report["close_error"] = str(e)
-    path = Path(output) if output else Path.home() / "Documents" / ("AlonePerfs_" + profile + "_RAM_" + datetime.now().strftime("%Y%m%d_%H%M%S")+".json")
+    path = Path(output) if output else Path.home() / "Documents" / ("DidisTuningSuite_" + profile + "_RAM_" + datetime.now().strftime("%Y%m%d_%H%M%S")+".json")
     path.parent.mkdir(parents=True, exist_ok=True)
     # Exclusively create, never replace an earlier test report.
     with path.open("x",encoding="utf-8") as f:

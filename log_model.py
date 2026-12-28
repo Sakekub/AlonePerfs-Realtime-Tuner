@@ -4,7 +4,8 @@ from dataclasses import dataclass
 from datetime import datetime
 import csv, math, re
 from pathlib import Path
-from can_parameters import ALL_FIELDS
+from can_parameters import ALL_FIELDS,ARCHIVED_FIELDS
+from display_config import SERIES_BY_KEY
 
 @dataclass(frozen=True)
 class Channel:
@@ -14,17 +15,17 @@ class Channel:
     dp:int=1
 
 CHANNELS={
-    "rpm":Channel("Engine speed","rpm","#a9b6ff",0),
-    "tps":Channel("Throttle position","%","#54e2b5"),
-    "map":Channel("Manifold pressure","kPa","#64ccff"),
-    "ign":Channel("Ignition timing","°","#ffb069"),
-    "stft":Channel("Short fuel trim","%","#e2a3f5"),
-    "ltft":Channel("Long fuel trim","%","#f3d37a"),
-    "ect":Channel("Coolant temperature","°C","#ff8c90",0),
-    "iat":Channel("Intake temperature","°C","#749af8",0),
-    "maf":Channel("Mass air flow","g/s","#81d6bd"),
-    "load":Channel("Engine load","%","#dbb5ff"),
-    "speed":Channel("Vehicle speed","km/h","#ffc889",0),
+    "rpm":Channel("Engine speed","rpm",SERIES_BY_KEY["rpm"][3],0),
+    "tps":Channel("Throttle position","%",SERIES_BY_KEY["tps"][3]),
+    "map":Channel("Manifold pressure","kPa",SERIES_BY_KEY["map"][3]),
+    "ign":Channel("Ignition timing","°",SERIES_BY_KEY["ign"][3]),
+    "stft":Channel("Short fuel trim","%",SERIES_BY_KEY["stft"][3]),
+    "ltft":Channel("Long fuel trim","%",SERIES_BY_KEY["ltft"][3]),
+    "ect":Channel("Coolant temperature","°C",SERIES_BY_KEY["ect"][3],0),
+    "iat":Channel("Intake temperature","°C",SERIES_BY_KEY["iat"][3],0),
+    "maf":Channel("Mass air flow","g/s",SERIES_BY_KEY["maf"][3]),
+    "load":Channel("Engine load","%",SERIES_BY_KEY["load"][3]),
+    "speed":Channel("Vehicle speed","km/h",SERIES_BY_KEY["speed"][3],0),
     "fuel_pressure":Channel("Fuel pressure","kPa","#e38cce"),
     "injector_duty":Channel("Injector duty cycle","%","#a7de76"),
     "injector_pw":Channel("Injector pulse width","ms","#e5ab70",3),
@@ -42,7 +43,7 @@ CHANNELS={
     "power_hp":Channel("Dyno power","hp","#81cfde"),
     "dyno_rpm":Channel("Dyno RPM","rpm","#90a4fa",0),
 }
-for _k,_f in ALL_FIELDS.items():
+for _k,_f in {**ARCHIVED_FIELDS,**ALL_FIELDS}.items():
     if _k!="loop":CHANNELS.setdefault(_k,Channel(_f.label,_f.unit,_f.color,_f.dp))
 PREFERRED=("rpm","tps","map","ign","fuel_pressure","injector_duty","injector_pw","lambda","lambda2","afr","stft","ltft")
 ALIASES={

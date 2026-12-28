@@ -1,4 +1,5 @@
 """Time-based plotting and retained canvas items. Input samples are never modified."""
+from font_style import font_spec
 from math import floor, isfinite, ceil
 from display_config import native_group, limits, scale_label, METRIC_BY_KEY, SERIES_BY_KEY
 
@@ -101,22 +102,34 @@ class RetainedPlot:
         if self.size==key:return True
         self.size=key;left=43 if self.stacked else 33;right=w-8;top=9;bottom=h-21
         self.rect=(left,top,right,bottom);self.lane_rects={}
+        self.readouts={};self.values={};self.cursor_lines=[]
         c=self.canvas;c.delete("plot_axes");self.axis_rebuilds+=1
         if self.stacked:
             units={key:v[2] for key,v in METRIC_BY_KEY.items()}
             lane=(bottom-top)/len(series)
             for j,(key,name,scale,color) in enumerate(series):
                 low,scale=limits(key) or (0,scale)
-                a=top+j*lane;lt=a+19;lb=a+lane-5
+                a=top+j*lane;room=lane>=98 and w>=270;lt=a+(34 if room else 19);lb=a+lane-8
                 self.lane_rects[key]=(left,lt,right,lb)
-                c.create_text(left,a,text=f"{name}  ·  {units.get(key,'')}",anchor="nw",fill=color,font=self.font,tags=("plot_axes",))
+                label=METRIC_BY_KEY[key][1] if room else name
+                if room:
+                    max_chars=max(8,(w-left-143)//9)
+                    if len(label)>max_chars:label=label[:max_chars-1]+"…"
+                    item=c.create_text(right,a+10,text="—",anchor="e",fill=color,font=font_spec(13),tags=("plot_axes",))
+                    self.readouts[key]=item
+                    c.create_line(left,a+5,left,a+16,width=3,capstyle="round",fill=color,tags=("plot_axes",))
+                else:label+=f"  ·  {units.get(key,'')}"
+                c.create_text(left+(8 if room else 0),a+10 if room else a,text=label,anchor="w" if room else "nw",fill=color,font=font_spec(12) if room else self.font,tags=("plot_axes",))
                 for i in range(3):
                     y=lt+(lb-lt)*i/2
                     c.create_line(left,y,right,y,fill=self.line_color,tags=("plot_axes",))
                     c.create_text(left-4,y,text=f"{scale-(scale-low)*i/2:g}",anchor="e",fill=self.muted,font=self.font,tags=("plot_axes",))
                 for i in range(5):
                     x=left+(right-left)*i/4
-                    c.create_line(x,lt,x,lb,fill=self.line_color,tags=("plot_axes",))
+                    c.create_line(x,lt,x,lb,dash=(2,4),fill=self.line_color,tags=("plot_axes",))
+                if room:
+                    item=c.create_line(left,lt,left,lb,fill=self.muted,dash=(5,3),state="hidden",tags=("plot_axes",))
+                    self.cursor_lines.append((item,lt,lb))
         else:
             for i in range(5):
                 y=top+(bottom-top)*i/4
@@ -127,6 +140,34 @@ class RetainedPlot:
         self.caption=c.create_text(right,bottom+10,text="",anchor="e",fill=self.muted,font=self.font,tags=("plot_axes",))
         self.caption_text=None;c.tag_lower("plot_axes")
         return True
+    def read_sample(self,rows,end,seconds,x=None):
+        """Show only real samples near the cursor. Never fill gaps from adjacent frames."""
+        if not self.stacked or not self.readouts:return ""
+        left,_,right,_=self.rect
+        hovering=x is not None and left<=x<=right
+        target=end-(right-x)*seconds/(right-left) if hovering else end
+        row=None
+        if rows:
+            row=min(rows,key=lambda r:abs(r["_t"]-target)) if hovering else rows[-1]
+            if row["_t"]<end-seconds or abs(row["_t"]-target)>.25:row=None
+        if hovering and row:x=right-(end-row["_t"])*(right-left)/seconds
+        if hovering or self.values.get("_hover"):
+            for item,top,bottom in self.cursor_lines:
+                if hovering:self.canvas.coords(item,x,top,x,bottom)
+                if hovering!=self.values.get("_hover"):
+                    self.canvas.itemconfigure(item,state="normal" if hovering else "hidden")
+        self.values["_hover"]=hovering
+        for key,item in self.readouts.items():
+            value=row.get(key) if row else None
+            unit,dp=METRIC_BY_KEY[key][2:]
+            valid=type(value) in (float,int) and isfinite(value)
+            label=f"{value:.{dp}f} {unit}".rstrip() if valid else "—"
+            if label!=self.values.get(key):
+                self.canvas.itemconfigure(item,text=label)
+                self.values[key]=label
+        if not hovering:return ""
+        return f"Cursor  −{end-row['_t']:.2f} s" if row else "Cursor  ·  No sample"
+
     def prepare_groups(self,w,h,groups):
         if w<120 or h<40 or not groups:return False
         logical,bands=group_layout(w,h,groups)

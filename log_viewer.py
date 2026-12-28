@@ -1,16 +1,20 @@
 """Non-modal desktop log analysis. Reads only captured data and CSV files."""
 import csv, queue, threading, time
+from font_style import font_spec, table_spec
+from build_info import PRODUCT_NAME
+from record_store import log_dir
 import tkinter as tk
 from tkinter import ttk,filedialog,messagebox
 from pathlib import Path
 from log_model import LogData,PREFERRED,view_range,pixel_runs
 from modern_ui import FlatButton,blend_color
+from font_style import heading as title_font, SPORT
 
 BG="#0b1421";PANEL="#132133";CARD="#1b2e42";GRID="#293c53";FG="#edf4fb";MUTED="#91a6bd";ACCENT="#45d5bc"
-FONT="Segoe UI";MONO="Consolas"
+FONT=SPORT;MONO=SPORT
 
 def text(parent,value="",size=10,color=None,bg=None,**kw):
-    return tk.Label(parent,text=value,fg=color or FG,bg=bg or PANEL,font=(FONT,size),**kw)
+    return tk.Label(parent,text=value,fg=color or FG,bg=bg or PANEL,font=font_spec(size),**kw)
 def frame(parent,bg=None,**kw):return tk.Frame(parent,bg=bg or PANEL,**kw)
 def button(parent,name,fn,primary=False):
     return FlatButton(parent,name,fn,ACCENT if primary else CARD,"#102235" if primary else FG,GRID,MUTED,FONT,10,primary)
@@ -22,9 +26,10 @@ def clock(sec):
 class LogViewer:
     """Review an independent snapshot or follow the recorded list. No live ECU commands."""
     def __init__(self,app):
-        global BG,PANEL,CARD,GRID,FG,MUTED,ACCENT
+        global BG,PANEL,CARD,GRID,FG,MUTED,ACCENT,FONT
+        FONT=SPORT
         if app.prefs.get("theme")=="Track Black":
-            BG,PANEL,CARD,GRID,FG,MUTED,ACCENT=("#000000","#101010","#191919","#35393d","#f2f6fa","#b3b8bf","#54dab4")
+            BG,PANEL,CARD,GRID,FG,MUTED,ACCENT=("#000000","#10151b","#1b232c","#2b3642","#eff5fa","#a2b3c6","#54dfc7")
         else:
             BG,PANEL,CARD,GRID,FG,MUTED,ACCENT=("#0b1421","#132133","#1b2e42","#293c53","#edf4fb","#91a6bd","#45d5bc")
         self.app=app;self.win=tk.Frame(app.body,bg=BG);self.win.place(relwidth=1,relheight=1);self.win.lift();self.visible=True
@@ -37,8 +42,8 @@ class LogViewer:
 
     def _widgets(self):
         mast=frame(self.win,BG);mast.pack(fill="x",padx=18,pady=(14,6))
-        brand=text(mast,"ALONEPERFS  /  LOG ANALYSIS",16,FG,BG);brand.config(font=(FONT,16,"bold"));brand.pack(side="left")
-        button(mast,"Back to tune",lambda:self.app.switch_workspace("Tuning")).pack(side="right",padx=(8,0))
+        brand=text(mast,"Log analysis",16,FG,BG);brand.config(font=title_font(FONT,18));brand.pack(side="left")
+        button(mast,"Back to tune",self.app.back_to_tune).pack(side="right",padx=(8,0))
         self.source=text(mast,"Recorded data",10,ACCENT,BG);self.source.pack(side="right")
         tools=frame(self.win);tools.pack(fill="x",padx=12,pady=(0,8))
         for name,fn,primary in (("Current log",self.load_current,True),("Open CSV",self.open_csv,False),
@@ -54,7 +59,7 @@ class LogViewer:
         content=frame(self.win,BG);content.pack(fill="both",expand=True,padx=12)
         sidebar=frame(content);sidebar.pack(side="right",fill="y",padx=(8,0));sidebar.config(width=288);sidebar.pack_propagate(False)
         title=frame(sidebar);title.pack(fill="x",padx=10,pady=(12,8))
-        heading=text(title,"PARAMETERS",11,ACCENT);heading.pack(side="left")
+        heading=text(title,"PARAMETERS",11,ACCENT);heading.config(font=title_font(FONT,12));heading.pack(side="left")
         value_head=text(title,"Value",9,MUTED);value_head.pack(side="right")
         for widget in (title,heading,value_head):self.bind_parameter_context(widget)
         self.choice_canvas=tk.Canvas(sidebar,bg=PANEL,bd=0,highlightthickness=0,width=164)
@@ -115,11 +120,11 @@ class LogViewer:
                 except tk.TclError:pass
         if getattr(self.app,"log_viewer",None) is self:self.app.log_viewer=None
         self.win.destroy()
-        if navigate and self.app.prefs.get("active_page")=="Logging":self.app.switch_workspace("Tuning")
+        if navigate and self.app.prefs.get("active_page")=="Logging":self.app.back_to_tune()
 
     def open_csv(self):
         if self.import_busy:return
-        path=filedialog.askopenfilename(parent=self.win,filetypes=[("Datalog CSV","*.csv"),("All files","*.*")])
+        path=filedialog.askopenfilename(parent=self.win,initialdir=str(log_dir()) if log_dir().is_dir() else "",filetypes=[("Datalog CSV","*.csv"),("All files","*.*")])
         if not path:return
         self.import_busy=True;self.notice.config(text="Reading CSV…")
         self.follow.set(False);self.stop_play()
@@ -169,7 +174,7 @@ class LogViewer:
         if self.parameter_menu is not None:
             try:self.parameter_menu.destroy()
             except tk.TclError:pass
-        menu=tk.Menu(self.win,tearoff=False,bg=CARD,fg=FG,activebackground=ACCENT,activeforeground=BG,disabledforeground=MUTED,font=(FONT,10),borderwidth=1,relief="flat")
+        menu=tk.Menu(self.win,tearoff=False,bg=CARD,fg=FG,activebackground=ACCENT,activeforeground=BG,disabledforeground=MUTED,font=font_spec(10),borderwidth=1,relief="flat")
         self.parameter_menu=menu
         if key in self.choices:
             ch=self.data.channels[key]
@@ -226,7 +231,7 @@ class LogViewer:
         search=tk.StringVar(master=win)
         finder=frame(win);finder.pack(fill="x",padx=12,pady=(0,8))
         text(finder,"Search",9,MUTED).pack(side="left",padx=8)
-        entry=tk.Entry(finder,textvariable=search,bg=CARD,fg=FG,insertbackground=FG,relief="flat",highlightthickness=1,highlightbackground=GRID,highlightcolor=ACCENT,font=(FONT,10));entry.pack(side="left",fill="x",expand=True,ipady=6)
+        entry=tk.Entry(finder,textvariable=search,bg=CARD,fg=FG,insertbackground=FG,relief="flat",highlightthickness=1,highlightbackground=GRID,highlightcolor=ACCENT,font=font_spec(10));entry.pack(side="left",fill="x",expand=True,ipady=6)
         footer=frame(win);footer.pack(fill="x",side="bottom",padx=12,pady=10)
         button(footer,"Done",self.close_channel_dialog,True).pack(side="right")
         body=frame(win);body.pack(fill="both",expand=True,padx=12)
@@ -235,7 +240,7 @@ class LogViewer:
             pane=frame(body);pane.pack(side="left",fill="both",expand=True,padx=4)
             panes[side]=pane;text(pane,title,10,FG).pack(anchor="w",padx=3,pady=5)
             box=frame(pane);box.pack(fill="both",expand=True)
-            lst=tk.Listbox(box,bg=CARD,fg=FG,selectbackground=ACCENT,selectforeground=BG,highlightthickness=0,relief="flat",exportselection=False,selectmode="extended",font=(FONT,10))
+            lst=tk.Listbox(box,bg=CARD,fg=FG,selectbackground=ACCENT,selectforeground=BG,highlightthickness=0,relief="flat",exportselection=False,selectmode="extended",font=font_spec(10))
             sb=ttk.Scrollbar(box,orient="vertical",command=lst.yview,style="Vertical.Modern.TScrollbar");sb.pack(side="right",fill="y")
             lst.configure(yscrollcommand=sb.set);lst.pack(side="left",fill="both",expand=True);lists[side]=lst
         def refresh():
@@ -277,8 +282,8 @@ class LogViewer:
             row_bg=PANEL if i%2==0 else blend_color(PANEL,CARD,.38)
             hover_bg=blend_color(row_bg,FG,.08)
             row=frame(self.choice_body,row_bg);row.pack(fill="x",padx=2,pady=1)
-            val=text(row,"—",10,ch.color,row_bg,anchor="e");val.pack(side="right",padx=(3,7),pady=6);self.parameter_labels[k]=val
-            name=text(row,ch.label,9,ch.color,row_bg,anchor="w",justify="left",wraplength=156);name.pack(side="left",fill="x",expand=True,padx=(7,2),pady=6)
+            val=text(row,"—",10,ch.color,row_bg,anchor="e");val.config(font=table_spec(12));val.pack(side="right",padx=(3,7),pady=6);self.parameter_labels[k]=val
+            name=text(row,ch.label,11,ch.color,row_bg,anchor="w",justify="left",wraplength=156);name.pack(side="left",fill="x",expand=True,padx=(7,2),pady=6)
             self.parameter_rows[k]=row
             for widget in (row,name,val):
                 self.bind_parameter_context(widget,k)
@@ -296,8 +301,8 @@ class LogViewer:
         for key in self.selected[:5]:
             ch=self.data.channels[key];card=frame(self.card_row,CARD);card.pack(side="left",fill="both",expand=True,padx=(0,6),ipady=2)
             tk.Frame(card,bg=ch.color,height=3).pack(fill="x")
-            text(card,ch.label,9,MUTED,CARD).pack(anchor="w",padx=10,pady=(5,0))
-            val=text(card,"— "+ch.unit,18,ch.color,CARD);val.config(font=(FONT,18,"bold"));val.pack(anchor="w",padx=10,pady=(0,6));self.cards[key]=val
+            text(card,ch.label,11,MUTED,CARD).pack(anchor="w",padx=10,pady=(5,0))
+            val=text(card,"— "+ch.unit,18,ch.color,CARD);val.config(font=title_font(FONT,20));val.pack(anchor="w",padx=10,pady=(0,6));self.cards[key]=val
     def mark_draw(self):
         if self.render_job is None and not self.closed:self.render_job=self.win.after_idle(self.draw)
     def draw(self):
@@ -310,22 +315,22 @@ class LogViewer:
         self.range_label.config(text=f"{self.data.count:,} samples  ·  Duration {clock(self.data.duration)}  /  View {clock(self.start)} – {clock(self.end)}")
         if not n or not self.data.count:
             c.configure(scrollregion=(0,0,w,h))
-            c.create_text(w/2,h/2,text="No recorded samples yet\nPress LOG Start / Stop in the tuner, or open a recorded CSV." if not self.data.count else "Right-click to choose graph channels.",fill=MUTED,font=(FONT,13),justify="center",width=w-35)
+            c.create_text(w/2,h/2,text="No recorded samples yet\nPress R to start recording or choose Open CSV." if not self.data.count else "Right-click to choose graph channels.",fill=MUTED,font=font_spec(13),justify="center",width=w-35)
             self.draw_overview();self.update_cursor();return
-        lane=max(86,(h-4)//n);left=70;right=w-96;total=lane*n
+        lane=max(98,(h-4)//n);left=70;right=w-96;total=lane*n
         if right<=left+50:return
         self.plot_rect=(left,right,total);c.configure(scrollregion=(0,0,w,total))
         for row,key in enumerate(self.selected):
-            ch=self.data.channels[key];y0=row*lane;yt=y0+26;yb=y0+lane-11
+            ch=self.data.channels[key];y0=row*lane;yt=y0+35;yb=y0+lane-11
             c.create_rectangle(0,y0,w,y0+lane-1,outline=GRID,fill=PANEL if row%2 else BG)
-            c.create_text(11,y0+8,text=ch.label+f"  [{ch.unit}]",anchor="nw",fill=ch.color,font=(FONT,10,"bold"))
+            c.create_text(11,y0+8,text=ch.label+f"  [{ch.unit}]",anchor="nw",fill=ch.color,font=title_font(FONT,11))
             stats=self.data.stats(key,self.start,self.end)
             if stats is None:
-                c.create_text(left+5,(yt+yb)/2,text="No samples in view",fill=MUTED,anchor="w",font=(FONT,9))
+                c.create_text(left+5,(yt+yb)/2,text="No samples in view",fill=MUTED,anchor="w",font=font_spec(9))
                 lo,hi=0.,1.
             else:
                 lo,hi,avg=stats
-                c.create_text(right,y0+9,text=f"MIN {fmt(lo,ch.dp)}    MAX {fmt(hi,ch.dp)}    AVG {fmt(avg,ch.dp)}",anchor="ne",fill=MUTED,font=(MONO,9))
+                c.create_text(right,y0+9,text=f"MIN {fmt(lo,ch.dp)}    MAX {fmt(hi,ch.dp)}    AVG {fmt(avg,ch.dp)}",anchor="ne",fill=MUTED,font=font_spec(9))
                 if hi==lo:
                     pad=max(abs(lo)*.05,0.1 if ch.dp else 1.)
                 else:pad=(hi-lo)*.05
@@ -333,7 +338,7 @@ class LogViewer:
             for j in range(3):
                 f=j/2;y=yb-f*(yb-yt)
                 c.create_line(left,y,right,y,fill=GRID)
-                c.create_text(left-5,y,text=fmt(lo+f*(hi-lo),ch.dp),anchor="e",fill=MUTED,font=(MONO,8))
+                c.create_text(left-5,y,text=fmt(lo+f*(hi-lo),ch.dp),anchor="e",fill=MUTED,font=font_spec(8))
             for j in range(9):
                 x=left+(right-left)*j/8;c.create_line(x,yt,x,yb,fill=GRID,dash=(2,4))
             if stats is not None:
@@ -341,7 +346,7 @@ class LogViewer:
                     if len(run)>1:c.create_line(*[v for pt in run for v in pt],fill=ch.color,width=1.5,tags="recorded_trace")
                     else:
                         x,y=run[0];c.create_oval(x-1.8,y-1.8,x+1.8,y+1.8,fill=ch.color,outline="",tags="recorded_trace")
-            self.cursor_labels[key]=c.create_text(right+8,(yt+yb)/2,text="—",anchor="w",fill=ch.color,font=(MONO,12,"bold"))
+            self.cursor_labels[key]=c.create_text(right+8,(yt+yb)/2,text="—",anchor="w",fill=ch.color,font=font_spec(12))
         self.cursor_line=c.create_line(left,0,left,total,fill=ACCENT,width=2,tags="cursor")
         self.draw_overview();self.update_cursor()
     def draw_overview(self):
@@ -360,7 +365,7 @@ class LogViewer:
         x0=left+self.start/total*(right-left);x1=left+min(1,self.end/total)*(right-left)
         c.create_rectangle(x0,6,x1,h-21,outline=ACCENT,width=2)
         for i in range(5):
-            x=left+(right-left)*i/4;c.create_text(x,h-10,text=clock(total*i/4)[:-4],fill=MUTED,font=(MONO,9))
+            x=left+(right-left)*i/4;c.create_text(x,h-10,text=clock(total*i/4)[:-4],fill=MUTED,font=font_spec(9))
         self.overview_cursor=c.create_line(left,6,left,h-21,fill="#ffffff",width=2)
     def update_cursor(self):
         i=self.data.nearest(self.cursor);t=self.data.times[i] if i is not None else None

@@ -1,4 +1,5 @@
 """File-local axis workbench. No implied address discoveries or ECU connections."""
+from font_style import font_spec
 import tkinter as tk
 from tkinter import filedialog,messagebox
 from pathlib import Path
@@ -32,7 +33,7 @@ def open_axes(app,offline=False):
     inputs={}
     for k,title in (("rpm","RPM axis"),("map","MAP absolute axis (kPa)")):
         d.label(w,f"{title} — {len(vals[k])} points",11,d.FG,d.BG).pack(anchor="w",padx=16)
-        t=tk.Text(w,width=66,height=4,bg=d.CARD,fg=d.FG,insertbackground=d.FG,relief="flat",font=(d.MONO,11),wrap="word");t.pack(fill="x",padx=16,pady=(4,10));t.insert("1.0",", ".join(f"{v:.12g}" for v in vals[k]));inputs[k]=t
+        t=tk.Text(w,width=66,height=4,bg=d.CARD,fg=d.FG,insertbackground=d.FG,relief="flat",font=font_spec(11),wrap="word");t.pack(fill="x",padx=16,pady=(4,10));t.insert("1.0",", ".join(f"{v:.12g}" for v in vals[k]));inputs[k]=t
     status=d.label(w,"Strictly ascending. Exact point count. No automatic resampling.",10,d.MUTED,d.BG,wraplength=530,justify="left");status.pack(anchor="w",padx=16,pady=4)
     def values():return {k:parse(t.get("1.0","end")) for k,t in inputs.items()}
     def apply():

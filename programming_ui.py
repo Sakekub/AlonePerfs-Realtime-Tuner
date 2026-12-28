@@ -1,4 +1,5 @@
 """Native reprogramming evidence workflow. No actual erase, write or recovery."""
+from font_style import font_spec
 import tkinter as tk
 from tkinter import filedialog,messagebox,ttk
 import threading,queue,json,sys
@@ -12,7 +13,7 @@ class ProgrammingWindow:
         d=sys.modules[type(app).__module__];self.app=app;self.d=d
         self.running=False;self.ref=None;self.target=None;self.profile=None;self.report={};self.q=queue.Queue();self.stop=threading.Event()
         self.backup=None;self.backup_provenance=None;self.saved=False;self.last=None;self.evidence=None;self.external=None;self.rehearsal=None;self.hardware_fault=getattr(app,"programming_hardware_fault",False)
-        self.win=tk.Toplevel(app.root);self.win.title("AlonePerfs · ECU Reprogramming");self.win.geometry("1120x790");self.win.minsize(1000,720)
+        self.win=tk.Toplevel(app.root);self.win.title("DidisTuningSuite · ECU Reprogramming");self.win.geometry("1120x790");self.win.minsize(1000,720)
         self.win.configure(bg=d.BG);self.win.transient(app.root);self.win.grab_set();self.win.protocol("WM_DELETE_WINDOW",self.close)
         mast=tk.Frame(self.win,bg="#152a32");mast.pack(fill="x")
         d.label(mast,"ECU REPROGRAMMING",17,"#f2f8fa","#152a32").pack(side="left",padx=18,pady=13)
@@ -33,7 +34,7 @@ class ProgrammingWindow:
         self.tree.tag_configure("blocked",foreground=d.RED);self.tree.pack(fill="both",expand=True,padx=9,pady=(0,8))
         right=d.frame(split,highlightthickness=1,highlightbackground=d.LINE);right.grid(row=0,column=1,sticky="nsew",padx=(4,0))
         d.label(right,"Readiness & evidence",13,d.FG).pack(anchor="w",padx=10,pady=8)
-        self.out=tk.Text(right,bg=d.CARD,fg=d.FG,font=(d.MONO,9),relief="flat",wrap="word",padx=10,pady=8,width=40,height=13)
+        self.out=tk.Text(right,bg=d.CARD,fg=d.FG,font=font_spec(9),relief="flat",wrap="word",padx=10,pady=8,width=40,height=13)
         sb=ttk.Scrollbar(right,orient="vertical",command=self.out.yview);self.out.config(yscrollcommand=sb.set);sb.pack(side="right",fill="y",pady=7);self.out.pack(fill="both",expand=True,padx=9,pady=(0,8));self.out.config(state="disabled")
         bottom=d.frame(self.win,d.BG);bottom.pack(fill="x",padx=18,pady=(0,10),before=split,side="bottom")
         self.progress=ttk.Progressbar(bottom,maximum=100);self.progress.pack(fill="x",pady=4)
@@ -111,7 +112,7 @@ class ProgrammingWindow:
                 integrity.pair(p,self.backup,{"status":"BACKUP_FILE_ONLY","source":self.backup_provenance,"sha256":f.sha(self.backup),"evidence":self.evidence,"recovery_verified":False});self.saved=True
             self.run_offline(work)
     def save_report(self):
-        p=filedialog.asksaveasfilename(parent=self.win,defaultextension=".json",initialfile="AlonePerfs_ECU_Evidence.json")
+        p=filedialog.asksaveasfilename(parent=self.win,defaultextension=".json",initialfile="DidisTuningSuite_ECU_Evidence.json")
         if p:self.run_offline(lambda:f.write_new(p,json.dumps({"preflight":self.report,"backup_source":self.backup_provenance,"saved":self.saved,"evidence":self.evidence,"external":self.external,"virtual":self.rehearsal,"flash_authorized":False,"recovery_authorized":False},indent=2).encode()))
     def simulate(self):
         choice=messagebox.askyesnocancel("Virtual rehearsal","YES: changed 4 KiB host chunks only.\nNO: copy entire image.\nCancel: stop.\nNo hardware or sector erase commands.",parent=self.win)

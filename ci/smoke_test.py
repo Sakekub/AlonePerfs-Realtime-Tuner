@@ -18,6 +18,8 @@ with tempfile.TemporaryDirectory() as d:
     assert out.is_file(),"No native GUI test report"
     data=json.loads(out.read_text(encoding="utf-8"));print(data)
     assert result.returncode==0 and data["pass_"] and data["native_window"] and not data["hardware_contacted"]
+    assert data["splash"]
+    assert len(list((exe.parent/"_internal"/"assets"/"fonts").glob("BarlowCondensed*.ttf")))==4
     assert data["map_count"]==10 and data["canvas_items"]>400
     assert data["keyboard_edit"] and data["interpolate"] and data["theme_switch"] and data["record_pause"]
     assert data["hidden_map_tools"] and data["interactive_3d"] and data["direct_panel_drag"] and data["trace_highlight"] and data["compact_status"]

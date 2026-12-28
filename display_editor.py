@@ -1,4 +1,5 @@
 """Native modal designers for display configuration only."""
+from font_style import font_spec, SPORT
 import tkinter as tk
 from tkinter import ttk,messagebox
 from copy import deepcopy
@@ -11,16 +12,16 @@ class Designer:
         self.app=app
         import appearance
         self.bg,self.panel,self.card,self.line,self.fg,self.muted,self.accent,self.teal,self.red=appearance.PALETTES[app.prefs["theme"]]
-        self.face=app.prefs["face"]
+        self.face=SPORT
         self.win=tk.Toplevel(app.root);self.win.title(title);self.win.geometry(geometry)
         self.win.configure(bg=self.bg);self.win.transient(app.root);self.win.grab_set()
         ww,hh=map(int,geometry.split("x"));x=max(0,app.root.winfo_rootx()+(app.root.winfo_width()-ww)//2);y=max(0,app.root.winfo_rooty()+(app.root.winfo_height()-hh)//2)
         self.win.geometry(f"{ww}x{hh}+{x}+{y}")
     def frame(self,p,**kw):return tk.Frame(p,bg=self.panel,**kw)
-    def label(self,p,text,size=10,color=None):return tk.Label(p,text=text,bg=p.cget("bg"),fg=color or self.fg,font=(self.face,size),anchor="w")
+    def label(self,p,text,size=10,color=None):return tk.Label(p,text=text,bg=p.cget("bg"),fg=color or self.fg,font=font_spec(size),anchor="w")
     def btn(self,p,text,fn,primary=False):return FlatButton(p,text,fn,self.accent if primary else self.card,"#ffffff" if primary else self.fg,self.line,self.muted,self.face,9,primary)
-    def entry(self,p,var):return tk.Entry(p,textvariable=var,bg=self.card,fg=self.fg,insertbackground=self.fg,relief="flat",font=(self.face,10))
-    def listbox(self,p,**kw):return tk.Listbox(p,bg=self.card,fg=self.fg,selectbackground=self.accent,selectforeground="#ffffff",highlightthickness=0,relief="flat",exportselection=False,font=(self.face,10),**kw)
+    def entry(self,p,var):return tk.Entry(p,textvariable=var,bg=self.card,fg=self.fg,insertbackground=self.fg,relief="flat",font=font_spec(10))
+    def listbox(self,p,**kw):return tk.Listbox(p,bg=self.card,fg=self.fg,selectbackground=self.accent,selectforeground="#ffffff",highlightthickness=0,relief="flat",exportselection=False,font=font_spec(10),**kw)
     def footer(self,apply):
         f=self.frame(self.win);f.pack(fill="x",side="bottom",padx=12,pady=10)
         self.btn(f,"Cancel",self.win.destroy).pack(side="right",padx=4)
@@ -40,7 +41,7 @@ class ChannelPicker:
         designer.label(top,"Search",9,designer.muted).pack(side="left",padx=(0,6))
         entry=designer.entry(top,self.search);entry.pack(side="left",fill="x",expand=True,ipady=4)
         entry.configure(highlightthickness=1,highlightbackground=designer.line,highlightcolor=designer.accent)
-        self.filterbox=ttk.Combobox(top,textvariable=self.filter,values=("Core","All","OBD-II","Honda reference","Received now","Selected"),state="readonly",width=17)
+        self.filterbox=ttk.Combobox(top,textvariable=self.filter,values=("Core","All","Honda core","Honda reference","Received now","Selected"),state="readonly",width=17)
         self.filterbox.pack(side="right",padx=(6,0))
         mid=designer.frame(self.host);mid.pack(fill="both",expand=True)
         self.canvas=tk.Canvas(mid,bg=designer.panel,bd=0,highlightthickness=0);self.canvas.pack(side="left",fill="both",expand=True)
@@ -76,7 +77,7 @@ class ChannelPicker:
         for k in self.keys:
             m=dc.METRIC_BY_KEY[k];f=ALL_FIELDS.get(k);honda=k.startswith("h_")
             if not query and mode=="Core" and k not in core:continue
-            if mode=="OBD-II" and honda or mode=="Honda reference" and not honda or mode=="Received now" and k not in received or mode=="Selected" and not self.vars[k].get():continue
+            if mode=="Honda core" and honda or mode=="Honda reference" and not honda or mode=="Received now" and k not in received or mode=="Selected" and not self.vars[k].get():continue
             searchable=" ".join((k,m[1],m[2],f.category if f else "",f.source if f else "",REQUEST_BY_FIELD.get(k,""))).lower()
             if query and not all(term in searchable for term in query.split()):continue
             self.visible.append(k)

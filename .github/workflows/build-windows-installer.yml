@@ -8,6 +8,8 @@ on:
       - '.github/workflows/build-windows-installer.yml'
       - 'installer/**'
       - 'ci/**'
+      - 'assets/fonts/**'
+      - 'tools/**'
       - 'ui/**'
       - '*.py'
       - 'test_ui_logic.js'
@@ -50,6 +52,9 @@ jobs:
       - name: CAN parameter catalog regression
         timeout-minutes: 2
         run: python -u tools/can_catalog_smoke.py
+      - name: Honda Auto Scan and local datalog regression
+        timeout-minutes: 2
+        run: python -u tools/honda_smoke.py
       - name: Log context-menu regression
         timeout-minutes: 2
         run: python -u tools/log_context_smoke.py
@@ -71,12 +76,13 @@ jobs:
           python -m pip install --disable-pip-version-check "pyinstaller==6.16.0"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           @"
-          VERSION = "0.6.5"
+          VERSION = "0.7.0"
           BUILD = $env:GITHUB_RUN_NUMBER
           ATTEMPT = $env:GITHUB_RUN_ATTEMPT
           DRAFT = False
+          PRODUCT_NAME = "DidisTuningSuite"
           "@ | Set-Content -Encoding ascii build_info.py
-          python -m PyInstaller --noconfirm --clean --onedir --windowed --name AlonePerfs_Realtime_Tuner desktop.py
+          python -m PyInstaller --noconfirm --clean --onedir --windowed --name AlonePerfs_Realtime_Tuner --add-data "assets/fonts;assets/fonts" desktop.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m PyInstaller --noconfirm --clean --onefile --windowed --name AlonePerfs_UpdateHelper update_worker.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -100,7 +106,7 @@ jobs:
       - name: Install and smoke-test
         shell: pwsh
         run: |
-          $setup = (Resolve-Path "release\AlonePerfs_Realtime_Tuner_v0.6_Setup_x86.exe").Path
+          $setup = (Resolve-Path "release\AlonePerfs_Realtime_Tuner_v0.7_Setup_x86.exe").Path
           $appdir = Join-Path $env:RUNNER_TEMP "AlonePerfs-tuner-test"
           $p = Start-Process -FilePath $setup -ArgumentList "/S /D=$appdir" -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "Setup failed: $($p.ExitCode)" }
@@ -122,10 +128,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = "v0.6.5-build.$env:GITHUB_RUN_NUMBER.$env:GITHUB_RUN_ATTEMPT"
-          $installer = "release/AlonePerfs_Realtime_Tuner_v0.6_Setup_x86.exe"
-          $notes = "Native Windows x86 v0.6.5. Track Black and Track Hybrid workspaces with compact Full HD tables, 2D/3D, Fuel/Ignition/Lambda pages, embedded Logging, customizable graph groups and runtime widgets. Log Analysis parameter list has no checkboxes: right-click to show/hide signals, choose channels, or hide all; cursor values remain visible. Read-only standard Mode 01 PID discovery and opt-in Honda reference fields (not hardware validated). Automatic update compatibility with v0.5.x, SHA-256 checked installer, tested silent install/uninstall and update helper. Experimental ECU read-only bench workflow; RAM/flash programming and hardware recovery remain locked. Unsigned bench prerelease; physical ECU and Tactrix hardware not tested."
-          gh release create $tag $installer "release/SHA256SUMS.txt" --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --title "AlonePerfs Realtime Tuner Desktop v0.6.5 x86 (Build $env:GITHUB_RUN_NUMBER)" --notes "$notes" --prerelease --draft
+          $tag = "v0.7.0-build.$env:GITHUB_RUN_NUMBER.$env:GITHUB_RUN_ATTEMPT"
+          $installer = "release/AlonePerfs_Realtime_Tuner_v0.7_Setup_x86.exe"
+          $notes = "DidisTuningSuite Windows x86. Startup splash, compact workspace, Honda Auto Scan via F3, supported engine channels, CALID software hints and local CSV autosave. Software hints cannot verify the fitted gearbox. Optional Honda reference profiles require HDS comparison. Unsigned read-only bench prerelease. No physical ECU or Tactrix testing. RAM writes, flashing and recovery stay locked. Legacy installer name retained for in-app updates."
+          gh release create $tag $installer "release/SHA256SUMS.txt" --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --title "DidisTuningSuite v0.7.0 x86 (Build $env:GITHUB_RUN_NUMBER)" --notes "$notes" --prerelease --draft
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $preview = Join-Path $env:RUNNER_TEMP "AlonePerfs_Studio_Preview.png"
           if (Test-Path $preview) {
@@ -141,7 +147,7 @@ jobs:
           New-Item -ItemType Directory -Force $verifyDir | Out-Null
           gh release download $tag --repo "$env:GITHUB_REPOSITORY" --pattern "*.exe" --pattern "SHA256SUMS.txt" --dir "$verifyDir"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $downloaded = Join-Path $verifyDir "AlonePerfs_Realtime_Tuner_v0.6_Setup_x86.exe"
+          $downloaded = Join-Path $verifyDir "AlonePerfs_Realtime_Tuner_v0.7_Setup_x86.exe"
           $sourceHash = (Get-FileHash -Algorithm SHA256 $installer).Hash
           $downloadHash = (Get-FileHash -Algorithm SHA256 $downloaded).Hash
           if ($downloadHash -ne $sourceHash) { throw "Uploaded installer checksum mismatch" }

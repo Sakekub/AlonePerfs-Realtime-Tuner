@@ -2,13 +2,14 @@
 import json, os, re, tempfile
 import workspace_layout
 import display_config
+from font_style import SPORT
 from can_parameters import profile_list
 from build_info import DRAFT
 from pathlib import Path
-DEFAULT = {"theme":"Track Black","accent":"#187db5","font":9,"face":"Segoe UI","heatmap":"Spectrum","sidebar":True,"telemetry":True,"plot":True,"plot_position":"Bottom","sidebar_width":208,"telemetry_width":300,"cell_font":9,"modern_chrome":True,"trace_color":"#F7FF36","trace_delay_ms":0,"trace_hold_ms":650,"trace_enabled":True,"workspace":None,"custom_workspace":None,"explorer_collapsed":False,"workspace_profiles":{},"telemetry_signals":["rpm","map","tps","ign","stft","ect","ltft","maf","iat","load","speed","loop"],"auto_update":True,"auto_install":False,"layout_revision":2,"runtime_style":"Hybrid","density":"Compact FHD","runtime_collapsed":False,"datalog_collapsed":False,"active_page":"Tuning","plot_fps":60,"plot_window_s":10,"cell_zoom":100,"graph_mode":"Auto","family_view":"Stack","graph_groups":display_config.DEFAULT_GROUPS,"runtime_tabs":display_config.DEFAULT_TABS,"runtime_tab":0,"honda_profiles":[]}
+DEFAULT = {"theme":"Track Black","accent":"#187db5","font":9,"face":SPORT,"heatmap":"Spectrum","sidebar":True,"telemetry":True,"plot":True,"plot_position":"Bottom","sidebar_width":208,"telemetry_width":300,"cell_font":11,"modern_chrome":True,"trace_color":"#F7FF36","trace_delay_ms":0,"trace_hold_ms":650,"trace_enabled":True,"workspace":None,"custom_workspace":None,"explorer_collapsed":False,"workspace_profiles":{},"telemetry_signals":["rpm","map","tps","ign","stft","ect","ltft","maf","iat","load","speed","loop"],"auto_update":True,"auto_install":False,"layout_revision":2,"runtime_style":"Hybrid","density":"Compact FHD","runtime_collapsed":False,"datalog_collapsed":False,"active_page":"Tuning","plot_fps":60,"plot_window_s":10,"cell_zoom":100,"graph_mode":"Auto","family_view":"Stack","graph_groups":display_config.DEFAULT_GROUPS,"runtime_tabs":display_config.DEFAULT_TABS,"runtime_tab":0,"honda_profiles":[]}
 PALETTES={
- "Track Black":("#000000","#101010","#191919","#35393d","#f2f6fa","#b3b8bf","#187db5","#54dab4","#ffa38f"),
- "Track Hybrid":("#101820","#202c38","#293a48","#405466","#f2f6fa","#a0b3c3","#187db5","#54dab4","#ffa38f"),
+ "Track Black":("#000000","#10151b","#1b232c","#2b3642","#eff5fa","#a2b3c6","#187db5","#54dfc7","#ff9985"),
+ "Track Hybrid":("#0b1119","#141e29","#202f3d","#304354","#f2f6fa","#a0b3c3","#187db5","#54dab4","#ffa38f"),
  "Light":("#e9eef5","#ffffff","#f3f6fa","#d7e0ec","#14263c","#596c82","#1676d2","#087c69","#b23c32"),
  "Soft Gray":("#dce1e7","#f2f4f7","#e3e8ee","#c4cdd8","#253347","#566478","#1676d2","#168173","#b23c32"),
  "Dark":("#101720","#1b2634","#233244","#3a4b60","#edf4fb","#a1b2c6","#f5ab57","#5bd1bf","#ff967f"),
@@ -19,7 +20,7 @@ def settings_path():
 
 def normalize(data):
     out=dict(DEFAULT)
-    for k,choices in {"theme":PALETTES,"heatmap":["Spectrum","Cool","Warm"],"plot_position":["Top","Bottom"],"runtime_style":["Parameter List","Hybrid","Custom"],"density":["Compact FHD","Comfort"],"graph_mode":["Auto","Stacked","Overlay","Groups"],"family_view":["2D","Stack","Split","3D"],"face":["Segoe UI","Arial","Tahoma"]}.items():
+    for k,choices in {"theme":PALETTES,"heatmap":["Spectrum","Cool","Warm"],"plot_position":["Top","Bottom"],"runtime_style":["Parameter List","Hybrid","Custom"],"density":["Compact FHD","Comfort"],"graph_mode":["Auto","Stacked","Overlay","Groups"],"family_view":["2D","Stack","Split","3D"]}.items():
         if data.get(k) in choices:out[k]=data[k]
     # Migrate the retired tile formats without changing saved channel choices.
     old_style={"Digital":"Parameter List","Compact":"Parameter List","Bar":"Hybrid"}

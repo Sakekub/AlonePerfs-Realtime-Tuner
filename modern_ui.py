@@ -1,6 +1,7 @@
 """Native Tk chrome and flat controls; no embedded web engine."""
 import tkinter as tk
 from tkinter import font as tkfont, ttk
+from font_style import SPORT, new_font
 import os, math
 from display_config import fraction,limits,SERIES_BY_KEY
 
@@ -10,9 +11,9 @@ def rounded(c,x1,y1,x2,y2,r,**kw):
 
 class FlatButton(tk.Canvas):
     compact=True
-    def __init__(self,parent,text,command,background,foreground,hover,disabled,face="Segoe UI",size=10,primary=False):
+    def __init__(self,parent,text,command,background,foreground,hover,disabled,face=SPORT,size=10,primary=False):
         self._text=text;self._command=command;self._state="normal";self._color=background;self._fg=foreground;self._hover=hover;self._disabled=disabled;self._inside=False;self._focus=False
-        self._font=tkfont.Font(family=face,size=size,weight="bold" if primary else "normal")
+        self._font=new_font(size,parent)
         super().__init__(parent,bg=parent.cget("bg"),bd=0,highlightthickness=0,width=max(28 if self.compact else 36,self._font.measure(text)+(16 if self.compact else 22)),height=max(26 if self.compact else 32,self._font.metrics("linespace")+(9 if self.compact else 13)),takefocus=True,cursor="hand2")
         self.bind("<Configure>",lambda e:self.paint());self.bind("<Enter>",lambda e:self.hover(True));self.bind("<Leave>",lambda e:self.hover(False))
         self.bind("<ButtonRelease-1>",self.invoke_event);self.bind("<Return>",self.invoke_event);self.bind("<space>",self.invoke_event)
@@ -55,12 +56,12 @@ def blend_color(base,accent,amount):
 
 class ChannelSwitch(tk.Canvas):
     """Native full-card toggle with a clear non-color state and keyboard focus."""
-    def __init__(self,parent,variable,title,detail,color,palette,face="Segoe UI"):
+    def __init__(self,parent,variable,title,detail,color,palette,face=SPORT):
         self.variable=variable;self.title=title;self.detail=detail;self.color=color
         self.bg,self.panel,self.card,self.line,self.fg,self.muted,self.accent,_,_=palette
         self.hovering=False;self.focused=False
-        self.title_font=tkfont.Font(family=face,size=10,weight="bold")
-        self.detail_font=tkfont.Font(family=face,size=9)
+        self.title_font=new_font(10,parent)
+        self.detail_font=new_font(9,parent)
         self.scale=max(.85,min(2.,float(parent.winfo_fpixels("1p"))/(96/72)))
         height=max(round(51*self.scale),self.title_font.metrics("linespace")+self.detail_font.metrics("linespace")+16)
         super().__init__(parent,bg=parent.cget("bg"),height=height,width=205,highlightthickness=0,bd=0,cursor="hand2",takefocus=True)
@@ -246,7 +247,7 @@ class _Metric:
 class RuntimeBoard(tk.Frame):
     """Flat Parameter List or Hybrid RPM + list. Native, retained Canvas items."""
     STYLES=("Parameter List","Hybrid","Custom")
-    def __init__(self,parent,signals,palette,face="Segoe UI",size=9,scroll_style="Modern.TScrollbar",style="Hybrid",custom_widgets=None):
+    def __init__(self,parent,signals,palette,face=SPORT,size=9,scroll_style="Modern.TScrollbar",style="Hybrid",custom_widgets=None):
         from ui_geometry import runtime_layout
         self.geometry_for=runtime_layout
         self.custom_widgets=list(custom_widgets or []);self.custom_items={}
@@ -259,7 +260,7 @@ class RuntimeBoard(tk.Frame):
         self.canvas.configure(yscrollcommand=self.scrollbar.set)
         self.canvas.pack(fill="both",expand=True,padx=(0,9))
         self.signals=list(signals);self.views={k:_Metric(self,k,self.fg) for k,*_ in signals}
-        self.items={};self.fonts={};self.rects={};self.bars={};self.face=face;self.size=size
+        self.items={};self.fonts={};self.rects={};self.bars={};self.face=SPORT;self.size=size
         self.style=style if style in self.STYLES else "Parameter List"
         self.scale=max(.85,min(2.,float(self.winfo_fpixels("1p"))/1.3333))
         self.canvas.bind("<Configure>",lambda e:self.paint())
@@ -268,7 +269,7 @@ class RuntimeBoard(tk.Frame):
         self.canvas.bind("<Button-5>",lambda e:self.canvas.yview_scroll(1,"units"))
     def _face(self,size,bold=False):
         key=(size,bold)
-        if key not in self.fonts:self.fonts[key]=tkfont.Font(family=self.face,size=size,weight="bold" if bold else "normal")
+        if key not in self.fonts:self.fonts[key]=new_font(size,self.canvas)
         return self.fonts[key]
     def fit_font(self,text,width,start,minimum=7,bold=False):
         for p in range(max(minimum,start),minimum-1,-1):
@@ -288,27 +289,33 @@ class RuntimeBoard(tk.Frame):
         signals={key:(name,unit,dp) for key,name,unit,dp in self.signals}
         for key,(x,y,ww,hh) in self.rects.items():
             name,unit,dp=signals[key];hero=self.style=="Hybrid" and key=="rpm"
-            color={"rpm":self.teal,"map":"#62cde4","tps":"#b6a3f4","ign":"#f0bb83"}.get(key,self.muted)
+            color=SERIES_BY_KEY[key][3] if key in SERIES_BY_KEY else self.teal
+            if int(self.panel[1:3],16)>160:color=blend_color(color,self.fg,.5)
             if hero:
-                c.create_rectangle(x+1,y+1,x+ww-1,y+hh-1,fill=self.bg,outline="")
+                self.rpm_tone=color
+                foundation=blend_color(self.bg,color,.055)
+                rounded(c,x+1,y+1,x+ww-1,y+hh-1,9,fill=foundation,outline=self.line)
                 label_font=self._face(max(8,self.size),True)
                 c.create_text(x+10,y+4,text="ENGINE SPEED",font=label_font,anchor="nw",fill=self.muted,tags=("metric_label",key))
-                if ww>230*self.scale:c.create_text(x+ww-10,y+4,text="0–9000 rpm",font=self._face(max(7,self.size-1)),anchor="ne",fill=self.muted)
+                if ww>230*self.scale:c.create_text(x+ww-10,y+4,text="0 – 9k",font=self._face(max(7,self.size-1)),anchor="ne",fill=self.muted)
                 unit_font=self._face(max(8,self.size))
                 unit_id=c.create_text(x+ww-10,y+hh-24,text=unit,anchor="se",font=unit_font,fill=self.muted,tags=("metric_unit",key))
                 val=c.create_text(x+10,y+hh-23,text="",anchor="sw",fill=color,tags=("metric_value",key))
-                c.create_line(x+10,y+hh-13,x+ww-10,y+hh-13,fill=self.line,width=4,capstyle="round")
-                self.bars[key]=c.create_line(x+10,y+hh-13,x+10,y+hh-13,fill=color,width=4,capstyle="round")
+                c.create_line(x+10,y+hh-13,x+ww-10,y+hh-13,fill=self.line,width=7,capstyle="round")
+                self.bars[key]=c.create_line(x+10,y+hh-13,x+10,y+hh-13,fill=color,width=7,capstyle="round")
+                for band in range(1,18):
+                    tick=x+10+(ww-20)*band/18
+                    c.create_line(tick,y+hh-18,tick,y+hh-8,width=2,fill=foundation)
                 self.items[key]=(val,unit_id,unit,True,max(18,ww-28-unit_font.measure(unit)))
             else:
                 # Flat rows: label left, value and unit flush right; no tile/card.
                 c.create_line(x+4,y+hh-1,x+ww-3,y+hh-1,fill=self.line)
                 c.create_line(x+4,y+7,x+4,y+hh-7,fill=color,width=2,capstyle="round")
-                unit_font=self._face(max(7,self.size-1))
+                unit_font=self._face(max(7,self.size))
                 unit_w=unit_font.measure(unit)+5 if unit else 0
                 value_w=max(round(54*self.scale),min(round(105*self.scale),int(ww*.43))-unit_w)
                 label_w=max(10,ww-25-value_w-unit_w)
-                lf=self.fit_font(name,label_w,self.size,7)
+                lf=self.fit_font(name,label_w,min(self.size+2,int(hh*.47/self.scale)),7)
                 shown=self.shorten(name,lf,label_w)
                 c.create_text(x+11,y+hh/2,text=shown,anchor="w",font=lf,fill=self.muted,tags=("metric_label",key))
                 unit_id=c.create_text(x+ww-7,y+hh/2,text=unit,anchor="e",font=unit_font,fill=self.muted,tags=("metric_unit",key))
@@ -392,9 +399,9 @@ class RuntimeBoard(tk.Frame):
             ft=self.fit_font(view.text,width,min(32,max(17,int(h*.30/self.scale))),8,True)
             size=int(ft.cget("size"))
             while size>8 and ft.metrics("linespace")>available:size-=1;ft=self._face(size,True)
-            fill=self.teal if view.text!="—" else self.muted
+            fill=self.rpm_tone if view.text!="—" else self.muted
         else:
-            ft=self.fit_font(view.text,width,max(10,self.size+1),7,True)
+            ft=self.fit_font(view.text,width,min(16,self.size+5,int(h*.49/self.scale)),7,True)
             fill=view.fg
         self.canvas.itemconfigure(val,text=view.text,fill=fill,font=ft)
         if hero:

@@ -19,8 +19,8 @@ class CanCatalogTests(unittest.TestCase):
         calls=[]
         self.assertEqual(discover(lambda p,n:(calls.append(p),None)[1]),(set(),{}));self.assertEqual(calls,[0])
     def test_all_catalog_keys_reachable(self):
-        self.assertEqual(len(ALL_FIELDS),139)
-        self.assertEqual(len(STANDARD),77)
+        self.assertEqual(len(ALL_FIELDS),54)
+        self.assertEqual(len(STANDARD),16)
         self.assertTrue(set(ALL_FIELDS)<=set(METRIC_BY_KEY))
         self.assertTrue(set(ALL_FIELDS)-{"loop"}<=set(SERIES_BY_KEY))
         self.assertAlmostEqual(fraction("o2_eq_i_1",1),.5)
@@ -66,7 +66,7 @@ class CanCatalogTests(unittest.TestCase):
         self.assertEqual(p["graph_groups"][0]["channels"],["battery_v",key]);self.assertEqual(p["runtime_tabs"][0]["widgets"],[widget(key)])
         d=LogData.from_records([{"_t":1,"source":"ecu_obd","battery_v":13.5,key:.99},{"_t":2,"source":"ecu_obd","battery_v":14,key:1.1}])
         self.assertEqual(d.columns[key],[.99,1.1]);self.assertIn("Honda REF",d.source)
-    def test_mock_discovery_raw_honda_all(self):
+    def test_mock_discovery_honda_only(self):
         class Fake:
             path="mock"
             def __init__(self,t):self.allowed=set();self.profiles=[];self.closed=False
@@ -83,17 +83,17 @@ class CanCatalogTests(unittest.TestCase):
                 if did!=0x2662:return None
                 b=bytearray(29);b[10]=128;b[28]=128;return bytes(b)
         with patch("logger_session.J2534",Fake):
-            s=Session();s.start("can29",["fd_da11"]);end=time.monotonic()+4
+            s=Session();s.start("can29_11",["fd_da11"]);end=time.monotonic()+4
             try:
                 collected=[]
                 while time.monotonic()<end:
                     state=s.snapshot();collected.extend(s.drain_samples())
-                    if any(e["sample_request"]=="0177" and e["response_raw"]=="1234567890AB" for e in collected) and "h_fd_da11_knock_control" in state["data"]:break
+                    if "battery_v" in state["data"] and "h_fd_da11_knock_control" in state["data"]:break
                     time.sleep(.015)
                 self.assertIn("battery_v",state["data"]);self.assertIn("h_fd_da11_knock_control",state["data"])
-                self.assertEqual(state["inventory"]["0177"]["status"],"Raw only")
-                self.assertEqual(len(state["bitmap_pages"]),4)
-                self.assertTrue(any(e["sample_request"]=="0177" and e["response_raw"]=="1234567890AB" for e in collected))
+                self.assertNotIn("0177",state["inventory"])
+                self.assertEqual(len(state["bitmap_pages"]),3)
+                self.assertFalse(any(e["sample_request"]=="0177" for e in collected))
             finally:s.disconnect();s.worker.join(2)
             self.assertEqual(s.snapshot()["phase"],"idle")
 if __name__=="__main__":unittest.main()

@@ -1,20 +1,20 @@
 Unicode true
 !include "MUI2.nsh"
-!define APP "AlonePerfs Realtime Tuner"
+!define APP "DidisTuningSuite"
 !define EXE "AlonePerfs_Realtime_Tuner.exe"
 !define ROOT ".."
 !define REGKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\AlonePerfsRealtimeTuner"
-Name "${APP} Desktop 0.6"
-OutFile "${ROOT}\release\AlonePerfs_Realtime_Tuner_v0.6_Setup_x86.exe"
+Name "${APP} Desktop 0.7"
+OutFile "${ROOT}\release\AlonePerfs_Realtime_Tuner_v0.7_Setup_x86.exe"
 InstallDir "$LOCALAPPDATA\Programs\AlonePerfs\Realtime Tuner"
 InstallDirRegKey HKCU "${REGKEY}" "InstallLocation"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
-VIProductVersion "0.6.5.0"
+VIProductVersion "0.7.0.0"
 VIAddVersionKey "ProductName" "${APP}"
 VIAddVersionKey "CompanyName" "AlonePerfs"
-VIAddVersionKey "FileDescription" "AlonePerfs Realtime Tuner setup"
-VIAddVersionKey "FileVersion" "0.6.5"
+VIAddVersionKey "FileDescription" "DidisTuningSuite setup"
+VIAddVersionKey "FileVersion" "0.7.0"
 VIAddVersionKey "LegalCopyright" "AlonePerfs"
 
 !define MUI_ABORTWARNING
@@ -33,7 +33,7 @@ Function .onInit
   SetShellVarContext current
 FunctionEnd
 
-Section "AlonePerfs Realtime Tuner (required)"
+Section "DidisTuningSuite (required)"
   SectionIn RO
   SetShellVarContext current
   SetOutPath "$INSTDIR"
@@ -41,14 +41,22 @@ Section "AlonePerfs Realtime Tuner (required)"
   RMDir "$INSTDIR\_internal\ui"
   File /r "${ROOT}\dist\AlonePerfs_Realtime_Tuner\*"
   File "${ROOT}\installer\README_INSTALL_TH.txt"
-  WriteUninstaller "$INSTDIR\Uninstall.exe"
-  CreateDirectory "$SMPROGRAMS\AlonePerfs Realtime Tuner"
-  CreateShortcut "$SMPROGRAMS\AlonePerfs Realtime Tuner\AlonePerfs Realtime Tuner.lnk" "$INSTDIR\${EXE}"
+  Delete "$SMPROGRAMS\AlonePerfs Realtime Tuner\AlonePerfs Realtime Tuner.lnk"
   Delete "$SMPROGRAMS\AlonePerfs Realtime Tuner\Y330 RAM Bench Probe (Read Only).lnk"
-  CreateShortcut "$SMPROGRAMS\AlonePerfs Realtime Tuner\RNA RB7 RAM Bench Probe (Read Only).lnk" "$INSTDIR\${EXE}" "--bench-probe"
-  CreateShortcut "$SMPROGRAMS\AlonePerfs Realtime Tuner\Uninstall.lnk" "$INSTDIR\Uninstall.exe"
+  Delete "$SMPROGRAMS\AlonePerfs Realtime Tuner\RNA RB7 RAM Bench Probe (Read Only).lnk"
+  Delete "$SMPROGRAMS\AlonePerfs Realtime Tuner\Uninstall.lnk"
+  RMDir "$SMPROGRAMS\AlonePerfs Realtime Tuner"
+  IfFileExists "$DESKTOP\AlonePerfs Realtime Tuner.lnk" 0 +3
+    CreateShortcut "$DESKTOP\DidisTuningSuite.lnk" "$INSTDIR\${EXE}"
+    Delete "$DESKTOP\AlonePerfs Realtime Tuner.lnk"
+  WriteUninstaller "$INSTDIR\Uninstall.exe"
+  CreateDirectory "$SMPROGRAMS\DidisTuningSuite"
+  CreateShortcut "$SMPROGRAMS\DidisTuningSuite\DidisTuningSuite.lnk" "$INSTDIR\${EXE}"
+  Delete "$SMPROGRAMS\DidisTuningSuite\Y330 RAM Bench Probe (Read Only).lnk"
+  CreateShortcut "$SMPROGRAMS\DidisTuningSuite\RNA RB7 RAM Bench Probe (Read Only).lnk" "$INSTDIR\${EXE}" "--bench-probe"
+  CreateShortcut "$SMPROGRAMS\DidisTuningSuite\Uninstall.lnk" "$INSTDIR\Uninstall.exe"
   WriteRegStr HKCU "${REGKEY}" "DisplayName" "${APP}"
-  WriteRegStr HKCU "${REGKEY}" "DisplayVersion" "0.6.5"
+  WriteRegStr HKCU "${REGKEY}" "DisplayVersion" "0.7.0"
   WriteRegStr HKCU "${REGKEY}" "Publisher" "AlonePerfs"
   WriteRegStr HKCU "${REGKEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${REGKEY}" "DisplayIcon" "$INSTDIR\${EXE}"
@@ -59,17 +67,17 @@ SectionEnd
 
 Section /o "Desktop shortcut"
   SetShellVarContext current
-  CreateShortcut "$DESKTOP\AlonePerfs Realtime Tuner.lnk" "$INSTDIR\${EXE}"
+  CreateShortcut "$DESKTOP\DidisTuningSuite.lnk" "$INSTDIR\${EXE}"
 SectionEnd
 
 Section "Uninstall"
   SetShellVarContext current
-  Delete "$DESKTOP\AlonePerfs Realtime Tuner.lnk"
-  Delete "$SMPROGRAMS\AlonePerfs Realtime Tuner\AlonePerfs Realtime Tuner.lnk"
-  Delete "$SMPROGRAMS\AlonePerfs Realtime Tuner\Y330 RAM Bench Probe (Read Only).lnk"
-  Delete "$SMPROGRAMS\AlonePerfs Realtime Tuner\RNA RB7 RAM Bench Probe (Read Only).lnk"
-  Delete "$SMPROGRAMS\AlonePerfs Realtime Tuner\Uninstall.lnk"
-  RMDir "$SMPROGRAMS\AlonePerfs Realtime Tuner"
+  Delete "$DESKTOP\DidisTuningSuite.lnk"
+  Delete "$SMPROGRAMS\DidisTuningSuite\DidisTuningSuite.lnk"
+  Delete "$SMPROGRAMS\DidisTuningSuite\Y330 RAM Bench Probe (Read Only).lnk"
+  Delete "$SMPROGRAMS\DidisTuningSuite\RNA RB7 RAM Bench Probe (Read Only).lnk"
+  Delete "$SMPROGRAMS\DidisTuningSuite\Uninstall.lnk"
+  RMDir "$SMPROGRAMS\DidisTuningSuite"
   Delete "$INSTDIR\${EXE}"
   Delete "$INSTDIR\AlonePerfs_UpdateHelper.exe"
   Delete "$INSTDIR\README_INSTALL_TH.txt"

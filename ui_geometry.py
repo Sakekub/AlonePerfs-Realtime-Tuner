@@ -39,12 +39,14 @@ def runtime_layout(width,height,keys,style,scale=1.0):
     keys=list(keys)
     if not keys:return {}
     gap=max(4,round(6*scale));width=max(1,width);height=max(1,height)
-    min_row=max(25,round(30*scale));max_row=max(min_row,round(44*scale))
+    short=height<180*scale and width>=460*scale
+    if short:gap=4
+    min_row=max(24,round((25 if short else 30)*scale));max_row=max(min_row,round(44*scale))
     xmin,ymin=0,0;region_w=width;region_h=height;out={}
     if style=="Hybrid" and "rpm" in keys:
         keys.remove("rpm")
-        hero_min=round(200*scale)
-        if width>=round(650*scale):
+        hero_min=round((145 if width<1000*scale else 200)*scale)
+        if width>=round(460*scale):
             hero_w=min(max(hero_min,round(width*.18)),round(310*scale))
             hero_h=max(round(82*scale),min(height,round(111*scale)))
             out["rpm"]=(0,0,hero_w,hero_h);xmin=hero_w+gap;region_w=width-xmin
@@ -52,11 +54,15 @@ def runtime_layout(width,height,keys,style,scale=1.0):
             hero_h=round(96*scale)
             out["rpm"]=(0,0,width,hero_h);ymin=hero_h+gap;region_h=max(1,height-ymin)
     if not keys:return out
-    min_w=round(192*scale)
+    min_w=round((153 if height<180*scale and width<1000*scale else 192)*scale)
     columns=max(1,min(len(keys),(region_w+gap)//(min_w+gap)))
     rows=math.ceil(len(keys)/columns)
     columns=math.ceil(len(keys)/rows)
     row_h=max(min_row,min(max_row,(region_h-gap*(rows-1))//rows))
+    if short and (min_row+gap)*rows-gap>region_h:
+        # Use full rows and vertical scrolling on very small screens.
+        visible=max(1,(region_h+gap)//(min_row+gap))
+        row_h=max(min_row,(region_h+gap)//visible-gap)
     col_w=max(1,region_w-gap*(columns-1))/columns
     for i,key in enumerate(keys):
         col,row=i%columns,i//columns

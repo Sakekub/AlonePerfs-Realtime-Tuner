@@ -1,4 +1,5 @@
 """Native visual workspace editor: drag/resize each panel on a snapping grid."""
+from font_style import font_spec
 import tkinter as tk
 from tkinter import ttk, messagebox, simpledialog
 import copy
@@ -11,9 +12,9 @@ class WorkspaceEditor:
         self.custom=model.normalize(prefs.get("custom_workspace"))
         bg,panel,card,line,fg,muted,accent,_,red=palette
         self.bg,self.panel,self.card,self.line,self.fg,self.muted,self.accent,self.red=bg,panel,card,line,fg,muted,accent,red
-        self.win=tk.Toplevel(root);self.win.title("AlonePerfs · Workspace Editor");self.win.transient(root);self.win.grab_set()
+        self.win=tk.Toplevel(root);self.win.title("DidisTuningSuite · Workspace Editor");self.win.transient(root);self.win.grab_set()
         self.win.configure(bg=bg);self.win.geometry("930x670");self.win.minsize(830,590)
-        tk.Label(self.win,text="WORKSPACE EDITOR",font=("Segoe UI",18,"bold"),bg=bg,fg=fg).pack(anchor="w",padx=18,pady=(12,2))
+        tk.Label(self.win,text="WORKSPACE EDITOR",font=font_spec(18),bg=bg,fg=fg).pack(anchor="w",padx=18,pady=(12,2))
         tk.Label(self.win,text="Drag panels to move · drag their bottom-right corner to resize · snap to grid",bg=bg,fg=muted).pack(anchor="w",padx=18,pady=(0,9))
         tools=tk.Frame(self.win,bg=bg);tools.pack(fill="x",padx=18)
         self.profile=tk.StringVar(value=prefs.get("active_page","Tuning"))
@@ -28,10 +29,10 @@ class WorkspaceEditor:
         self.canvas.bind("<Button-1>",self.begin);self.canvas.bind("<B1-Motion>",self.drag);self.canvas.bind("<ButtonRelease-1>",self.end)
         self.dragging=None;self.candidate=None
         side=tk.Frame(body,bg=bg,width=165);side.pack(side="right",fill="y",padx=(10,0));side.pack_propagate(False)
-        tk.Label(side,text="PANELS",font=("Segoe UI",10,"bold"),bg=bg,fg=fg).pack(anchor="w")
+        tk.Label(side,text="PANELS",font=font_spec(10),bg=bg,fg=fg).pack(anchor="w")
         for k in ("explorer","telemetry","graph"):
             self.btn(side,model.NAMES[k],lambda k=k:self.toggle(k)).pack(fill="x",pady=3)
-        tk.Label(side,text="TELEMETRY",font=("Segoe UI",10,"bold"),bg=bg,fg=fg).pack(anchor="w",pady=(12,4))
+        tk.Label(side,text="TELEMETRY",font=font_spec(10),bg=bg,fg=fg).pack(anchor="w",pady=(12,4))
         self.tv={}
         labels={"rpm":"Engine speed","map":"MAP","tps":"Throttle","ign":"Ignition","stft":"Short trim","ect":"Coolant","ltft":"Long trim","maf":"Air flow","iat":"Intake temp","load":"Engine load","speed":"Speed","loop":"Fuel loop"}
         for k,name in labels.items():
@@ -43,7 +44,7 @@ class WorkspaceEditor:
         self.btn(foot,"Apply & save",self.apply,True).pack(side="right",padx=6)
         self.draw()
     def btn(self,parent,text,fn,primary=False):
-        return tk.Button(parent,text=text,command=fn,bg=self.accent if primary else self.card,fg="white" if primary else self.fg,activebackground=self.line,activeforeground=self.fg,relief="flat",bd=0,padx=8,pady=6,font=("Segoe UI",10))
+        return tk.Button(parent,text=text,command=fn,bg=self.accent if primary else self.card,fg="white" if primary else self.fg,activebackground=self.line,activeforeground=self.fg,relief="flat",bd=0,padx=8,pady=6,font=font_spec(10))
     def geometry(self):
         return (max(1,self.canvas.winfo_width()-16)/model.COLS,max(1,self.canvas.winfo_height()-16)/model.ROWS)
     def draw(self):
@@ -54,7 +55,7 @@ class WorkspaceEditor:
             if r is None:continue
             x,y,w,h=r;x0,y0,x1,y1=8+x*sx,8+y*sy,8+(x+w)*sx,8+(y+h)*sy
             c.create_rectangle(x0+2,y0+2,x1-2,y1-2,fill=self.card,outline=self.accent if k=="map" else self.muted,width=2)
-            c.create_text(x0+8,y0+7,text=model.NAMES[k],font=("Segoe UI",9,"bold"),fill=self.fg,anchor="nw",width=max(10,x1-x0-16))
+            c.create_text(x0+8,y0+7,text=model.NAMES[k],font=font_spec(9),fill=self.fg,anchor="nw",width=max(10,x1-x0-16))
             # Simple schematic of actual panel contents, not invented ECU measurements.
             a,b,u,v=x0+8,y0+33,x1-8,y1-18
             if u>a+50 and v>b+24:

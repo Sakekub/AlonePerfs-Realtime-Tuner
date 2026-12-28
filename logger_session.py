@@ -3,15 +3,16 @@ import threading
 from collections import deque
 import time
 from datetime import datetime,timezone
-from j2534 import J2534,TRANSPORTS
-from can_parameters import STANDARD,HONDA,Query,discover,profile_list
+from j2534 import J2534,TRANSPORTS,honda_transport
+from honda_scan import GEARS,ROUTES,candidates,identify,description
+from can_parameters import STANDARD,HONDA,discover,profile_list
 
 MIN_REQUEST_GAP=.012
 class Session:
     def __init__(self):
         self.lock=threading.Lock();self.stop=threading.Event();self.worker=None
         self.last_ui=time.monotonic();self.events=deque(maxlen=3000);self.dropped=0
-        self.state={"phase":"idle","message":"Not connected","data":{},"raw":{},"seq":0,"transport":"","time":None,"rates":{},"sample_key":None,"received_at":{},"inventory":{},"bitmap_pages":{},"profiles":[],"dropped":0}
+        self.state={"scan":{},"phase":"idle","message":"Not connected","data":{},"raw":{},"seq":0,"transport":"","time":None,"rates":{},"sample_key":None,"received_at":{},"inventory":{},"bitmap_pages":{},"profiles":[],"dropped":0}
     def update(self,**kwargs):
         with self.lock:self.state.update(kwargs)
     def snapshot(self):
@@ -19,40 +20,58 @@ class Session:
     def drain_samples(self):
         with self.lock:
             events=list(self.events);self.events.clear();return events
-    def start(self,key,profiles=()):
-        if key not in TRANSPORTS:raise ValueError("Unsupported transport")
+    def start(self,key,profiles=(),gear="Auto"):
+        if gear not in GEARS:raise ValueError("Invalid transmission")
+        if key!="auto" and key not in TRANSPORTS:raise ValueError("Unsupported transport")
         profiles=profile_list(profiles)
-        if profiles and not TRANSPORTS[key].extended:raise ValueError("Honda reference modules require CAN 29-bit. Select can29 or disable profiles.")
+        if "at_da1d" in profiles and gear!="AT":raise ValueError("DA1D requires a manual AT selection for this connection.")
+        if profiles and key!="auto" and not TRANSPORTS[key].extended:raise ValueError("Honda reference modules require CAN 29-bit. Select can29 or disable profiles.")
+        if profiles and key!="auto" and key not in candidates("auto",profiles):
+            raise ValueError("Choose auto or the selected Honda reference route.")
         with self.lock:
             if self.worker and self.worker.is_alive():raise ValueError("Stop current connection first")
             self.stop.clear();self.last_ui=time.monotonic();self.events.clear();self.dropped=0
-            self.state.update(phase="connecting",message="Opening Openport 2.0…",data={},raw={},seq=0,time=None,rates={},sample_key=None,received_at={},transport=TRANSPORTS[key].label,inventory={},bitmap_pages={},profiles=profiles,dropped=0)
-            self.worker=threading.Thread(target=self.run,args=(key,profiles),daemon=True);self.worker.start()
+            self.state.update(phase="connecting",message="Opening Openport 2.0…",data={},raw={},seq=0,time=None,rates={},sample_key=None,received_at={},scan={},driver="",transport="Honda Auto Scan" if key=="auto" else TRANSPORTS[key].label,inventory={},bitmap_pages={},profiles=profiles,dropped=0)
+            self.worker=threading.Thread(target=self.run,args=(key,profiles,gear),daemon=True);self.worker.start()
     def disconnect(self):
         with self.lock:
             if self.worker and self.worker.is_alive():
                 self.stop.set();self.state.update(phase="stopping",message="Closing J2534 connection…",data={},raw={},rates={},received_at={},sample_key=None)
             else:self.state.update(phase="idle",message="Not connected",data={},raw={},rates={},received_at={},sample_key=None)
-    def run(self,key,profiles=()):
+    def run(self,key,profiles=(),gear="Auto"):
         port=None;error=None
         try:
-            port=J2534(TRANSPORTS[key])
+            routes=candidates(key,profiles)
+            for index,route in enumerate(routes,1):
+                if self.stop.is_set():return
+                transport=honda_transport(0x0E) if route=="can29_0e" else TRANSPORTS[route]
+                self.update(message=f"Honda scan {index}/{len(routes)} · {ROUTES[route]} · checking RPM")
+                port=J2534(transport)
+                if self.stop.is_set():return
+                rpm=port.read_pid(0x0C,2)
+                if rpm is not None and len(rpm)==2:break
+                port.close()
+                port=None
+            if not port:raise OSError("No ECM RPM reply. Check ignition, adapter and CAN profile. Close HDS / WinOLS first.")
             if self.stop.is_set():return
-            rpm=port.read_pid(0x0C,2)
-            if rpm is None:raise OSError("No RPM reply from ECM. Verify ignition, wiring and CAN profile; close HDS/WinOLS first.")
-            self.update(message="Discovering supported Mode 01 PID pages…")
-            pids,pages=discover(port.read_pid,self.stop.is_set);pids.add(0x0C)
+            self.update(message="Reading supported Honda channels and calibration ID…",transport=transport.label)
+            pids,pages=discover(port.read_pid,self.stop.is_set,max(STANDARD))
+            pids.intersection_update(STANDARD)
+            pids.add(0x0C)
+            if self.stop.is_set():return
+            ids=port.read_calids(self.stop.is_set) if hasattr(port,"read_calids") else ()
+            scan=identify(route,ids,gear)
             if self.stop.is_set():return
             if hasattr(port,"set_advertised"):port.set_advertised(pids)
             if profiles:port.configure_honda(profiles)
-            queries=[STANDARD.get(pid,Query(1,pid,0,(),5)) for pid in sorted(pids)]
+            queries=[STANDARD[pid] for pid in sorted(pids)]
             queries.extend(q for profile in profiles for q in HONDA[profile])
             byid={q.id:q for q in queries};expiry={f.key:max(3.5,2.5*q.period) for q in queries for f in q.fields};origin=time.monotonic()
             due={q.id:origin for q in queries}
             vals={};raw={};received={};raw_received={};times={f.key:deque(maxlen=120) for q in queries for f in q.fields};misses=0;seq=0
             inventory={q.id:{"request":q.id,"source":"Honda reference" if q.service==0x22 else "OBD-II","status":"Reference / pending" if q.service==0x22 else "Advertised" if q.code in pids and pages else "RPM probe","fields":[f.key for f in q.fields],"raw":"","received_at":None,"misses":0} for q in queries}
             rpm_id=STANDARD[0x0C].id
-            self.update(phase="live",message=f"CAN read-only • {len(pids)} PIDs • {len(queries)-len(pids)} Honda reference requests",driver=port.path,inventory=inventory,bitmap_pages=pages)
+            self.update(phase="live",scan=scan,message=description(scan)+f" · {len(pids)} core · {len(queries)-len(pids)} REF",driver=port.path,inventory=inventory,bitmap_pages=pages)
             while not self.stop.is_set():
                 tick=time.monotonic()
                 with self.lock:idle_ui=tick-self.last_ui

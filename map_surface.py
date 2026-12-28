@@ -27,9 +27,10 @@ def project_surface(cells,rows,cols,width,height,yaw=36,elevation=32,zoom=1,xaxi
     bounds=[raw(x,y,z) for x in (-.75,.75) for y in (-.5,.5) for z in (0,.85)]
     xmin=min(p[0] for p in bounds);xmax=max(p[0] for p in bounds);ymin=min(p[1] for p in bounds);ymax=max(p[1] for p in bounds)
     scale=max(1,min(max(1,width-76)/(xmax-xmin),max(1,height-65)/(ymax-ymin)))*zoom
+    span_x=min(1.65,max(1.,(width-100)/(scale/zoom*(xmax-xmin)))) if zoom>0 else 1.
     def pt(x,y,z):
         u,v,d=raw(x,y,z)
-        return width/2+(u-(xmin+xmax)/2)*scale,height/2+12+(v-(ymin+ymax)/2)*scale,d
+        return width/2+(u-(xmin+xmax)/2)*scale*span_x,height/2+12+(v-(ymin+ymax)/2)*scale,d
     def line(a,b):return (*pt(*a)[:2],*pt(*b)[:2])
     grid=[line((x,min(ys),0),(x,max(ys),0)) for x in xs[::max(1,cols//6)]]
     grid.extend(line((min(xs),y,0),(max(xs),y,0)) for y in ys[::max(1,rows//6)])
@@ -54,4 +55,4 @@ def project_surface(cells,rows,cols,width,height,yaw=36,elevation=32,zoom=1,xaxi
             p=[points[i] for i in indices]
             faces.append((sum(v[2] for v in p)/4,tuple(z for v in p for z in v[:2]),sum(cells[i*cols+j] for i,j in indices)/4))
     faces.sort(key=lambda f:f[0])
-    return {"grid":grid,"axes":axes,"labels":labels,"faces":[(p,v) for _,p,v in faces]}
+    return {"points":points,"grid":grid,"axes":axes,"labels":labels,"faces":[(p,v) for _,p,v in faces]}
