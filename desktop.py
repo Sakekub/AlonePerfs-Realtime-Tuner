@@ -23,7 +23,7 @@ from workspace_visibility import WorkspaceVisibility
 from log_viewer import LogViewer
 from build_info import VERSION, BUILD, ATTEMPT, DRAFT, PRODUCT_NAME
 from settings_ui import SettingsWindow, Switch
-import record_store
+import record_store, recovery
 from dock_handle import DockHandle
 from runtime_options import RuntimeButton,RuntimeOptions
 from design_ui import PageStrip, Instruments, map_ramp, sections
@@ -436,7 +436,9 @@ class Desktop:
         w,h=self.body.winfo_width(),self.body.winfo_height()
         if w<10 or h<10:return
         rects=settings_model.workspace_rectangles(self.prefs,w,h)
-        if self.map_focus:
+        if self.ws.empty and self.prefs["active_page"] not in ("Logging","Datalog"):
+            rects={key:None for key in self.workspace_widgets}
+        elif self.map_focus:
             rects={"explorer":None,"telemetry":None,"graph":None,"map":(0,0,w,h)}
         for key,pane in self.workspace_widgets.items():
             rect=rects[key]
@@ -446,7 +448,7 @@ class Desktop:
         if not self.panel_drag:self.page_label.config(text="")
         if self.log_viewer and self.log_viewer.visible:self.log_viewer.win.lift()
     def toggle_map_focus(self):
-        if not self.can_switch_workspace() or self.prefs["active_page"]=="Logging":return
+        if self.ws.empty or not self.can_switch_workspace() or self.prefs["active_page"]=="Logging":return
         self.map_focus=not self.map_focus
         self.focus_button.config(text="Restore  F11" if self.map_focus else "Focus  F11",bg=ACCENT if self.map_focus else CARD)
         self.place_workspace();self.draw_map();self.canvas.focus_set()
@@ -471,7 +473,7 @@ class Desktop:
         except OSError:pass
         self.place_workspace();self.draw_map();self.draw_plot()
     def workspace_available(self,name):
-        return name not in ("Fuel","Ignition","Lambda") or bool(self.family_indices(name))
+        return self.ws.empty or name not in ("Fuel","Ignition","Lambda") or bool(self.family_indices(name))
     def tuning_fallback(self):
         return next((n for n in workspace_layout.page_names(self.prefs)
                      if n!="Logging" and self.workspace_available(n)),"Tuning")
@@ -509,7 +511,7 @@ class Desktop:
         self.refresh_layout_menu()
     def switch_workspace(self,name,persist=True):
         if not self.can_switch_workspace():return
-        if name in ("Fuel","Ignition","Lambda") and not self.family_indices(name):
+        if not self.workspace_available(name):
             messagebox.showinfo(name,"No mapped tables for this family in the selected profile.",parent=self.root);return
         p=workspace_layout.page_preferences(self.prefs,name)
         if p is None:return
@@ -545,13 +547,13 @@ class Desktop:
     def activate_workspace(self):
         name=self.prefs["active_page"]
         self.sync_workspace_button()
-        self.focus_button.config(state="disabled" if name=="Logging" else "normal")
+        self.focus_button.config(state="disabled" if self.ws.empty or name=="Logging" else "normal")
         if name=="Logging":
             if self.log_viewer:self.log_viewer.show()
             else:self.log_viewer=LogViewer(self)
             return
         if self.log_viewer:self.log_viewer.hide()
-        if name in ("Fuel","Ignition","Lambda"):
+        if not self.ws.empty and name in ("Fuel","Ignition","Lambda"):
             options=self.family_indices(name)
             if not options:
                 self.switch_workspace(self.tuning_fallback());return
@@ -565,6 +567,7 @@ class Desktop:
     def family_indices(self,name):
         return [i for i,m in enumerate(self.ws.maps) if m.id.startswith(("fuel","pw") if name=="Fuel" else ("ign",) if name=="Ignition" else ("lambda",))]
     def family_menu(self):
+        if self.ws.empty:return
         name=self.prefs["active_page"]
         if name not in ("Fuel","Ignition","Lambda"):
             m=self.ws.active
@@ -675,7 +678,7 @@ class Desktop:
     def _make_menus(self,strip):
         # Native menus remain the single source of labels, states, shortcuts and actions.
         all_actions={
-            "File":[("demo_btn","Demo profile",self.choose_demo,""),("open_btn","Open BIN",self.open_bin,"Ctrl+O"),("draft_load","Open tuning draft…",lambda:self.tuning_draft(True),""),("save_btn","Save BIN",self.save_bin,"Ctrl+S"),("save_as_btn","Save As",lambda:self.save_bin(True),"Ctrl+Shift+S")],
+            "File":[("demo_btn","Demo profile",self.choose_demo,""),("open_btn","Open BIN",self.open_bin,"Ctrl+O"),("draft_load","Open tuning draft…",lambda:self.tuning_draft(True),""),("save_btn","Save BIN",self.save_bin,"Ctrl+S"),("save_as_btn","Save As",lambda:self.save_bin(True),"Ctrl+Shift+S"),("close_bin","Close BIN",self.close_bin,"Ctrl+W")],
             "Edit":[("find_map","Find map",self.focus_search,"Ctrl+F"),("edit_set","Set value",lambda:self.edit("set"),""),("edit_interp","Interpolate",self.interpolate,"I"),("edit_undo","Undo",self.keyboard_undo,"Ctrl+Z"),("edit_all","Select all cells",self.select_all_cells,"Ctrl+A"),("edit_copy","Copy",self.copy_cells,"Ctrl+C"),("edit_paste","Paste",self.paste_cells,"Ctrl+V"),("map_tools","Map tools",self.toggle_map_tools,""),("edit_axes","Edit demo axes",lambda:open_axes(self),"")],
             "ECU":[("can_parameters","Honda Auto Scan / Channels",self.open_can_parameters,""),("ori_compare","ORI / Compare",self.open_ori,""),("program_btn","ECU Programming",self.open_programming,""),("bench_btn","RAM Bench",self.open_bench,"")],
             "Datalog":[("mixture_analysis","Mixture / Knock / Dyno",self.open_studio,""),("log_analysis","Log Analysis",self.open_log_viewer,""),("ribbon_pause","Pause / Resume",self.pause_plot,"P"),("ribbon_signals","Signals",self.choose_signals,""),("ribbon_log","Export CSV",self.export_log,"")],
@@ -721,6 +724,7 @@ class Desktop:
         for name,(menu,index) in self.menu_entries.items():
             enable=not busy and not self.update_busy
             if name in ("layout_menu","workspace_visibility"):enable=self.can_switch_workspace()
+            if name=="close_bin":enable=self.can_close_bin()
             if name=="find_map":enable=self.can_switch_workspace() and self.prefs["active_page"]!="Logging"
             if name in ("log_analysis","can_parameters"):enable=not self.bench and not self.programming and not self.update_busy
             if name=="ori_compare":enable=self.can_open_ori()
@@ -734,6 +738,8 @@ class Desktop:
             if name=="edit_axes" and self.ws.tune_source:enable=False
             if name in ("edit_all","edit_copy"):enable=self.table_visible()
             if name.startswith("ribbon_") and name not in ("ribbon_audit","ribbon_map"):enable=not self.bench and not self.programming and not self.update_busy
+            if self.ws.empty and name in ("find_map","map_tools","bind_axis","ribbon_map","ribbon_audit","engineering_studio","mixture_analysis"):
+                enable=False
             menu.entryconfigure(index,state="normal" if enable else "disabled")
     def choose_demo(self):
         if self.phase in ("connecting","live","stopping") or self.bench or self.programming:return
@@ -752,6 +758,8 @@ class Desktop:
             win.destroy()
             self.reset_demo(profile)
         button(row,"Open TOUT demo",lambda:choose(f"RNA-{cal.get()} SD PW"),True).pack(side="right")
+        if recovery.folder().is_dir():
+            button(win,"Open demo backup…",lambda:(win.destroy(),self.open_demo_backup())).pack(fill="x",padx=16,pady=3)
         for title,profile in (("RNA Y330   ·   Blank Direct PW","RNA-Y330 blank"),("RB7 Z530   ·   Blank Direct PW","RB7-Z530 SD PW"),("Stock Honda   ·   Fuel 8-bit","Stock Honda")):
             button(win,title,lambda p=profile:choose(p)).pack(fill="x",padx=16,pady=3)
         label(win,"Simulation only    ·    TOUT is not validated base PW    ·    Flash locked",10,RED,BG).pack(padx=18,pady=12)
@@ -764,6 +772,7 @@ class Desktop:
     def refresh_workspace(self):
         self.project.config(text=self.ws.name)
         self.finder.query.set("")
+        self.place_workspace()
         self.draw_map()
     def filter_maps(self):
         self.nav.delete(*self.nav.get_children())
@@ -789,6 +798,7 @@ class Desktop:
     def clear_map_search(self):
         self.finder.query.set("");self.canvas.focus_set();return "break"
     def focus_search(self):
+        if self.ws.empty:return
         if not self.can_switch_workspace() or self.prefs["active_page"]=="Logging":return
         if self.map_focus:self.toggle_map_focus()
         if self.prefs.get("explorer_collapsed"):self.toggle_explorer()
@@ -1126,6 +1136,15 @@ class Desktop:
         if not m or self.view=="3D":self.inspector.show(m,self.ws.sel,self.ws.sha is not None)
         if m is None:
             self.preview.delete("all")
+            if self.ws.empty:
+                for surface in (c,self.preview):
+                    surface.surface_map=surface.surface_layer=None
+                    surface.surface_points={}
+                c.configure(scrollregion=(0,0,w,h))
+                for label in (self.map_title,self.map_sub,self.map_size,self.info,self.selection,self.cam_button):
+                    label.config(text="")
+                self.refresh_controls()
+                return
             c.configure(scrollregion=(0,0,w,h));self.map_title.config(text=self.ws.name)
             self.map_size.config(text="No map")
             source=self.ws.tune_source or "Reference BIN"
@@ -1559,6 +1578,7 @@ class Desktop:
                     self.request_values()
         except ValueError as e:messagebox.showwarning("Edit",str(e),parent=self.root)
     def refresh_controls(self):
+        self.focus_button.config(state="disabled" if self.ws.empty or self.prefs["active_page"]=="Logging" else "normal")
         if not hasattr(self,"edit_buttons"):return
         busy=self.phase in ("connecting","live","stopping") or bool(self.bench) or bool(self.programming) or bool(self.studio)
         self.refresh_menu_states()
@@ -1572,7 +1592,7 @@ class Desktop:
         if not self.ws.undo:self.edit_buttons[4].config(state="disabled")
         self.rec_btn.config(state="normal" if (self.mode=="demo" or self.phase=="live") and not (self.bench or self.programming or self.studio or self.update_busy) else "disabled")
         self.refresh_record_button()
-        self.studio_button.config(state="normal" if self.update_idle() and not self.update_busy else "disabled")
+        self.studio_button.config(state="normal" if self.update_idle() and not self.update_busy and not self.ws.empty else "disabled")
         name="ORI   /   "+self.ori.name[-4:] if self.ori.reference else "ORI / Compare"
         self.ori_button.config(text=name,state="normal" if self.can_open_ori() else "disabled")
     def _clear_data(self):
@@ -1588,6 +1608,55 @@ class Desktop:
                 self.switch_workspace("Fuel",persist="Fuel" in workspace_layout.page_names(self.prefs))
                 return
         if self.prefs["active_page"] in ("Fuel","Ignition","Lambda"):self.activate_workspace()
+    def can_close_bin(self):
+        return not (self.ws.empty or self.closing or self.update_busy or self.bench or self.programming
+                    or self.studio or self.points.drag or self.drag or self.panel_drag or self.divider.drag)
+
+    def backup_edits(self):
+        if self.inline:
+            self.commit_inline(0,0)
+            if self.inline:raise ValueError("Finish or cancel the current cell edit first.")
+        return recovery.backup(self.ws)
+
+    def close_bin(self):
+        if not self.can_close_bin():return
+        try:
+            saved=self.backup_edits()
+        except (OSError,ValueError,OverflowError) as exc:
+            messagebox.showerror("Close BIN",f"File kept open. Could not save edits.\n{exc}",parent=self.root)
+            return
+        self.cancel_surface();self.cancel_values();self.end_map_drag()
+        self.points.cancel();self.surface_drag=self.preview_drag=None
+        self.map_focus=False;self.focus_button.config(text="Focus  F11",bg=CARD)
+        self.show_map_tools(False)
+        self.ws.close_bin()
+        self.bin_path=self.tune_review=None
+        self.ori_queue=None;self.ori=Review()
+        self.family_choices.clear()
+        self.trace_cells.clear();self.trace_key=None
+        self.drag_map=None;self.painted_cells=[];self.undo_available=False
+        self.change_count=self.active_changes=0
+        if self.mode=="demo" and not self.recording:
+            self.mode="offline";self._clear_data()
+        if self.prefs["active_page"] in ("Logging","Datalog"):
+            self.switch_workspace("Tuning",persist=False)
+        self.refresh_workspace();self.refresh_controls()
+        self.root.focus_set()
+        if saved:self.set_update_text("Backup saved · Recovery")
+
+    def open_demo_backup(self):
+        path=filedialog.askopenfilename(parent=self.root,initialdir=str(recovery.folder()),
+            filetypes=[("Didis demo backup","*.demo.json")])
+        if not path:return
+        try:
+            restored=recovery.read_demo(Path(path))
+            self.backup_edits()
+        except (OSError,ValueError,OverflowError,RecursionError) as exc:
+            messagebox.showerror("Demo backup",str(exc),parent=self.root);return
+        self.reset_demo(restored.demo_profile,confirmed=True)
+        self.ws=restored
+        self.refresh_workspace();self.choose_map_index(restored.index);self.refresh_controls()
+
     def open_bin(self):
         if self.ws.unsaved() and not messagebox.askyesno("Open BIN","Discard current edits?",parent=self.root):return
         path=filedialog.askopenfilename(parent=self.root,filetypes=[("Firmware BIN","*.bin"),("All files","*.*")])
@@ -1629,6 +1698,7 @@ class Desktop:
         if not (self.ws.tune_source and self.ws.active and self.can_switch_workspace()):return
         options=dict(parent=self.root,filetypes=[("Didis tuning draft","*.dts.json")])
         if load:
+            if recovery.folder().is_dir():options["initialdir"]=str(recovery.folder())
             path=filedialog.askopenfilename(**options)
         else:
             path=filedialog.asksaveasfilename(**options,defaultextension=".dts.json",
@@ -1677,7 +1747,7 @@ class Desktop:
             messagebox.showinfo("Save BIN","Exact original reference copy saved. No candidate maps patched; ECU checksum algorithm not validated.",parent=self.root)
         except (ValueError,OSError) as e:messagebox.showerror("Save BIN",str(e),parent=self.root)
     def open_studio(self):
-        if self.studio:return
+        if self.studio or self.ws.empty:return
         if not self.update_idle() or self.update_busy:return
         if self.prefs["active_page"]=="Logging":self.switch_workspace(self.tuning_fallback())
         self.studio=EngineeringStudio(self);self.refresh_controls()
@@ -1735,6 +1805,7 @@ class Desktop:
         self.root.bind("<bracketleft>",lambda e:key(e,lambda:self.cycle_workspace(-1)))
         self.root.bind("<bracketright>",lambda e:key(e,lambda:self.cycle_workspace(1)))
         self.root.bind("<Control-o>",lambda e:key(e,self.open_bin_short,True))
+        self.root.bind("<Control-w>",lambda e:key(e,self.close_bin,True))
         self.root.bind("<Control-s>",lambda e:key(e,self.save_bin_short,True))
         self.root.bind("<Control-Shift-S>",lambda e:key(e,self.save_bin_short,True))
     def open_bin_short(self):
@@ -1782,7 +1853,14 @@ class Desktop:
     def update_idle(self):
         return not (self.closing or self.bench or self.programming or self.studio or self.recording or self.phase in ("live","connecting","stopping"))
     def update_safe_restart(self):
-        return self.update_idle() and not self.log and not self.ws.changes() and self.ws.raw is None and self.inline is None and not self.log_viewer and not self.root.grab_current()
+        # A loaded file or a finished recording is recoverable. Never interrupt
+        # hardware I/O or an in-progress mouse gesture, editor or dialog.
+        return (self.update_idle() and not self.update_busy and not self.root.grab_current()
+                and not (self.inline or self.drag or self.table_pan or self.points.drag or self.panel_drag
+                         or self.surface_drag or self.preview_drag or self.divider.drag or self.ori_queue)
+                and not (self.session.worker and self.session.worker.is_alive())
+                and self.session.snapshot()["phase"] not in ("live","connecting","stopping")
+                and not any(isinstance(w,tk.Toplevel) and w.winfo_viewable() for w in self.root.winfo_children()))
     def set_update_text(self,text):
         self.update_text=text
         if hasattr(self,"update_label"):self.update_label.config(text=text)
@@ -1799,7 +1877,7 @@ class Desktop:
             row=frame(win,BG);row.pack(fill="x",padx=18,pady=3)
             label(row,txt,11,FG,BG).pack(side="left")
             Switch(row,var,appearance.PALETTES[self.prefs["theme"]]).pack(side="right")
-        label(win,"Updates are unsigned; SHA-256 is checked. No restart with connected ECU, logs, open BIN or edited tables.",9,MUTED,BG,wraplength=430,justify="left").pack(anchor="w",padx=18,pady=8)
+        label(win,"Check & install closes this app automatically, then reopens it. Edits are saved in Recovery. Stop recording and disconnect the ECU first. Unsigned installer with SHA-256 verification.",10,MUTED,BG,wraplength=430,justify="left").pack(anchor="w",padx=18,pady=8)
         def save(check=False):
             data={**self.prefs,"auto_update":auto.get(),"auto_install":install.get()}
             try:appearance.save(data)
@@ -1808,19 +1886,22 @@ class Desktop:
             if check:self.check_updates()
         actions=frame(win,BG);actions.pack(fill="x",padx=18,pady=(4,14))
         button(actions,"Save settings",save).pack(side="left")
-        button(actions,"Install downloaded update" if self.pending_update else "Check now",lambda:save(True),True).pack(side="right")
+        button(actions,"Install downloaded update" if self.pending_update else "Check & install",lambda:save(True),True).pack(side="right")
     def auto_check_updates(self):
         if self.closing:return
         if self.prefs["auto_update"] and self.update_idle() and not self.root.grab_current():
             if self.pending_update:
-                if self.prefs["auto_install"] and self.update_safe_restart():self.install_update(False)
+                if self.prefs["auto_install"]:self.install_update(False)
             elif not self.update_busy:self.check_updates(False)
         self.root.after(30*60*1000,self.auto_check_updates)
     def check_updates(self,manual=True):
         if DRAFT:
             if manual:self.open_update_settings()
             return
-        if self.update_busy or not self.update_idle():return
+        if self.update_busy:return
+        if not self.update_idle():
+            if manual:self.set_update_text("Finish recording and disconnect before updating")
+            return
         if self.pending_update:
             if manual:self.install_update(True)
             return
@@ -1852,17 +1933,33 @@ class Desktop:
             if self.update_manual:messagebox.showinfo("Updates","No newer release found.",parent=self.root)
         elif kind=="ready":
             self.pending_update=value;self.set_update_text("Update ready · Settings → Updates")
-            if self.prefs["auto_install"] and self.update_safe_restart():self.install_update(False)
-            elif self.update_manual or self.update_safe_restart():self.install_update(True)
-    def install_update(self,confirm=True):
-        if not self.pending_update or not self.update_idle():return
+            if self.update_manual or self.prefs["auto_install"]:self.install_update(self.update_manual)
+    def retry_pending_update(self):
+        self.update_retry=None
+        if self.pending_update and not self.closing and self.prefs["auto_install"]:
+            self.install_update(False)
+    def install_update(self,manual=True):
+        if not self.pending_update or self.closing:return
         if not self.update_safe_restart():
-            messagebox.showinfo("Update ready","Save/export your work and restart the tuner without open BIN, changed tables or recorded logs before installing. Update will not discard your work.",parent=self.root);return
-        if confirm and not messagebox.askyesno("Update ready","SHA-256 verified. The unsigned installer will close and restart the tuner automatically. Install now?",parent=self.root):return
+            self.set_update_text("Update ready · waiting for idle")
+            if self.prefs["auto_install"] and not getattr(self,"update_retry",None):
+                self.update_retry=self.root.after(3000,self.retry_pending_update)
+            elif manual:
+                messagebox.showinfo("Update ready","Finish editing or recording, close other dialogs and disconnect the ECU. Choose Install downloaded update to continue.",parent=self.root)
+            return
         try:
+            self.backup_edits()
+            last=getattr(self,"last_saved_log",None)
+            if self.log and (getattr(self,"log_save_failed",False) or not last or not last.is_file()):
+                self.last_saved_log=record_store.save(self.log)
+                self.log_save_failed=False
             updater.launch_install(self.pending_update)
-            self.close()
-        except Exception as e:messagebox.showerror("Update installer",str(e),parent=self.root)
+        except Exception as e:
+            self.set_update_text("Update paused · work kept open")
+            messagebox.showerror("Update paused",f"The tuner will stay open.\n{e}",parent=self.root)
+            return
+        self.closing=True
+        updater.exit_for_update()
     def connect(self):
         if self.update_busy or self.bench or self.programming or self.phase in ("live","connecting","stopping"):return
         self.ori_queue=None
@@ -2069,6 +2166,7 @@ class Desktop:
                 if now-self.lastsample>3.5:self.data={}
             else:self.data={}
             if s["phase"]!="live" and self.recording:self.stop_record()
+        elif self.ws.empty:self.set_banner("EMPTY","OFFLINE","No BIN open",MUTED)
         else:self.set_banner("OFFLINE","OFFLINE",self.ws.tune_source+"   /   Local draft" if self.ws.tune_source else "Reference BIN / no connection",MUTED)
         if now-self.last_metric>=.033:
             self.last_metric=now;self.update_metrics(self.data);
@@ -2114,7 +2212,7 @@ class Desktop:
         if self.recording:self.stop_record();return
         if self.bench or self.programming or self.update_busy or (self.mode!="demo" and self.phase!="live"):return
         if self.log and not messagebox.askyesno("Recording","Replace current log?",parent=self.root):return
-        self.log_save_failed=False;self.log=[];self.last_log_label=0;self.recording=True;self.logsource="simulation" if self.mode=="demo" else "ecu_obd"
+        self.log_save_failed=False;self.last_saved_log=None;self.log=[];self.last_log_label=0;self.recording=True;self.logsource="simulation" if self.mode=="demo" else "ecu_obd"
         self.refresh_record_button();self.log_count.config(text="0 samples")
     def export_csv(self,initial,rows):
         path=filedialog.asksaveasfilename(parent=self.root,defaultextension=".csv",initialfile=initial,filetypes=[("CSV","*.csv")])

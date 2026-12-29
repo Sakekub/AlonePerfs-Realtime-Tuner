@@ -86,6 +86,14 @@ def sd_demo_maps(profile):
 
 class Workspace:
     def __init__(self): self.demo()
+    @property
+    def empty(self):
+        return self.raw is None and not self.maps
+    def close_bin(self):
+        self.raw=self.sha=self.demo_profile=self.tune_source=None
+        self.maps=[];self.undo=[];self.saved_edits=[]
+        self.index=0;self.sel=(0,0,0,0)
+        self.name="No BIN open";self.table_status=""
     def demo(self,profile="Stock Honda"):
         if profile!="Stock Honda" and profile not in SD_DEMOS:raise ValueError("Unknown demo profile")
         self.raw=None;self.maps=sd_demo_maps(profile) if profile in SD_DEMOS else demo_maps()
@@ -136,6 +144,7 @@ class Workspace:
         if self.active is None or not all(0<=v<lim for v,lim in zip((r1,c1,r2,c2),(self.active.rows,self.active.cols,self.active.rows,self.active.cols))):raise ValueError("Selection out of range")
         self.sel=(r1,c1,r2,c2)
     def selected(self):
+        if not self.active:return []
         a,b,c,d=self.sel
         return [r*self.active.cols+k for r in range(min(a,c),max(a,c)+1) for k in range(min(b,d),max(b,d)+1)]
     def editable(self,mode,phase):

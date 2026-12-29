@@ -94,6 +94,11 @@ def installed_app():
     exe=Path(sys.executable).resolve()
     return os.name=="nt" and getattr(sys,"frozen",False) and exe.name==EXE and (exe.parent/"Uninstall.exe").is_file() and (exe.parent/HELPER).is_file()
 
+def exit_for_update():
+    """Called only after local saves and successful launch of the external helper."""
+    # End this process alone. No process search or name-based termination.
+    os._exit(0)
+
 def launch_install(installer):
     if not installed_app():raise RuntimeError("Auto-install requires the installed Windows version.")
     digest=verify_download(installer,installer.parent/"SHA256SUMS.txt")

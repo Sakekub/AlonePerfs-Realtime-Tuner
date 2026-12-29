@@ -1,8 +1,14 @@
-# DidisTuningSuite 0.7.11
+# DidisTuningSuite 0.7.12
 
 Native Windows x86 Honda calibration workbench and read-only Tactrix Openport 2.0 logger. This is an unsigned bench prerelease. The application and shortcuts use DidisTuningSuite. Legacy executable names, installation directory, settings location and updater contract are retained. See [Thai instructions](README_TH.txt).
 
-Installed Windows users can choose **Settings → Updates → Check now** after saving work and disconnecting the ECU. The standalone Draft ZIP does not check for releases. Use the Windows installer for in-app updates. The installer keeps the existing application directory and user settings.
+Installed Windows users can choose **Settings → Updates → Check & install** after saving work and disconnecting the ECU. The standalone Draft ZIP does not check for releases. Use the Windows installer for in-app updates. The installer keeps the existing application directory and user settings.
+
+## Closing files and updating
+
+File → Close BIN or Ctrl+W clears the tuning view and its history. The logger and ECU connection are independent. Use File → Open BIN or Demo profile to load a new session. Before closing an edited file or handing off to an update, the application saves local edits under `%LOCALAPPDATA%\AlonePerfs\Realtime Tuner\Recovery`. Load a .dts.json draft from the same tuning source or use Demo profile → Open demo backup for a simulation. These copies contain table data and never modify a BIN.
+
+Check & install verifies the download, backs up edits, starts a separate helper and immediately exits this tuner process. The helper installs the update and launches the new version. Automatic installation in the background still follows the user's preference. Stop logging, disconnect and finish edits and dialogs first. A failed backup keeps the application open. For the first upgrade from 0.7.11, use Check now in the previous version.
 
 ## Table scrolling and Windows shortcuts
 

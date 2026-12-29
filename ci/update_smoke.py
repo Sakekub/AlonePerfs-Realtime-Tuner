@@ -8,14 +8,19 @@ with tempfile.TemporaryDirectory(prefix="AlonePerfs update test ") as d:
     with setup.open("rb") as f:digest=hashlib.file_digest(f,"sha256").hexdigest()
     # Parent surrogate holds a process alive briefly. Setup must wait for it.
     for sha,expected in [("0"*64,False),(digest,True)]:
-        parent=subprocess.Popen([sys.executable,"-c","import time;time.sleep(2)"])
+        # Stand-in for an installed client with a lingering background thread.
+        task="import time;time.sleep(2)"
+        if expected:
+            task=("import updater,threading,time; threading.Thread(target=time.sleep,args=(60,)).start(); "
+                  "time.sleep(2); updater.exit_for_update(); raise SystemExit(1)")
+        parent=subprocess.Popen([sys.executable,"-c",task])
         begin=time.monotonic()
         result=subprocess.run([str(helper),"--parent",str(parent.pid),"--installer",str(setup),"--sha256",sha,
             "--appdir",str(appdir),"--no-relaunch"],timeout=150)
-        parent.wait(timeout=10)
+        assert parent.wait(timeout=10)==0
         assert time.monotonic()-begin>=1.5
         report=json.loads((root/"update-result.json").read_text(encoding="utf-8"))
         print("Update helper result",report)
         assert report["ok"] is expected and (result.returncode==0)==expected
         assert (appdir/"AlonePerfs_Realtime_Tuner.exe").is_file()
-    print("PASS real silent setup, updater waits for parent and rejects tampered installer")
+    print("PASS real silent setup, forced client exit with lingering thread, updater waits for parent and rejects tampered installer")

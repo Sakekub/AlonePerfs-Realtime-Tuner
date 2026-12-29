@@ -5,6 +5,7 @@ from modern_ui import rounded, blend_color
 
 # Line icons share a 20-unit box. The body text and shortcuts use the app typeface.
 ICONS={
+ "close":((4,4,16,16),(4,16,16,4)),
  "studio":((2,17,2,3),(2,17,18,17),(5,13,9,8,12,11,18,4),(14,4,18,4,18,8)),
  "audit":((4,3,16,3,16,17,4,17,4,3),(7,7,13,7),(7,10,13,10),(7,13,10,13)),
  "chip":((4,4,16,4,16,16,4,16,4,4),(8,8,12,8,12,12,8,12,8,8),
@@ -25,14 +26,14 @@ ICONS={
  "compare":((2,6,18,6),(14,2,18,6,14,10),(18,14,2,14),(6,10,2,14,6,18)),
  "back":((10,3,3,10,10,17),(3,10,18,10)),
 }
-KIND=dict(demo_btn="stack",open_btn="open",draft_load="audit",save_btn="save",save_as_btn="save",
+KIND=dict(demo_btn="stack",open_btn="open",close_bin="close",draft_load="audit",save_btn="save",save_as_btn="save",
           find_map="search",edit_set="edit",edit_interp="studio",edit_undo="undo",edit_all="panels",
           edit_copy="copy",edit_paste="audit",map_tools="tune",edit_axes="axes",can_parameters="signal",
           ori_compare="compare",program_btn="chip",bench_btn="tune",mixture_analysis="studio",log_analysis="audit",
           ribbon_pause="pause",ribbon_signals="signal",ribbon_log="export",engineering_studio="studio",
           ribbon_audit="audit",program_alt="chip",bind_axis="axes",ribbon_map="export",appearance_btn="tune",
           workspace_visibility="stack",layout_menu="panels",update_btn="export")
-BREAKS={"save_btn","edit_all","map_tools","program_btn","ribbon_pause","ribbon_log","program_alt","ribbon_map","update_btn"}
+BREAKS={"close_bin","save_btn","edit_all","map_tools","program_btn","ribbon_pause","ribbon_log","program_alt","ribbon_map","update_btn"}
 
 class MenuPanel:
     def __init__(self,app,bar,accent,size):
