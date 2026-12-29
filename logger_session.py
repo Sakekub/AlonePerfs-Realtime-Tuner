@@ -14,7 +14,9 @@ class Session:
         self.last_ui=time.monotonic();self.events=deque(maxlen=3000);self.dropped=0
         self.state={"probes":{},"scan":{},"phase":"idle","message":"Not connected","data":{},"raw":{},"seq":0,"transport":"","time":None,"rates":{},"sample_key":None,"received_at":{},"inventory":{},"bitmap_pages":{},"profiles":[],"dropped":0}
     def update(self,**kwargs):
-        with self.lock:self.state.update(kwargs)
+        with self.lock:
+            if self.stop.is_set() and kwargs.get("phase")=="live":return
+            self.state.update(kwargs)
     def snapshot(self):
         with self.lock:self.last_ui=time.monotonic();return dict(self.state)
     def drain_samples(self):
@@ -35,7 +37,7 @@ class Session:
             self.worker=threading.Thread(target=self.run,args=(key,profiles,gear,match_engine),daemon=True);self.worker.start()
     def disconnect(self):
         with self.lock:
-            if self.worker and self.worker.is_alive():
+            if self.worker and self.worker.is_alive() and self.state["phase"] in ("connecting","live","stopping"):
                 self.stop.set();self.state.update(phase="stopping",message="Closing J2534 connection…",data={},raw={},rates={},received_at={},sample_key=None)
             else:self.state.update(phase="idle",message="Not connected",data={},raw={},rates={},received_at={},sample_key=None)
     def run(self,key,profiles=(),gear="Auto",match_engine=False):

@@ -2,6 +2,7 @@
 import copy
 import appearance
 import workspace_layout
+from dock_resize import resized
 from ui_geometry import tuning_rectangles
 
 FIELDS=("density","theme","heatmap","plot_position","accent","trace_color","font","cell_font",
@@ -34,6 +35,9 @@ def staged_preferences(base, edits):
     return appearance.normalize(out)
 
 def workspace_rectangles(prefs,width,height):
+    return resized(base_rectangles(prefs,width,height),prefs,width,height)
+
+def base_rectangles(prefs,width,height):
     """Use the exact native pane layout math at reference Full HD content size."""
     custom=workspace_layout.normalize(prefs.get("workspace"))
     if custom:

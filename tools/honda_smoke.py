@@ -20,7 +20,7 @@ class Adapter:
     def read_calids(self,stop):return ("37805-RNA-Y330",)
     def close(self):pass
 
-with tempfile.TemporaryDirectory() as d,patch.dict(os.environ,{"LOCALAPPDATA":d}),patch("logger_session.J2534",Adapter),patch("desktop.messagebox.askyesno",return_value=True):
+with tempfile.TemporaryDirectory() as d,patch.dict(os.environ,{"LOCALAPPDATA":d}),patch("logger_session.J2534",Adapter),patch("desktop.messagebox.askyesno",side_effect=AssertionError("Unexpected confirmation")):
     root=tk.Tk()
     root.tk.call("tk","scaling",96/72)
     errors=[]
@@ -38,30 +38,23 @@ with tempfile.TemporaryDirectory() as d,patch.dict(os.environ,{"LOCALAPPDATA":d}
         root.update()
         root.focus_force()
         root.update()
-        def accept():
-            pop=root.grab_current()
-            if not pop or pop==root:
-                root.after(25,accept)
-                return
-            def walk(w):
-                for child in w.winfo_children():
-                    if getattr(child,"_text","").strip()=="Start scan":return child
-                    b=walk(child)
-                    if b:return b
-            btn=walk(pop)
-            if btn:btn.invoke()
-            else:pop.destroy()
-        def cancel():
-            pop=root.grab_current()
-            if pop and pop!=root:pop.event_generate("<Escape>")
-            else:root.after(25,cancel)
-        root.after(100,cancel)
-        root.event_generate("<F3>")
-        assert app.mode=="demo" and app.session.worker is None
-        root.focus_force();root.update()
-        root.after(80,accept)
-        root.event_generate("<F3>")
+        def f3(w=root):
+            w.event_generate("<KeyPress-F3>")
+            w.event_generate("<KeyRelease-F3>")
+        def check(label):
+            assert app.ecu_notice.title.cget("text")==label and app.status.cget("text")==label
+        with patch("logger_session.J2534",side_effect=OSError("Mock adapter unavailable")):
+            f3()
+            until(lambda:app.phase=="error")
+            check("Error")
+            assert "unavailable" in app.ecu_notice.detail.cget("text")
+        root.event_generate("<KeyPress-F3>")
+        root.event_generate("<KeyPress-F3>")
+        root.event_generate("<KeyRelease-F3>")
+        assert app.phase=="connecting"
+        check("Connecting…")
         until(lambda:app.phase=="live" and app.data.get("rpm")==0)
+        check("ECU Connect")
         assert app.session.snapshot()["scan"]["hint"]=="MT"
         panel=CanParameterWindow(app)
         root.update()
@@ -78,10 +71,26 @@ with tempfile.TemporaryDirectory() as d,patch.dict(os.environ,{"LOCALAPPDATA":d}
         root.focus_force();root.update()
         root.event_generate("<r>")
         until(lambda:len(app.log)>2)
-        root.event_generate("<F3>")
+        f3()
         until(lambda:app.phase=="idle")
+        check("Disconnect")
         assert not app.recording
         assert LogData.from_csv(app.last_saved_log).count==len(app.log)
+        panel=CanParameterWindow(app)
+        panel.win.focus_force();root.update()
+        f3(panel.win)
+        until(lambda:app.phase=="live")
+        panel.refresh()
+        assert panel.scan_status.cget("text").startswith("ECU Connect")
+        f3(panel.win)
+        until(lambda:app.phase=="idle")
+        panel.refresh()
+        assert panel.scan_status.cget("text").startswith("Disconnect")
+        panel.close()
+        root.focus_force();root.update()
+        f3();f3()
+        until(lambda:app.phase=="idle")
+        check("Disconnect")
         print("PASS F3 scan, zero RPM, CALID mismatch, R record, disconnect and local CSV")
     finally:
         app.session.disconnect()

@@ -7,7 +7,7 @@ from can_parameters import STANDARD,HONDA,ALL_FIELDS,PROFILES,profile_list
 from display_editor import Designer
 from modern_ui import ChannelSwitch
 from honda_scan import HONDA_PATHS,PATH_LABELS,description
-from scan_ui import PathPicker,ask_dark
+from scan_ui import PathPicker,ask_dark,bind_f3,PHASE_TITLE
 from j2534 import driver_path
 
 class CanParameterWindow(Designer):
@@ -68,7 +68,7 @@ class CanParameterWindow(Designer):
         self.tree.configure(yscrollcommand=ys.set,xscrollcommand=xs.set)
         xs.pack(side="bottom",fill="x");ys.pack(side="right",fill="y");self.tree.pack(fill="both",expand=True)
         self.rows=[];self.after_id=None;self.search.trace_add("write",lambda *a:self.refresh());self.mode.trace_add("write",lambda *a:self.refresh())
-        self.win.bind("<F3>", lambda e:self.scan())
+        bind_f3(self.win,self.scan)
         self.tick()
     def scan(self):
         app=self.app
@@ -110,12 +110,14 @@ class CanParameterWindow(Designer):
             if replies is None:txt="Ready" if not busy else "—"
             else:txt=("Last  " if not busy else "")+("2 / 2" if len(replies)==2 else "1 / 2" if replies else "No reply")
             badge.config(text=txt,fg=self.teal if replies and len(replies)==2 else self.muted)
-        if scan:
+        if phase=="error":
+            status="Error   /   "+s["message"]
+        elif phase=="idle":
+            status="Disconnect   /   Last session   ·   "+description(scan) if scan else "F3   /   Match by CAN response   ·   Check software separately   ·   Workshop address map"
+        elif scan and live:
             cal="  ·  ID "+", ".join(scan["calids"][:2]) if scan["software"] else ""
-            status=("" if live else "Last session  ·  ")+description(scan)+cal
-        elif s["phase"]=="idle":
-            status="F3   /   Match by CAN response   ·   Check software separately   ·   Workshop address map"
-        else:status=s["message"]
+            status="ECU Connect   /   "+description(scan)+cal
+        else:status=PHASE_TITLE[phase]+"   /   "+s["message"]
         self.scan_status.config(text=status,fg=self.red if s["phase"]=="error" or scan.get("mismatch") else self.teal)
         inventory=s.get("inventory",{}) if app.mode=="hardware" else {}
         values=s.get("data",{}) if live else {};rates=s.get("rates",{}) if live else {}

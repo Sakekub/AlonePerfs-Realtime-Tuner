@@ -1,10 +1,10 @@
-# DidisTuningSuite 0.7.1
+# DidisTuningSuite 0.7.2
 
 Native Windows x86 Honda calibration workbench and read-only Tactrix Openport 2.0 logger. This is an unsigned bench prerelease. The application and shortcuts use DidisTuningSuite. Legacy executable names, installation directory, settings location and updater contract are retained. See [Thai instructions](README_TH.txt).
 
 ## Honda Auto Scan
 
-Park safely, turn the ignition on and close other diagnostic tools. Leave the transport on **Auto scan**, press **F3** and confirm. Press F3 again to cancel or disconnect. Open **ECU > Honda Auto Scan / Channels** for the scan result, driver detection, software hints and manual address selection.
+Park safely, turn the ignition on and close other diagnostic tools. Leave the transport on **Auto scan** and press **F3** once to start a read-only connection. The dark status panel shows progress, then **ECU Connect**, **Error** with details or **Disconnect**. Press F3 again to cancel or disconnect. Open **ECU > Honda Auto Scan / Channels** for the scan result, driver detection, software hints and manual address selection.
 
 The workshop maps the following 29-bit diagnostic paths to controller variants. These mappings are specific to the supplied reference. They have not been established across all Honda vehicles.
 
@@ -22,7 +22,11 @@ The workshop maps the following 29-bit diagnostic paths to controller variants. 
 
 ## Desktop
 
-The dark F3 prompt supports Esc to cancel. The 2D, Stack and Split editors move the selection outline, highlights and 3D point while retaining cell objects and the surface mesh. Dragging, Shift selection and arrow keys share the same range. The release event immediately commits the latest selection for editing.
+Drag the divider between the map and Datalog to resize them. Fuel, Ignition and Lambda remember a shared split. Double-click to reset it or press Esc during a drag to cancel.
+
+Hold the left mouse button at any edge or corner of the table to extend the selection beyond the visible cells. Move back inside or release to stop. With the table focused, **Ctrl+A** selects every cell, **Ctrl+C** copies tab-separated values and **Ctrl+V** pastes a rectangular block into an editable demo table. One number fills the selection. **Ctrl+Z** reverses the whole paste in one step.
+
+The 2D, Stack and Split editors move the selection outline, highlights and 3D point while retaining cell objects and the surface mesh. Dragging, Shift selection and arrow keys share the same range. The release event immediately commits the latest selection for editing.
 
 Startup displays initialization stages. Esc or click skips the minimum display time. Use Ctrl+F to find maps, [ and ] to switch layouts, right-click for channel options and Settings for staged appearance previews. Barlow Condensed is packaged under its [OFL license](assets/fonts/OFL.txt).
 

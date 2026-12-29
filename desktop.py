@@ -22,10 +22,10 @@ from log_viewer import LogViewer
 from build_info import VERSION, BUILD, ATTEMPT, DRAFT, PRODUCT_NAME
 from settings_ui import SettingsWindow, Switch
 import record_store
+from dock_handle import DockHandle
 
 from logger_session import Session
-from scan_ui import PathPicker,confirm_scan
-from can_parameters import PROFILES
+from scan_ui import PathPicker,ConnectionNotice,PHASE_TITLE,bind_f3
 from desktop_model import Workspace, RPM, LOAD, SD_DEMOS
 from modern_ui import FlatButton, FlatTimeline, Chrome, rounded, RuntimeBoard
 from studio_ui import brand_mark, MapFinder, CellInspector, map_group, match_map, section_title, ramp
@@ -227,7 +227,7 @@ class Desktop:
         self.preview=tk.Canvas(canvasbox,bg=BG if black else PANEL,highlightthickness=1,highlightbackground=LINE,bd=0,cursor="fleur",height=140)
         self.preview.grid(row=0,column=2,sticky="nsew",padx=(6,0));self.preview.grid_remove()
         canvasbox.columnconfigure(0,weight=3);canvasbox.columnconfigure(2,weight=0)
-        self.preview.bind("<Configure>",lambda e:self.draw_preview())
+        self.preview.bind("<Configure>",lambda e:None if self.divider.drag else self.draw_preview())
         self.preview.bind("<Button-1>",lambda e:setattr(self,"preview_drag",(e.x,e.y,self.surface_yaw,self.surface_elevation)))
         self.preview.bind("<B1-Motion>",self.drag_preview)
         self.preview.bind("<MouseWheel>",lambda e:self.zoom_preview(e.delta/120))
@@ -243,9 +243,11 @@ class Desktop:
         self.canvas.bind("<Configure>",self.canvas_resized)
         self.canvas.bind("<Button-1>",self.select_cell);self.canvas.bind("<B1-Motion>",self.drag_cell)
         self.canvas.bind("<ButtonRelease-1>",self.end_map_drag)
+        self.canvas.bind("<FocusOut>",lambda e:self.end_map_drag() if self.drag else None)
         self.canvas.bind("<Double-Button-1>",self.double_cell)
         self.canvas.bind("<KeyPress>",self.map_key)
-        self.canvas.bind("<Control-c>",self.copy_cells);self.canvas.bind("<Control-v>",self.paste_cells)
+        for letter,fn in (("a",self.select_all_cells),("c",self.copy_cells),("v",self.paste_cells)):
+            for key in (letter,letter.upper()):self.canvas.bind(f"<Control-{key}>",fn)
         self.canvas.bind("<Control-z>",lambda e:self.keyboard_undo())
         self.canvas.bind("<i>",lambda e:self.interpolate());self.canvas.bind("<I>",lambda e:self.interpolate())
         self.canvas.bind("<Prior>",lambda e:self.step_key("plus"));self.canvas.bind("<Next>",lambda e:self.step_key("minus"))
@@ -296,7 +298,7 @@ class Desktop:
         self.plot.bind("<Motion>",self.inspect_plot)
         self.plot.bind("<Leave>",self.leave_plot)
         self.plot.configure(cursor="crosshair")
-        self.plot.pack(side="left",fill="both",expand=True);self.plot.bind("<Configure>",lambda e:self.draw_plot())
+        self.plot.pack(side="left",fill="both",expand=True);self.plot.bind("<Configure>",lambda e:self.mark_plot())
         self.plot.bind("<MouseWheel>",lambda e:self.plot_wheel(-int(e.delta/120)))
         self.plot.bind("<Button-4>",lambda e:self.plot_wheel(-1));self.plot.bind("<Button-5>",lambda e:self.plot_wheel(1))
         self.plot.bind("<Button-3>",self.graph_context)
@@ -312,6 +314,8 @@ class Desktop:
         button(logbar,"Edit audit",self.export_audit).pack(side="right",padx=2)
         logbar.pack_forget()
         self.workspace_widgets={"explorer":side,"map":central,"telemetry":right,"graph":bottom}
+        self.divider=DockHandle(self,BG,MUTED,ACCENT)
+        self.ecu_notice=ConnectionNotice(self.body)
         body.bind("<Configure>",lambda e:self.place_workspace())
         self.place_workspace()
         # Native borderless resize handle remains at the corner; no dedicated status footer.
@@ -375,6 +379,7 @@ class Desktop:
             rect=rects[key]
             if rect:pane.place(x=rect[0],y=rect[1],width=rect[2],height=rect[3])
             else:pane.place_forget()
+        self.divider.arrange(rects)
         if not self.panel_drag:self.page_label.config(text="")
         if self.log_viewer and self.log_viewer.visible:self.log_viewer.win.lift()
     def toggle_map_focus(self):
@@ -392,7 +397,7 @@ class Desktop:
         elif not self.inspector.winfo_manager():
             self.inspector.pack(side="bottom",fill="x",padx=10,pady=6,before=self.navbox)
     def can_switch_workspace(self):
-        return self.inline is None and not (self.panel_drag or self.bench or self.programming or self.update_busy or self.studio)
+        return self.inline is None and not (getattr(getattr(self,"divider",None),"drag",None) or self.panel_drag or self.bench or self.programming or self.update_busy or self.studio)
     def toggle_explorer(self):
         if not self.can_switch_workspace() or not self.prefs["sidebar"]:return
         self.prefs["explorer_collapsed"]=not self.prefs.get("explorer_collapsed",False)
@@ -408,6 +413,7 @@ class Desktop:
             messagebox.showinfo(name,"No mapped tables for this family in the selected profile.",parent=self.root);return
         p=workspace_layout.page_preferences(self.prefs,name)
         if p is None:return
+        if self.drag:self.end_map_drag()
         if self.map_focus:self.toggle_map_focus()
         if name=="Logging" and self.prefs["active_page"]!="Logging":
             self.last_tuning_page=self.prefs["active_page"]
@@ -568,7 +574,7 @@ class Desktop:
         # Native menu bindings handle mouse/keyboard navigation, outside-click and Escape.
         all_actions={
             "File":[("demo_btn","Demo profile",self.choose_demo,""),("open_btn","Open BIN",self.open_bin,"Ctrl+O"),("save_btn","Save BIN",self.save_bin,"Ctrl+S"),("save_as_btn","Save As",lambda:self.save_bin(True),"Ctrl+Shift+S")],
-            "Edit":[("find_map","Find map",self.focus_search,"Ctrl+F"),("edit_set","Set value",lambda:self.edit("set"),""),("edit_interp","Interpolate",self.interpolate,"I"),("edit_undo","Undo",self.keyboard_undo,"Ctrl+Z"),("edit_copy","Copy",self.copy_cells,"Ctrl+C"),("edit_paste","Paste",self.paste_cells,"Ctrl+V"),("map_tools","Map tools",self.toggle_map_tools,""),("edit_axes","Edit demo axes",lambda:open_axes(self),"")],
+            "Edit":[("find_map","Find map",self.focus_search,"Ctrl+F"),("edit_set","Set value",lambda:self.edit("set"),""),("edit_interp","Interpolate",self.interpolate,"I"),("edit_undo","Undo",self.keyboard_undo,"Ctrl+Z"),("edit_all","Select all cells",self.select_all_cells,"Ctrl+A"),("edit_copy","Copy",self.copy_cells,"Ctrl+C"),("edit_paste","Paste",self.paste_cells,"Ctrl+V"),("map_tools","Map tools",self.toggle_map_tools,""),("edit_axes","Edit demo axes",lambda:open_axes(self),"")],
             "ECU":[("can_parameters","Honda Auto Scan / Channels",self.open_can_parameters,""),("program_btn","ECU Programming",self.open_programming,""),("bench_btn","RAM Bench",self.open_bench,"")],
             "Datalog":[("mixture_analysis","Mixture / Knock / Dyno",self.open_studio,""),("log_analysis","Log Analysis",self.open_log_viewer,""),("ribbon_pause","Pause / Resume",self.pause_plot,"P"),("ribbon_signals","Signals",self.choose_signals,""),("ribbon_log","Export CSV",self.export_log,"")],
             "Tools":[("engineering_studio","Engineering Studio",self.open_studio,""),("ribbon_audit","Edit audit",self.export_audit,""),("program_alt","Firmware / SUM8",self.open_programming,""),("bind_axis","Bind / export BIN axes…",lambda:open_axes(self,True),""),("ribbon_map","Export map CSV",self.export_map,"")],
@@ -614,6 +620,7 @@ class Desktop:
             if name in ("log_analysis","can_parameters"):enable=not self.bench and not self.programming and not self.update_busy
             if name in ("save_btn","save_as_btn"):enable=enable and self.ws.raw is not None
             if name.startswith("edit_"):enable=self.can_edit()
+            if name in ("edit_all","edit_copy"):enable=self.table_visible()
             if name.startswith("ribbon_") and name not in ("ribbon_audit","ribbon_map"):enable=not self.bench and not self.programming and not self.update_busy
             menu.entryconfigure(index,state="normal" if enable else "disabled")
     def choose_demo(self):
@@ -680,7 +687,9 @@ class Desktop:
         menu.add_command(label="Split 2D + 3D",command=lambda:self.set_view("Split"))
         if self.view in ("3D","Split","Stack"):menu.add_command(label="Reset 3D angle",command=self.reset_surface)
         menu.add_separator()
-        for name,fn in (("Interpolate  I",self.interpolate),("Undo  Ctrl+Z",self.keyboard_undo),("Copy",self.copy_cells),("Paste",self.paste_cells)):
+        for name,fn in (("Select all   Ctrl+A",self.select_all_cells),("Copy   Ctrl+C",self.copy_cells)):
+            menu.add_command(label=name,command=fn,state="normal" if self.table_visible() else "disabled")
+        for name,fn in (("Paste   Ctrl+V",self.paste_cells),("Interpolate  I",self.interpolate),("Undo  Ctrl+Z",self.keyboard_undo)):
             menu.add_command(label=name,command=fn,state="normal" if self.can_edit() else "disabled")
         menu.add_command(label="Edit demo axes",command=lambda:open_axes(self),state="normal" if self.can_edit() else "disabled")
         menu.add_command(label="Export map CSV",command=self.export_map,state="normal" if self.ws.active else "disabled")
@@ -689,7 +698,7 @@ class Desktop:
         return "break"
     def set_view(self,v):
         if v not in ("2D","3D","Split","Stack"):return
-        self.cancel_inline();self.view=v;self.surface_drag=None;self.drag=None
+        self.stop_edge_scroll();self.cancel_inline();self.view=v;self.surface_drag=None;self.drag=None
         for name,b in self.view_buttons.items():b.config(bg=ACCENT if name==v else CARD,fg="#ffffff" if name==v else FG)
         if self.prefs["active_page"] in ("Fuel","Ignition","Lambda"):
             self.prefs["family_view"]=v
@@ -750,6 +759,7 @@ class Desktop:
         else:self.canvas.yview_scroll(-int(steps),"units")
         return "break"
     def end_map_drag(self,e=None):
+        self.stop_edge_scroll()
         self.flush_selection()
         self.drag=None;self.surface_drag=None
 
@@ -825,10 +835,16 @@ class Desktop:
         c.create_text(w-10,26 if compact else 8,text="Drag · Zoom" if compact else "Drag · Zoom · Double-click reset",anchor="ne",fill=MUTED,font=font_spec(9))
         if not surface["faces"]:c.create_text(w/2,h/2,text="No valid surface values",fill=MUTED,font=font_spec(11))
 
+    def redraw_after_resize(self):
+        if self.view=="3D" or not self.ws.active:self.draw_map()
+        elif self.view in ("Stack","Split"):self.draw_preview()
+        self.mark_plot()
+
     def canvas_resized(self,e):
         size=(e.width,e.height)
         if size!=self._canvas_size:
-            self._canvas_size=size;self.draw_map()
+            self._canvas_size=size
+            if not self.divider.drag:self.draw_map()
     def draw_map(self):
         if not hasattr(self,"canvas"):return
         self.cancel_inline();c=self.canvas;c.delete("all");m=self.ws.active
@@ -898,11 +914,65 @@ class Desktop:
         if not self.map_geom:return None
         a,b,cw,ch=self.map_geom;r=int((self.canvas.canvasy(y)-b)//ch);k=int((self.canvas.canvasx(x)-a)//cw)
         return (r,k) if self.ws.active and 0<=r<self.ws.active.rows and 0<=k<self.ws.active.cols else None
+    def table_visible(self):
+        return bool(self.ws.active and self.map_geom and self.view in ("2D","Stack","Split")
+                    and not self.studio and not (self.log_viewer and self.log_viewer.visible))
+
+    def select_all_cells(self,e=None):
+        if self.table_visible() and not self.inline:
+            self.end_map_drag()
+            m=self.ws.active
+            self.selection_changed((0,0,m.rows-1,m.cols-1))
+            self.canvas.focus_set()
+        return "break"
+
+    def stop_edge_scroll(self):
+        job=getattr(self,"edge_job",None)
+        if job is not None:self.canvas.after_cancel(job)
+        self.edge_job=None
+
+    def drag_to_edge(self,scroll=False):
+        """Follow a held pointer even when the OS sends no more motion events."""
+        if not self.drag or not self.table_visible() or self.ws.active is not self.drag_map:
+            self.stop_edge_scroll()
+            return
+        c=self.canvas;m=self.ws.active
+        left,top,cw,ch=self.map_geom
+        x,y=self.edge_pointer
+        w,h=c.winfo_width(),c.winfo_height()
+        if w<=1 or h<=1:return
+        def step(pos,span,cell,offset,total):
+            # The header scrolls with the data. Stop exactly at the scrollregion.
+            band=min(18,max(6,cell//2),span//4)
+            delta=pos-band if pos<band else pos-span+band+1 if pos>=span-band else 0
+            if not delta:return offset
+            speed=min(1.5,.3+abs(delta)/50)
+            pixels=max(1,round(speed*cell))
+            return max(0,min(max(0,total-span),offset+(pixels if delta>0 else -pixels)))
+        width=left+m.cols*cw+7;height=top+m.rows*ch+5
+        ox,oy=round(c.canvasx(0)),round(c.canvasy(0))
+        nx,ny=step(x,w,cw,ox,width),step(y,h,ch,oy,height)
+        if scroll:
+            if nx!=ox:c.xview_moveto(nx/width)
+            if ny!=oy:c.yview_moveto(ny/height)
+        col=int((c.canvasx(max(0,min(w-1,x)))-left)//cw)
+        row=int((c.canvasy(max(0,min(h-1,y)))-top)//ch)
+        self.selection_changed((*self.drag,max(0,min(m.rows-1,row)),max(0,min(m.cols-1,col))),True)
+        if (nx,ny)!=(ox,oy):
+            if getattr(self,"edge_job",None) is None:
+                self.edge_job=c.after(30 if scroll else 70,self.advance_edge_scroll)
+        else:self.stop_edge_scroll()
+
+    def advance_edge_scroll(self):
+        self.edge_job=None
+        self.drag_to_edge(True)
+
     def select_cell(self,e):
+        self.stop_edge_scroll()
         if self.view=="3D":self.canvas.focus_set();self.surface_drag=(e.x,e.y,self.surface_yaw,self.surface_elevation);return "break"
         cell=self.cell_at(e.x,e.y)
         if cell is None:return
-        self.canvas.focus_set();self.drag=cell
+        self.canvas.focus_set();self.drag=cell;self.drag_map=self.ws.active
         if e.state&1:self.drag=self.ws.sel[:2]
         self.selection_changed((*self.drag,*cell))
     def drag_cell(self,e):
@@ -910,8 +980,9 @@ class Desktop:
             if self.surface_drag:
                 x,y,yaw,elev=self.surface_drag;self.surface_yaw=(yaw+(e.x-x)*.6)%360;self.surface_elevation=max(12,min(82,elev+(e.y-y)*.45));self.draw_map()
             return "break"
-        cell=self.cell_at(e.x,e.y)
-        if self.drag and cell:self.selection_changed((*self.drag,*cell),True)
+        if self.drag:
+            self.edge_pointer=(e.x,e.y)
+            self.drag_to_edge()
     def key_cell(self,dr,dc,shift):
         if not self.ws.active or self.view not in ("2D","Stack","Split"):return
         a,b,r,k=self.ws.sel;r=max(0,min(self.ws.active.rows-1,r+dr));k=max(0,min(self.ws.active.cols-1,k+dc))
@@ -960,7 +1031,12 @@ class Desktop:
         if dr or dc:self.key_cell(dr,dc,False)
         return "break"
     def map_key(self,e):
-        if e.state&4:return
+        if e.state&4:
+            # Windows Thai keyboard layouts may use non-Latin keysyms.
+            if os.name=="nt" and not e.state&8:
+                fn={65:self.select_all_cells,67:self.copy_cells,86:self.paste_cells}.get(e.keycode)
+                if fn:return fn()
+            return
         if e.char and e.char in "0123456789.-+":return self.begin_inline(e.char)
         if e.keysym in ("Return","F2"):return self.begin_inline(None)
     def step_key(self,op):
@@ -970,11 +1046,16 @@ class Desktop:
         if self.can_edit():self.edit("undo")
         return "break"
     def copy_cells(self,e=None):
-        if self.ws.active:
-            self.root.clipboard_clear();self.root.clipboard_append(self.ws.copy_text())
+        if self.table_visible() and not self.inline:
+            self.end_map_drag()
+            try:
+                block=self.ws.copy_text()
+                self.root.clipboard_clear();self.root.clipboard_append(block)
+            except tk.TclError as exc:messagebox.showwarning("Copy",str(exc),parent=self.root)
         return "break"
     def paste_cells(self,e=None):
-        if self.can_edit():
+        if self.can_edit() and not self.inline:
+            self.end_map_drag()
             try:self.ws.paste_text(self.root.clipboard_get(),self.mode,self.phase);self.draw_map()
             except (ValueError,tk.TclError) as e:messagebox.showwarning("Paste",str(e),parent=self.root)
         return "break"
@@ -1035,7 +1116,7 @@ class Desktop:
         busy=self.phase in ("connecting","live","stopping") or bool(self.bench) or bool(self.programming) or bool(self.studio)
         self.refresh_menu_states()
         connected=self.phase in ("connecting","live")
-        self.connect_btn.config(text="OBD2 Disconnect  F3" if connected else "OBD2 Stopping…" if self.phase=="stopping" else "OBD2 Connect  F3",
+        self.connect_btn.config(text="Cancel scan  F3" if self.phase=="connecting" else "OBD2 Disconnect  F3" if connected else "OBD2 Stopping…" if self.phase=="stopping" else "OBD2 Connect  F3",
                                 state="disabled" if self.phase=="stopping" or self.bench or self.programming or self.studio or self.update_busy else "normal")
         self.combo.config(state="disabled" if busy else "normal")
         edit=self.can_edit()
@@ -1050,7 +1131,7 @@ class Desktop:
         self.update_metrics({});self.draw_plot();self.lastseq=-1;self.lastsample=0;self.next_demo=0.;self.next_plot=0.;self.plot_frames.clear()
     def reset_demo(self,profile="Stock Honda"):
         if self.ws.changes() and not messagebox.askyesno("Reset demo","Discard current demo edits?",parent=self.root):return
-        self.mode="demo";self.phase="idle";self.ws.demo(profile);self.bin_path=None;self._clear_data();self.starttime=time.monotonic()
+        self.ecu_notice.hide();self.mode="demo";self.phase="idle";self.ws.demo(profile);self.bin_path=None;self._clear_data();self.starttime=time.monotonic()
         self.step.set("0.001" if profile in SD_DEMOS else "1");self.trace_cells.clear();self.trace_key=None;self.canvas.xview_moveto(0);self.canvas.yview_moveto(0);self.refresh_workspace();self.refresh_controls()
         if self.prefs["active_page"] in ("Fuel","Ignition","Lambda"):self.activate_workspace()
     def open_bin(self):
@@ -1060,7 +1141,7 @@ class Desktop:
         try:
             p=Path(path)
             if p.stat().st_size!=1048576:raise ValueError("Expected an exact 1 MiB reference file.")
-            self.ws.load(p.read_bytes());self.bin_path=p;self.mode="offline";self.phase="idle";self._clear_data();self.refresh_workspace();self.refresh_controls()
+            self.ws.load(p.read_bytes());self.bin_path=p;self.ecu_notice.hide();self.mode="offline";self.phase="idle";self._clear_data();self.refresh_workspace();self.refresh_controls()
             if self.prefs["active_page"] in ("Fuel","Ignition","Lambda"):self.switch_workspace("Tuning")
         except (ValueError,OSError) as e:messagebox.showerror("BIN",str(e),parent=self.root)
     def save_bin(self,as_new=False):
@@ -1090,7 +1171,7 @@ class Desktop:
         self.root.bind("<Control-f>",lambda e:key(e,self.focus_search))
         self.root.bind("<F11>",lambda e:key(e,self.toggle_map_focus))
         self.root.bind("<Escape>",lambda e:key(e,self.toggle_map_focus) if self.map_focus else None)
-        self.root.bind("<F3>",lambda e:key(e,self.toggle_connection,True))
+        bind_f3(self.root,self.toggle_connection)
         for k,fn in (("r",self.record),("R",self.record),("p",self.pause_plot),("P",self.pause_plot)):
             self.root.bind("<"+k+">",lambda e,fn=fn:key(e,fn))
         self.root.bind("<bracketleft>",lambda e:key(e,lambda:self.cycle_workspace(-1)))
@@ -1106,7 +1187,8 @@ class Desktop:
         if not self.bench and not self.programming and self.phase not in ("live","connecting","stopping"):self.save_bin(True)
     def toggle_connection(self):
         if self.bench or self.programming or self.studio or self.update_busy:return
-        if self.phase in ("live","connecting","stopping"):self.disconnect()
+        if self.phase=="stopping":return
+        if self.phase in ("live","connecting"):self.disconnect()
         else:self.connect()
     def open_settings(self):
         if self.settings and self.settings.winfo_exists():self.settings.lift();return
@@ -1115,7 +1197,7 @@ class Desktop:
         self.settings=self.settings_controller.win
         titlebar_theme(self.settings,self.prefs)
     def apply_preferences(self,data):
-        self.map_focus=False;self.cancel_inline();self.panel_drag=None;self.trace_cells.clear();self.trace_key=None;self.saved_transport=self.transport.get();self.prefs=appearance.normalize(data);set_palette(self.prefs)
+        self.divider.cancel();self.end_map_drag();self.map_focus=False;self.cancel_inline();self.panel_drag=None;self.trace_cells.clear();self.trace_key=None;self.saved_transport=self.transport.get();self.prefs=appearance.normalize(data);set_palette(self.prefs)
         saved_log=None
         if self.log_viewer:
             lv=self.log_viewer;saved_log=(lv.data,lv.current,lv.follow.get(),lv.start,lv.end,lv.cursor,lv.selected[:],lv.record_ref,lv.selection_explicit)
@@ -1228,15 +1310,32 @@ class Desktop:
         profiles=[p for p in self.prefs["honda_profiles"] if
                   (p=="at_da1d" and key=="can29_11") or
                   (p=="fuel_da60" and key not in ("can11","can11f"))]
-        refs=(["Engine"] if match_engine else [])+[PROFILES[p] for p in profiles]
-        if not confirm_scan(self.root,key,refs):return
         try:
-            self.mode="hardware";self.phase="connecting";self._clear_data()
+            self.mode="hardware"
+            self._clear_data()
             self.session.start(key,profiles,"AT" if key=="can29_11" else "Auto",match_engine)
-            self.refresh_controls()
-        except Exception as e:self.phase="error";self.message.config(text=str(e));self.refresh_controls()
+        except Exception as exc:
+            self.session.update(phase="error",message=str(exc),data={},raw={},scan={},probes={},inventory={})
+            self.connection_phase("error",str(exc))
+            return
+        self.connection_phase("connecting","Openport 2.0   ·   Checking CAN responses   ·   F3 to cancel")
+
     def disconnect(self):
-        self.session.disconnect();self.phase="stopping";self.stop_record();self.data={};self.refresh_controls()
+        self.session.disconnect()
+        self.connection_phase("stopping","Closing the J2534 connection…")
+        self.stop_record();self.data={}
+
+    def connection_phase(self,phase,message):
+        self.phase=phase
+        self.refresh_controls()
+        detail="ECU disconnected   ·   F3 to reconnect" if phase=="idle" else message
+        self.ecu_notice.show(phase,detail)
+        self.update_connection_banner(phase,detail)
+
+    def update_connection_banner(self,phase,message):
+        color={"live":TEAL,"error":RED,"idle":MUTED}.get(phase,ACCENT)
+        self.set_banner(phase,PHASE_TITLE[phase],message,color)
+
     def update_metrics(self,data):
         for k,_,_,dp in METRICS:
             if k not in self.metric:continue
@@ -1389,8 +1488,8 @@ class Desktop:
             self.set_banner("SIMULATION","SIMULATION","Demo signals — no ECU attached",ACCENT)
         elif self.mode=="hardware":
             source="OBD";s=self.session.snapshot()
-            if s["phase"]!=self.phase:self.phase=s["phase"];self.refresh_controls()
-            self.set_banner(s["phase"].upper(),s["phase"].upper()+" / READ ONLY",s["message"],TEAL if s["phase"]=="live" else MUTED)
+            if s["phase"]!=self.phase:self.connection_phase(s["phase"],s["message"])
+            self.update_connection_banner(s["phase"],s["message"])
             events=self.session.drain_samples()
             for event in events:self.add_sample(event["data"],event["stamp"],"ecu_obd",event["raw"],event)
             if s["phase"]=="live":
@@ -1471,6 +1570,7 @@ class Desktop:
         if self.update_busy or self.studio or self.bench or self.phase in ("live","connecting","stopping"):return
         self.bench=BenchWindow(self);self.refresh_controls()
     def close(self):
+        self.divider.cancel();self.stop_edge_scroll()
         if self.studio:self.studio.close()
         if self.programming:
             if self.programming.running:messagebox.showinfo("Read active","Wait for or cancel the read first.",parent=self.root);return

@@ -139,7 +139,8 @@ class Workspace:
         return "\n".join("\t".join("" if m.cells[r*m.cols+k] is None else f"{m.cells[r*m.cols+k]:.{m.dp}f}" for k in range(b,d+1)) for r in range(a,c+1))
     def paste_text(self,text,mode="demo",phase="idle"):
         if not self.editable(mode,phase):raise ValueError("Map editing locked")
-        rows=[line.split("\t") for line in text.strip().splitlines()]
+        if len(text)>1024*1024:raise ValueError("Clipboard data exceeds the table size")
+        rows=[line.split("\t") for line in text.rstrip("\r\n").splitlines()]
         if not rows or len(rows)>self.active.rows or not rows[0] or len(rows[0])>self.active.cols or any(len(row)!=len(rows[0]) for row in rows):raise ValueError("Paste requires a rectangular TSV block")
         vals=[[float(v.strip()) for v in row] for row in rows]
         a,b,c,d=self.bounds();h=len(vals);w=len(vals[0])

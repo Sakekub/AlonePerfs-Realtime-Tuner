@@ -6,7 +6,7 @@ from font_style import SPORT
 from can_parameters import profile_list
 from build_info import DRAFT
 from pathlib import Path
-DEFAULT = {"theme":"Track Black","accent":"#187db5","font":9,"face":SPORT,"heatmap":"Spectrum","sidebar":True,"telemetry":True,"plot":True,"plot_position":"Bottom","sidebar_width":208,"telemetry_width":300,"cell_font":11,"modern_chrome":True,"trace_color":"#F7FF36","trace_delay_ms":0,"trace_hold_ms":650,"trace_enabled":True,"workspace":None,"custom_workspace":None,"explorer_collapsed":False,"workspace_profiles":{},"telemetry_signals":["rpm","map","tps","ign","stft","ect","ltft","maf","iat","load","speed","loop"],"auto_update":True,"auto_install":False,"layout_revision":2,"runtime_style":"Hybrid","density":"Compact FHD","runtime_collapsed":False,"datalog_collapsed":False,"active_page":"Tuning","plot_fps":60,"plot_window_s":10,"cell_zoom":100,"graph_mode":"Auto","family_view":"Stack","graph_groups":display_config.DEFAULT_GROUPS,"runtime_tabs":display_config.DEFAULT_TABS,"runtime_tab":0,"engine_ref_auto":False,"honda_profiles":[]}
+DEFAULT = {"graph_splits":{},"theme":"Track Black","accent":"#187db5","font":9,"face":SPORT,"heatmap":"Spectrum","sidebar":True,"telemetry":True,"plot":True,"plot_position":"Bottom","sidebar_width":208,"telemetry_width":300,"cell_font":11,"modern_chrome":True,"trace_color":"#F7FF36","trace_delay_ms":0,"trace_hold_ms":650,"trace_enabled":True,"workspace":None,"custom_workspace":None,"explorer_collapsed":False,"workspace_profiles":{},"telemetry_signals":["rpm","map","tps","ign","stft","ect","ltft","maf","iat","load","speed","loop"],"auto_update":True,"auto_install":False,"layout_revision":2,"runtime_style":"Hybrid","density":"Compact FHD","runtime_collapsed":False,"datalog_collapsed":False,"active_page":"Tuning","plot_fps":60,"plot_window_s":10,"cell_zoom":100,"graph_mode":"Auto","family_view":"Stack","graph_groups":display_config.DEFAULT_GROUPS,"runtime_tabs":display_config.DEFAULT_TABS,"runtime_tab":0,"engine_ref_auto":False,"honda_profiles":[]}
 PALETTES={
  "Track Black":("#000000","#10151b","#1b232c","#2b3642","#eff5fa","#a2b3c6","#187db5","#54dfc7","#ff9985"),
  "Track Hybrid":("#0b1119","#141e29","#202f3d","#304354","#f2f6fa","#a0b3c3","#187db5","#54dab4","#ffa38f"),
@@ -20,6 +20,9 @@ def settings_path():
 
 def normalize(data):
     out=dict(DEFAULT)
+    splits=data.get("graph_splits")
+    out["graph_splits"]={k:v for k,v in splits.items() if isinstance(k,str) and len(k)<=120
+                         and k.startswith(("width/","height/")) and type(v) in (int,float) and 0<v<1} if isinstance(splits,dict) else {}
     for k,choices in {"theme":PALETTES,"heatmap":["Spectrum","Cool","Warm"],"plot_position":["Top","Bottom"],"runtime_style":["Parameter List","Hybrid","Custom"],"density":["Compact FHD","Comfort"],"graph_mode":["Auto","Stacked","Overlay","Groups"],"family_view":["2D","Stack","Split","3D"]}.items():
         if data.get(k) in choices:out[k]=data[k]
     # Migrate the retired tile formats without changing saved channel choices.

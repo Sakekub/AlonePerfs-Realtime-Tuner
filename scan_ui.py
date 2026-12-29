@@ -74,13 +74,63 @@ def ask_dark(parent,title,body,action,detail="",caption="HONDA   /   READ ONLY")
             target.focus_set()
     return result
 
-def confirm_scan(root,key,refs):
-    route="Auto scan    /    MT   ·   AT   ·   CVT" if key=="auto" else PATH_LABELS[key]
-    detail=route+"\nEngine RPM   ·   Supported channels   ·   Calibration ID"
-    if refs:detail+="\nUnverified REF   /   "+", ".join(refs)
-    return ask_dark(root,"Connect to ECU?",
-                    "Park safely and switch ignition ON. Close HDS, WinOLS and PCMflash before connecting. No VIN request or ECU writes.",
-                    "Start scan" if key=="auto" else "Connect",detail)
+PHASE_TITLE={"connecting":"Connecting…","live":"ECU Connect","stopping":"Disconnecting…",
+             "idle":"Disconnect","error":"Error"}
+
+class ConnectionNotice(tk.Frame):
+    """A non-modal notification. No focus or keyboard capture during acquisition."""
+    def __init__(self,parent):
+        super().__init__(parent,bg=BG,highlightthickness=1,highlightbackground=LINE)
+        self.timer=None
+        self.strip=tk.Frame(self,bg=MINT,width=4)
+        self.strip.pack(side="left",fill="y")
+        body=tk.Frame(self,bg=BG)
+        body.pack(side="left",fill="both",expand=True,padx=(15,7),pady=10)
+        title=tk.Frame(body,bg=BG);title.pack(fill="x")
+        self.title=label(title,"",17);self.title.pack(side="left")
+        label(title,"HONDA   /   READ ONLY",9,MUTED).pack(side="left",padx=12)
+        FlatButton(title,"×",self.hide,BG,MUTED,LINE,MUTED,size=12).pack(side="right")
+        self.detail=label(body,"",11,"#d5dce6",False,justify="left",wraplength=440)
+        self.detail.pack(fill="x",pady=(1,2))
+        self.bind("<Destroy>",lambda e:self.stop_timer())
+
+    def stop_timer(self):
+        if self.timer is not None:
+            self.after_cancel(self.timer)
+            self.timer=None
+
+    def hide(self):
+        self.stop_timer()
+        self.place_forget()
+
+    def show(self,phase,message):
+        self.stop_timer()
+        color={"live":MINT,"error":"#ff846d","idle":"#b4bfcc"}.get(phase,"#68bcff")
+        self.title.config(text=PHASE_TITLE[phase],fg=color)
+        self.strip.config(bg=color)
+        self.detail.config(text=message)
+        self.place(relx=.5,y=12,anchor="n")
+        self.lift()
+        if phase in ("live","idle","error"):
+            self.timer=self.after(7500 if phase=="error" else 2700,self.hide)
+
+
+def bind_f3(win,command):
+    """One invocation per physical key press, including when F3 is held on Windows."""
+    held=False
+    def press(event):
+        nonlocal held
+        if not held:
+            held=True
+            command()
+        return "break"
+    def release(event):
+        nonlocal held
+        held=False
+    win.bind("<KeyPress-F3>",press)
+    win.bind("<KeyRelease-F3>",release)
+    win.bind("<FocusOut>",release,add="+")
+
 
 class PathPicker(FlatButton):
     """A dark, keyboard-accessible address list, including on Windows."""
