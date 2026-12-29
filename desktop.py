@@ -33,6 +33,8 @@ from scan_ui import ask_dark,PathPicker,ConnectionNotice,PHASE_TITLE,bind_f3
 from desktop_model import Workspace, RPM, LOAD, SD_DEMOS
 import rna_tout
 from modern_ui import FlatButton, FlatTimeline, Chrome, rounded
+from app_brand import set_icon
+from menu_panel import MenuPanel
 from studio_ui import brand_mark, MapFinder, CellInspector, map_group, match_map, section_title, ramp
 from modern_ui import blend_color
 from ui_geometry import tuning_rectangles,compact_table_geometry,stacked_table_height
@@ -103,6 +105,7 @@ class Desktop:
         if preferences is None and simulation and not appearance.settings_path().exists():
             self.prefs=appearance.track_studio()
         set_palette(self.prefs)
+        set_icon(self.root)
         self.root.title(f"{PRODUCT_NAME}  ·  {VERSION}")
         self.root.configure(bg=BG);self.root.geometry(f"{min(1700,max(1150,root.winfo_screenwidth()-40))}x{min(950,max(690,root.winfo_screenheight()-80))}");self.root.minsize(1150,690)
         self.ws=Workspace();self.session=Session();self.mode="demo" if simulation else "offline"
@@ -161,7 +164,7 @@ class Desktop:
         self.lock_label=label(mast,"RAM / FLASH LOCKED",10,"#f9be80","#292019");self.lock_label.pack(side="right",padx=(5,12),ipadx=8,ipady=3)
         self.rate=label(mast,"Native desktop",10,"#a7bdd6",mast_bg);self.rate.pack(side="right",padx=8)
         self.update_label=label(mast,self.update_text,10,"#85c1ff",mast_bg);self.update_label.pack(side="right",padx=6)
-        tk.Frame(mast,width=1,height=22,bg=LINE).pack(side="left",padx=9)
+        tk.Frame(mast,width=1,height=22,bg="#36495c").pack(side="left",padx=7,before=self.rate)
         self._make_menus(mast)
         self.message=label(mast,"Demo signals — no ECU attached",10,"#a7bdd6",mast_bg,anchor="w");self.message.pack(side="left",fill="x",expand=True,padx=8)
         strip=self.ribbon=frame(self.root,PANEL);strip.pack(fill="x",ipady=4 if dense else 6,pady=(1,0))
@@ -659,8 +662,7 @@ class Desktop:
         return tk.Menu(parent,tearoff=False,bg=PANEL,fg=FG,activebackground=ACCENT,activeforeground="#ffffff",
                        disabledforeground=MUTED,font=font_spec(max(9,10+FONT_DELTA)),borderwidth=1,**kwargs)
     def _make_menus(self,strip):
-        # Menubutton owns the native dropdown; it never occupies a workspace row.
-        # Native menu bindings handle mouse/keyboard navigation, outside-click and Escape.
+        # Native menus remain the single source of labels, states, shortcuts and actions.
         all_actions={
             "File":[("demo_btn","Demo profile",self.choose_demo,""),("open_btn","Open BIN",self.open_bin,"Ctrl+O"),("draft_load","Open tuning draft…",lambda:self.tuning_draft(True),""),("save_btn","Save BIN",self.save_bin,"Ctrl+S"),("save_as_btn","Save As",lambda:self.save_bin(True),"Ctrl+Shift+S")],
             "Edit":[("find_map","Find map",self.focus_search,"Ctrl+F"),("edit_set","Set value",lambda:self.edit("set"),""),("edit_interp","Interpolate",self.interpolate,"I"),("edit_undo","Undo",self.keyboard_undo,"Ctrl+Z"),("edit_all","Select all cells",self.select_all_cells,"Ctrl+A"),("edit_copy","Copy",self.copy_cells,"Ctrl+C"),("edit_paste","Paste",self.paste_cells,"Ctrl+V"),("map_tools","Map tools",self.toggle_map_tools,""),("edit_axes","Edit demo axes",lambda:open_axes(self),"")],
@@ -671,12 +673,15 @@ class Desktop:
         }
         self.tabs={};self.menus={};self.menu_entries={}
         self.layout_var=tk.StringVar(master=self.root,value=self.prefs["active_page"])
+        bar=strip.cget("bg")
+        self.menu_panel=MenuPanel(self,bar,ACCENT,max(14,min(17,15+FONT_DELTA)))
         for name,actions in all_actions.items():
-            mb=tk.Menubutton(strip,text=name,bg=PANEL,fg=FG,activebackground=CARD,activeforeground=ACCENT,
-                             font=font_spec(max(10,12+FONT_DELTA)),relief="flat",bd=0,highlightthickness=1,
-                             highlightbackground=PANEL,highlightcolor=ACCENT,padx=6 if FlatButton.compact else 8,pady=4 if FlatButton.compact else 7,takefocus=True,indicatoron=False)
+            mb=tk.Menubutton(strip,text=name,bg=bar,fg="#e1edf8",activebackground="#24384a",activeforeground="#8de9ff",
+                             font=font_spec(max(13,min(16,14+FONT_DELTA))),relief="flat",bd=0,highlightthickness=1,
+                             highlightbackground=bar,highlightcolor=ACCENT,padx=10 if FlatButton.compact else 12,pady=5,takefocus=True,indicatoron=False,cursor="hand2")
             menu=self._menu(mb,postcommand=self.refresh_menu_states);mb.configure(menu=menu)
-            mb.pack(side="left",padx=(1,0))
+            mb.pack(side="left",padx=(1,0),before=self.rate)
+            self.menu_panel.attach(mb,name)
             self.tabs[name]=mb;self.menus[name]=menu
             for action,title,fn,shortcut in actions:
                 if action=="layout_menu":
@@ -1695,6 +1700,7 @@ class Desktop:
         self.settings=self.settings_controller.win
         titlebar_theme(self.settings,self.prefs)
     def apply_preferences(self,data):
+        self.menu_panel.close()
         self.cancel_values();self.cancel_surface();self.divider.cancel();self.end_map_drag();self.map_focus=False;self.cancel_inline();self.panel_drag=None;self.trace_cells.clear();self.trace_key=None;self.saved_transport=self.transport.get();self.prefs=appearance.normalize(data);set_palette(self.prefs)
         saved_log=None
         if self.log_viewer:
@@ -2094,6 +2100,7 @@ class Desktop:
         self.stop_record()
         if getattr(self,"log_save_failed",False) and not messagebox.askyesno("Unsaved log","Discard the unsaved log and exit?",parent=self.root):return
         if self.log_viewer:self.log_viewer.close(navigate=False)
+        self.menu_panel.close()
         self.cancel_values();self.cancel_surface();self.closing=True;self.session.disconnect();deadline=time.monotonic()+5
         def wait():
             if self.session.worker and self.session.worker.is_alive() and time.monotonic()<deadline:self.root.after(50,wait)

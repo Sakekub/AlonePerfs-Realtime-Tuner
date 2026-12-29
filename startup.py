@@ -3,6 +3,7 @@ from math import sin, exp, pi
 import tkinter as tk
 from time import monotonic
 from build_info import PRODUCT_NAME, VERSION, BUILD
+from app_brand import mark,set_icon
 from font_style import SPORT, register_private_fonts
 
 INK="#080e15"
@@ -13,13 +14,6 @@ SOFT="#98b1c8"
 def mix(a,b,t):
     t=min(1.,max(t,0.))
     return "#"+"".join(f"{round(int(a[i:i+2],16)*(1-t)+int(b[i:i+2],16)*t):02x}" for i in (1,3,5))
-
-def emblem(canvas,x,y,scale=1):
-    def poly(color,coords):
-        pts=[(x if i%2==0 else y)+v*scale for i,v in enumerate(coords)]
-        canvas.create_polygon(pts,fill=color,outline="")
-    poly(ICE,[10,0,43,0,55,11,48,29,37,36,0,36,3,27,34,27,40,22,43,14,38,9,7,9])
-    poly(MINT,[6,14,28,14,25,22,3,22])
 
 def draw_mesh(c):
     # Decorative calibration grid. No vehicle readings are represented.
@@ -55,6 +49,7 @@ class Splash:
         register_private_fonts()
         self.root=root
         root.withdraw()
+        set_icon(root)
         self.window=win=tk.Toplevel(root)
         win.withdraw();win.overrideredirect(True);win.configure(bg=INK)
         win.title(PRODUCT_NAME)
@@ -65,7 +60,8 @@ class Splash:
         draw_mesh(c)
         c.create_rectangle(0,282,w,h,fill=INK,outline="")
         c.create_rectangle(0,0,w-1,h-1,outline="#293d51")
-        emblem(c,36,35,1.14)
+        self.mark=mark(c,96)
+        c.create_image(33,9,image=self.mark,anchor="nw")
         def title(x,y,value,size,color=ICE,anchor="w",weight="bold italic"):
             return c.create_text(x,y,text=value,anchor=anchor,font=(SPORT,-size,weight),fill=color)
         title(36,133,PRODUCT_NAME,54)

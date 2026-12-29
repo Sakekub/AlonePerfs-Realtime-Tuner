@@ -4,19 +4,21 @@ Unicode true
 !define EXE "AlonePerfs_Realtime_Tuner.exe"
 !define ROOT ".."
 !define REGKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\AlonePerfsRealtimeTuner"
-Name "${APP} Desktop 0.7.9"
+Name "${APP} Desktop 0.7.10"
 OutFile "${ROOT}\release\AlonePerfs_Realtime_Tuner_v0.7_Setup_x86.exe"
 InstallDir "$LOCALAPPDATA\Programs\AlonePerfs\Realtime Tuner"
 InstallDirRegKey HKCU "${REGKEY}" "InstallLocation"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
-VIProductVersion "0.7.9.0"
+VIProductVersion "0.7.10.0"
 VIAddVersionKey "ProductName" "${APP}"
 VIAddVersionKey "CompanyName" "AlonePerfs"
 VIAddVersionKey "FileDescription" "DidisTuningSuite setup"
-VIAddVersionKey "FileVersion" "0.7.9"
+VIAddVersionKey "FileVersion" "0.7.10"
 VIAddVersionKey "LegalCopyright" "AlonePerfs"
 
+!define MUI_ICON "${ROOT}\assets\branding\DidisTuningSuite.ico"
+!define MUI_UNICON "${ROOT}\assets\branding\DidisTuningSuite.ico"
 !define MUI_ABORTWARNING
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_COMPONENTS
@@ -57,7 +59,7 @@ Section "DidisTuningSuite (required)"
   CreateShortcut "$SMPROGRAMS\DidisTuningSuite\RNA RB7 RAM Bench Probe (Read Only).lnk" "$INSTDIR\${EXE}" "--bench-probe"
   CreateShortcut "$SMPROGRAMS\DidisTuningSuite\Uninstall.lnk" "$INSTDIR\Uninstall.exe"
   WriteRegStr HKCU "${REGKEY}" "DisplayName" "${APP}"
-  WriteRegStr HKCU "${REGKEY}" "DisplayVersion" "0.7.9"
+  WriteRegStr HKCU "${REGKEY}" "DisplayVersion" "0.7.10"
   WriteRegStr HKCU "${REGKEY}" "Publisher" "AlonePerfs"
   WriteRegStr HKCU "${REGKEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${REGKEY}" "DisplayIcon" "$INSTDIR\${EXE}"

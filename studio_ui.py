@@ -1,14 +1,15 @@
 """Small native drawing and navigation helpers shared by the desktop workbench."""
 import tkinter as tk
+from app_brand import mark
 from font_style import font_spec, table_spec
 from modern_ui import blend_color, rounded
 
-def brand_mark(parent, accent, ink):
-    c = tk.Canvas(parent, width=38, height=31, bd=0, highlightthickness=0,
-                  bg=parent.cget("bg"))
-    c.create_polygon(9,4,27,4,36,11,32,22,24,27,2,27,4,21,22,21,26,18,28,12,24,10,7,10,
-                     fill=ink, outline="")
-    c.create_polygon(7,13,20,13,18,18,5,18,fill=accent,outline="")
+def brand_mark(parent,accent,ink):
+    size=40 if parent.winfo_fpixels("1i")>=115 else 32
+    logo=mark(parent,size)
+    c=tk.Canvas(parent,width=size,height=size,bd=0,highlightthickness=0,bg=parent.cget("bg"))
+    c.brand_image=logo
+    c.create_image(0,0,image=logo,anchor="nw")
     return c
 
 def panel_icon(parent, kind, color):

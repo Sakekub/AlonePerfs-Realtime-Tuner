@@ -19,6 +19,9 @@ with tempfile.TemporaryDirectory() as d:
     data=json.loads(out.read_text(encoding="utf-8"));print(data)
     assert result.returncode==0 and data["pass_"] and data["native_window"] and not data["hardware_contacted"]
     assert data["splash"]
+    art=exe.parent/"_internal"/"assets"/"branding"
+    assert (art/"DidisTuningSuite.ico").read_bytes()[:4]==bytes((0,0,1,0))
+    assert all((art/f"mark-{n}.png").is_file() for n in (32,40,96))
     assert len(list((exe.parent/"_internal"/"assets"/"fonts").glob("BarlowCondensed*.ttf")))==4
     assert data["map_count"]==10 and data["canvas_items"]>400
     assert data["keyboard_edit"] and data["interpolate"] and data["theme_switch"] and data["record_pause"]

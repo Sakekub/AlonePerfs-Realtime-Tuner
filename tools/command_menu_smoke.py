@@ -1,0 +1,102 @@
+"""Native keyboard, command, sizing and branding checks without external hardware."""
+import os,sys,tempfile,time,traceback,tkinter as tk
+from pathlib import Path
+from unittest.mock import patch
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+from startup import Splash
+from desktop import Desktop
+from app_brand import BRANDING
+import appearance
+
+def pump(seconds=.06):
+    end=time.monotonic()+seconds
+    while True:
+        root.update()
+        assert not errors,errors
+        if time.monotonic()>end:break
+        time.sleep(.005)
+
+def snap(widget,name,size=None):
+    if not os.environ.get("MENU_PREVIEW"):return
+    from PIL import ImageGrab
+    x,y=widget.winfo_rootx(),widget.winfo_rooty()
+    w,h=size or (widget.winfo_width(),widget.winfo_height())
+    ImageGrab.grab(bbox=(x,y,x+w,y+h),xdisplay=os.environ["DISPLAY"]).save(Path(os.environ["MENU_PREVIEW"])/(name+".png"))
+
+def fail(t,v,tb):
+    errors.append(v)
+    traceback.print_exception(t,v,tb)
+
+def press(key):
+    panel.window.focus_force()
+    pump()
+    panel.window.event_generate("<KeyPress-"+key+">")
+    pump()
+
+def open_tab(tab):
+    button=app.tabs[tab]
+    button.event_generate("<ButtonPress-1>",x=6,y=6)
+    pump()
+    assert panel.name==tab and panel.window.winfo_viewable()
+    assert panel.w>=244 and min(r[2] for r in panel.rows)>=36
+    assert all(not m.winfo_ismapped() for m in app.menus.values())
+
+def click_row(label):
+    row=next(r for r in panel.rows if r[3]==label)
+    for seq in ("<Motion>","<ButtonPress-1>","<ButtonRelease-1>"):
+        panel.canvas.event_generate(seq,x=40,y=int(row[1]+row[2]/2))
+    pump()
+
+with tempfile.TemporaryDirectory() as d,patch.dict(os.environ,{"LOCALAPPDATA":d}):
+    errors=[]
+    root=tk.Tk()
+    root.tk.call("tk","scaling",96/72)
+    root.report_callback_exception=fail
+    splash=Splash(root)
+    splash.stage(20,"Loading desktop tools")
+    pump()
+    snap(splash.window,"DidisStartup")
+    app=Desktop(root,preferences=appearance.track_studio(),auto_updates=False,boot=splash)
+    splash.skip();splash.finish(app)
+    root.geometry("1300x800+10+15")
+    pump(.3)
+    panel=app.menu_panel
+    try:
+        assert root._didis_icon and (BRANDING/"DidisTuningSuite.ico").exists()
+        app.canvas.focus_force()
+        pump()
+        open_tab('Tools')
+        panel.highlight(0)
+        pump()
+        snap(root,"DidisTools",(818,304))
+        snap(root,"DidisStudio",(1300,799))
+        press("Escape")
+        assert panel.window is None and root.grab_current() is None
+        open_tab("Settings")
+        click_row("Layout")
+        assert panel.layout
+        press("Left")
+        assert not panel.layout
+        press("Left")
+        assert panel.name=="Tools"
+        press("Escape")
+        open_tab("Edit")
+        click_row("Map tools")
+        assert panel.window is None and app.editbar.winfo_ismapped()
+        app.toggle_map_tools()
+        open_tab("File")
+        click_row("Save BIN")
+        assert panel.name=="File"
+        panel.canvas.event_generate("<ButtonPress-1>",x=-20,y=20)
+        pump()
+        assert panel.window is None
+        root.geometry("1150x690+15+30")
+        pump(.15)
+        for name,b in app.tabs.items():
+            assert b.winfo_viewable() and b.winfo_width()==b.winfo_reqwidth(),(name,b.winfo_width(),b.winfo_reqwidth())
+            open_tab(name)
+            panel.close()
+            pump()
+        snap(root,"DidisSmall",(1150,106))
+        print("PASS masthead, desktop icon, splash, large drop-downs, arrows, Escape, disabled rows, Layout, Map tools and outside click")
+    finally:root.destroy()

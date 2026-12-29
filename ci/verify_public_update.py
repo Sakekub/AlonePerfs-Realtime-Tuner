@@ -11,8 +11,8 @@ if __name__=="__main__":
     filename=updater.installer_name(updater.current_key())
     local=Path("release")/filename
     assert not DRAFT and local.is_file()
-    # This release retains 0.7.3's updater. Check discovery and an anonymous download.
-    with patch.object(updater,"current_key",return_value=(0,7,3,27,1)):
+    # This release retains 0.7.9's updater. Check discovery and an anonymous download.
+    with patch.object(updater,"current_key",return_value=(0,7,9,28,1)):
         for pause in (0,5,10,15,20):
             time.sleep(pause)
             try:
