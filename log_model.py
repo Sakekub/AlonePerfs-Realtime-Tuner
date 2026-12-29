@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from datetime import datetime
 import csv, math, re
 from pathlib import Path
+from zipfile import ZipFile
+from io import TextIOWrapper
 from can_parameters import ALL_FIELDS,ARCHIVED_FIELDS
 from display_config import SERIES_BY_KEY
 
@@ -23,6 +25,7 @@ CHANNELS={
     "ltft":Channel("Long fuel trim","%",SERIES_BY_KEY["ltft"][3]),
     "ect":Channel("Coolant temperature","°C",SERIES_BY_KEY["ect"][3],0),
     "iat":Channel("Intake temperature","°C",SERIES_BY_KEY["iat"][3],0),
+    "maf_voltage":Channel("MAF Voltage (AFM)","V","#bb67ff",3),
     "maf":Channel("Mass air flow","g/s",SERIES_BY_KEY["maf"][3]),
     "load":Channel("Engine load","%",SERIES_BY_KEY["load"][3]),
     "speed":Channel("Vehicle speed","km/h",SERIES_BY_KEY["speed"][3],0),
@@ -47,6 +50,12 @@ for _k,_f in {**ARCHIVED_FIELDS,**ALL_FIELDS}.items():
     if _k!="loop":CHANNELS.setdefault(_k,Channel(_f.label,_f.unit,_f.color,_f.dp))
 PREFERRED=("rpm","tps","map","ign","fuel_pressure","injector_duty","injector_pw","lambda","lambda2","afr","stft","ltft")
 ALIASES={
+    "rpmrpm":"rpm","enginerpmne":"rpm","throttlepositionabsth":"tps","timing":"ign",
+    "ignitiontimingig":"ign","injectorpulsetout":"injector_pw","injectorpulsetoutms":"injector_pw",
+    "tout":"injector_pw","injectordutyduty":"injector_duty","targetlambdacmdeqrat":"lambda_target",
+    "targetlambda":"lambda_target","lambdalambda":"lambda","mafvoltageafm":"maf_voltage",
+    "mafvoltageafmv":"maf_voltage","afm":"maf_voltage","mapmap":"map","vehiclespeedvsp":"speed",
+    "coolanttempect":"ect","coolant":"ect","volt":"battery_v","airflow":"maf",
     "enginespeed":"rpm","enginerpm":"rpm","enginespeedrpm":"rpm",
     "throttleposition":"tps","throttlepositionpercent":"tps","throttle":"tps",
     "inletmanifoldpressure":"map","manifoldpressure":"map","mapkpa":"map","inletmanifoldpressurekpa":"map",
@@ -85,7 +94,7 @@ def canonical(header):
 
 class LogData:
     def __init__(self,name="Current recording"):
-        self.name=name;self.times=[];self.columns={};self.channels={};self.origin=None;self.sources=set()
+        self._spans={};self.name=name;self.times=[];self.columns={};self.channels={};self.origin=None;self.sources=set()
     @property
     def duration(self):return self.times[-1] if self.times else 0.
     @property
@@ -108,6 +117,7 @@ class LogData:
             if key not in CHANNELS or key in self.columns or numeric(value) is None:continue
             self.columns[key]=[None]*len(self.times);self.channels[key]=CHANNELS[key]
         for key,values in self.columns.items():values.append(numeric(row.get(key)))
+        self._spans.clear()
         self.times.append(elapsed)
         if row.get("source"):self.sources.add(str(row["source"]).strip().lower())
     def append_record(self,row):
@@ -121,23 +131,39 @@ class LogData:
     def from_csv(cls,path):
         path=Path(path)
         if path.stat().st_size>MAX_FILE:raise ValueError("CSV exceeds 100 MB.")
-        result=cls(path.name)
         with path.open("r",encoding="utf-8-sig",newline="") as handle:
-            reader=csv.DictReader(handle)
-            if not reader.fieldnames:raise ValueError("CSV has no header.")
-            headers={h.strip().lower():h for h in reader.fieldnames if h}
-            time_header=next((headers[k] for k in ("elapsed_s","time_s","time [s]","time (s)","time","timestamp","stamp") if k in headers),None)
-            if not time_header:raise ValueError("CSV must have elapsed_s, time or stamp.")
-            columns={}
-            for header in reader.fieldnames:
-                key=canonical(header or "")
-                if key and key not in columns:columns[key]=header
-            if not columns:raise ValueError("No supported numeric data channels in CSV.")
-            for i,row in enumerate(reader):
-                if i>=MAX_ROWS:raise ValueError(f"CSV exceeds {MAX_ROWS:,} rows.")
-                values={key:row.get(header) for key,header in columns.items()}
-                if "source" in headers:values["source"]=row.get(headers["source"])
-                result.append(values,time_value(row.get(time_header)))
+            return cls.from_stream(handle,path.name)
+
+    @classmethod
+    def from_zip(cls,path,member):
+        # Stream exactly one chosen CSV. Never use archive member names as filesystem paths.
+        if Path(path).stat().st_size>MAX_FILE:raise ValueError("Log archive exceeds 100 MB.")
+        with ZipFile(path) as archive:
+            item=archive.getinfo(member)
+            if item.is_dir() or not member.lower().endswith(".csv") or item.file_size>MAX_FILE:
+                raise ValueError("Choose a CSV smaller than 100 MB.")
+            with archive.open(item) as raw,TextIOWrapper(raw,encoding="utf-8-sig",newline="") as handle:
+                return cls.from_stream(handle,member.rsplit("/",1)[-1])
+
+    @classmethod
+    def from_stream(cls,handle,name):
+        result=cls(name)
+        reader=csv.DictReader(handle)
+        if not reader.fieldnames:raise ValueError("CSV has no header.")
+        headers={h.strip().lower():h for h in reader.fieldnames if h}
+        time_header=next((headers[k] for k in ("elapsed_s","time_s","time [s]","time (s)","time","time_ms","time [ms]","timestamp","stamp") if k in headers),None)
+        if not time_header:raise ValueError("CSV must have elapsed_s, time or stamp.")
+        columns={}
+        for header in reader.fieldnames:
+            key=canonical(header or "")
+            if key and key not in columns:columns[key]=header
+        if not columns:raise ValueError("No supported numeric data channels in CSV.")
+        for i,row in enumerate(reader):
+            if i>=MAX_ROWS:raise ValueError(f"CSV exceeds {MAX_ROWS:,} rows.")
+            values={key:row.get(header) for key,header in columns.items()}
+            if "source" in headers:values["source"]=row.get(headers["source"])
+            t=time_value(row.get(time_header))
+            result.append(values,t/1000 if time_header.strip().lower() in ("time_ms","time [ms]") else t)
         if not result.count or not result.channels:raise ValueError("CSV contains no usable data samples.")
         return result
     def nearest(self,t):
@@ -148,9 +174,24 @@ class LogData:
         return i-1 if t-self.times[i-1]<=self.times[i]-t else i
     def bounds(self,start,end):
         return bisect_left(self.times,start),bisect_right(self.times,end)
+    def plot_runs(self,key,start,end,rect,low,high):
+        # Reuse gap boundaries as the view pans. Preserve sparse log holes.
+        if key not in self._spans:
+            spans=[]
+            first=None
+            for i,v in enumerate(self.columns[key]):
+                if first is not None and (v is None or self.times[i]-self.times[i-1]>3.5):
+                    spans.append((first,i));first=None
+                if v is not None and first is None:first=i
+            if first is not None:spans.append((first,self.count))
+            self._spans[key]=spans
+        return reduced_paths(self.times,self.columns[key],self._spans[key],start,end,rect,low,high)
+
     def stats(self,key,start,end):
         if key not in self.columns:return None
-        i,j=self.bounds(start,end);values=[v for v in self.columns[key][i:j] if v is not None]
+        i,j=self.bounds(start,end)
+        values=self.columns[key][i:j]
+        if None in values:values=[v for v in values if v is not None]
         if not values:return None
         return min(values),max(values),sum(values)/len(values)
 
@@ -160,30 +201,45 @@ def view_range(duration,start,span):
     start=max(0.,min(total-span,start))
     return start,start+span
 
-def pixel_runs(times,values,start,end,rect,gap=3.5,low=0.,high=1.):
-    """Peak-preserving display reduction. Missing samples and gaps are not connected.
-    Returns x/y point sequences only; does not alter or interpolate recorded values."""
+def reduced_paths(times,values,spans,start,end,rect,low,high):
+    """Keep first, last, min and max samples per two pixels in time order."""
     if end<=start or high<=low or not times:return []
     left,top,right,bottom=rect
-    i=bisect_left(times,start);j=bisect_right(times,end)
     width=max(1,right-left);height=max(1,bottom-top)
-    runs=[];points=[];bucket=[];last_column=None;previous=None
-    def flush_bucket():
-        if not bucket:return
-        indices={0,len(bucket)-1,min(range(len(bucket)),key=lambda n:bucket[n][1]),max(range(len(bucket)),key=lambda n:bucket[n][1])}
-        points.extend(bucket[n] for n in sorted(indices));bucket.clear()
-    def flush_run():
-        flush_bucket()
-        if points:runs.append(tuple(points));points.clear()
-    for n in range(i,j):
-        value=values[n];t=times[n]
-        if value is None or (previous is not None and t-previous>gap):
-            flush_run();last_column=None
-        if value is None:previous=None;continue
-        x=left+(t-start)/(end-start)*width
-        y=bottom-max(0.,min(1.,(value-low)/(high-low)))*height
-        column=int((x-left)/2)
-        if last_column is not None and column!=last_column:flush_bucket()
-        bucket.append((x,y));last_column=column;previous=t
-    flush_run()
-    return runs
+    sx=width/(end-start);sy=height/(high-low)
+    i=bisect_left(times,start);j=bisect_right(times,end)
+    paths=[]
+    def point(n):
+        return (left+(times[n]-start)*sx,min(bottom,max(top,bottom-(values[n]-low)*sy)))
+    first=max(0,bisect_right(spans,(i,len(times)+1))-1)
+    for index in range(first,len(spans)):
+        begin,stop=spans[index]
+        if begin>=j:break
+        a=max(i,begin);b=min(j,stop)
+        if a>=b:continue
+        if b-a<=width:
+            paths.append(tuple(point(n) for n in range(a,b)))
+            continue
+        run=[]
+        while a<b:
+            col=int((times[a]-start)*sx/2)
+            after=bisect_left(times,start+(col+1)*2/sx,a+1,b)
+            if after-a<=4:ids=range(a,after)
+            else:
+                vals=values[a:after]
+                ids=sorted({a,after-1,a+vals.index(min(vals)),a+vals.index(max(vals))})
+            run.extend(point(n) for n in ids)
+            a=after
+        if run:paths.append(tuple(run))
+    return paths
+
+def pixel_runs(times,values,start,end,rect,gap=3.5,low=0.,high=1.):
+    """One-shot trace reduction including missing values and time gaps."""
+    spans=[]
+    first=None
+    for i,v in enumerate(values):
+        if first is not None and (v is None or times[i]-times[i-1]>gap):
+            spans.append((first,i));first=None
+        if v is not None and first is None:first=i
+    if first is not None:spans.append((first,len(values)))
+    return reduced_paths(times,values,spans,start,end,rect,low,high)

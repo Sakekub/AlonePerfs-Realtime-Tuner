@@ -32,31 +32,60 @@ class Designer:
 
 class ChannelPicker:
     """Searchable native switch grid, scrollable even for large ECU catalogs."""
-    def __init__(self,designer,parent,keys,selected=(),changed=None):
+    def __init__(self,designer,parent,keys,selected=(),changed=None,*,large=False):
         self.designer=designer;self.keys=list(keys);self.changed=changed;self.visible=[];self.traces={}
+        self.large=large
+        self.responsive=isinstance(designer,RuntimeChannels)
+        self.column_threshold=round((760 if large else 620)*designer.win.winfo_fpixels("1p")/(96/72))
         self.vars={k:tk.BooleanVar(master=designer.win,value=k in selected) for k in self.keys}
         self.host=designer.frame(parent);self.host.pack(fill="both",expand=True)
         top=designer.frame(self.host);top.pack(fill="x",pady=(0,5))
         self.search=tk.StringVar(master=designer.win);self.filter=tk.StringVar(master=designer.win,value="Core")
-        designer.label(top,"Search",9,designer.muted).pack(side="left",padx=(0,6))
+        designer.label(top,"Search",14 if large else 9,designer.muted).pack(side="left",padx=(0,10 if large else 6))
         entry=designer.entry(top,self.search);entry.pack(side="left",fill="x",expand=True,ipady=4)
         entry.configure(highlightthickness=1,highlightbackground=designer.line,highlightcolor=designer.accent)
         self.filterbox=ttk.Combobox(top,textvariable=self.filter,values=("Core","All","Honda core","Honda reference","Received now","Selected"),state="readonly",width=17)
         self.filterbox.pack(side="right",padx=(6,0))
+        if large:
+            entry.configure(font=font_spec(15),width=8)
+            self.filterbox.configure(font=font_spec(14))
+            self.filterbox.pack_configure(ipady=3,padx=(10,0))
+            top.pack_configure(padx=6,pady=(0,9))
         mid=designer.frame(self.host);mid.pack(fill="both",expand=True)
         self.canvas=tk.Canvas(mid,bg=designer.panel,bd=0,highlightthickness=0);self.canvas.pack(side="left",fill="both",expand=True)
         sb=ttk.Scrollbar(mid,orient="vertical",command=self.canvas.yview,style="Vertical.Modern.TScrollbar");sb.pack(side="right",fill="y")
         self.canvas.configure(yscrollcommand=sb.set)
         self.cards=designer.frame(self.canvas);self.window=self.canvas.create_window(0,0,anchor="nw",window=self.cards)
         self.cards.bind("<Configure>",lambda e:self.canvas.configure(scrollregion=self.canvas.bbox("all")))
-        self.canvas.bind("<Configure>",lambda e:self.canvas.itemconfigure(self.window,width=e.width))
+        self.canvas.bind("<Configure>",self.resize)
         self.canvas.bind("<MouseWheel>",self.wheel)
         self.switches={}
         for i in range(2):self.cards.columnconfigure(i,weight=1,uniform="channels")
+        if large:
+            for row in range(6):self.cards.rowconfigure(row,weight=1)
         for k in self.keys:self.traces[k]=self.vars[k].trace_add("write",lambda *a,k=k:self.on_change(k))
         self.search.trace_add("write",lambda *a:self.refresh());self.filter.trace_add("write",lambda *a:self.refresh())
         self.host.bind("<Destroy>",self.cleanup,add="+")
         self.refresh()
+    def resize(self,e):
+        self.canvas.itemconfigure(self.window,width=e.width)
+        if self.responsive:self.arrange()
+    def arrange(self):
+        # Keep long parameter names readable when the dialog is narrowed.
+        columns=1 if self.responsive and self.canvas.winfo_width()<self.column_threshold else 2
+        gap=5 if self.large else 3
+        if self.columns!=columns:
+            self.columns=columns
+            for i,switch in enumerate(self.switches.values()):
+                switch.grid(row=i//columns,column=i%columns,columnspan=2//columns,
+                            sticky="nsew",padx=gap,pady=gap)
+        if self.large:
+            # Let all six Core rows share extra space, but never shrink text to fit.
+            height=0
+            if len(self.switches)==6*columns:
+                minimum=6*(next(iter(self.switches.values())).winfo_reqheight()+2*gap)
+                height=max(minimum,self.canvas.winfo_height())
+            self.canvas.itemconfigure(self.window,height=height)
     def cleanup(self,e):
         if e.widget==self.host:
             for k,t in self.traces.items():
@@ -73,7 +102,7 @@ class ChannelPicker:
         received=set(d.app.data) if d.app.mode=="hardware" and d.app.phase=="live" else set()
         palette=(d.bg,d.panel,d.card,d.line,d.fg,d.muted,d.accent,d.teal,d.red)
         for widget in self.cards.winfo_children():widget.destroy()
-        self.switches.clear();self.visible=[]
+        self.switches.clear();self.visible=[];self.columns=None
         for k in self.keys:
             m=dc.METRIC_BY_KEY[k];f=ALL_FIELDS.get(k);honda=k.startswith("h_")
             if not query and mode=="Core" and k not in core:continue
@@ -81,19 +110,60 @@ class ChannelPicker:
             searchable=" ".join((k,m[1],m[2],f.category if f else "",f.source if f else "",REQUEST_BY_FIELD.get(k,""))).lower()
             if query and not all(term in searchable for term in query.split()):continue
             self.visible.append(k)
-        for i,k in enumerate(self.visible):
+        for k in self.visible:
             m=dc.METRIC_BY_KEY[k];series=dc.SERIES_BY_KEY.get(k)
             title=m[1] if k not in dc.BASE_SERIES_KEYS else series[1]
             if k.startswith("h_"):
                 title=title.rsplit(" · ",1)[0]
                 detail=REQUEST_BY_FIELD[k].split("_")[-1]+" · REF · "+dc.scale_label(k)
             else:detail=dc.scale_label(k) if series else "State"
-            switch=ChannelSwitch(self.cards,self.vars[k],title,detail,series[3] if series else d.teal,palette,d.face)
-            self.switches[k]=switch;switch.grid(row=i//2,column=i%2,sticky="ew",padx=3,pady=3)
+            switch=ChannelSwitch(self.cards,self.vars[k],title,detail,dc.channel_color(d.app.prefs.get("channel_colors",{}),k),palette,d.face,large=self.large)
+            self.switches[k]=switch
             switch.bind("<MouseWheel>",self.wheel,add="+")
             switch.bind("<Button-4>",lambda e:self.canvas.yview_scroll(-1,"units"));switch.bind("<Button-5>",lambda e:self.canvas.yview_scroll(1,"units"))
-        if not self.visible:d.label(self.cards,"No matching channels",10,d.muted).grid(row=0,column=0,columnspan=2,pady=20)
+        if not self.visible:d.label(self.cards,"No matching channels",14 if self.large else 10,d.muted).grid(row=0,column=0,columnspan=2,pady=20)
+        self.arrange()
         self.canvas.yview_moveto(0)
+
+class RuntimeChannels(Designer):
+    """Keep the original selector size at compact desktop density."""
+    def __init__(self,app):
+        root=app.root
+        scale=max(1.,min(2.,root.winfo_fpixels("1p")/(96/72)))
+        large=app.prefs["density"]=="Comfort"
+        w=min(root.winfo_screenwidth()-40,round((1120 if large else 780)*scale))
+        h=min(root.winfo_screenheight()-80,round((860 if large else 680)*scale))
+        super().__init__(app,"Runtime · Channels",f"{w}x{h}")
+        self.win.minsize(min(w,round(490*scale)),min(h,round(450*scale)))
+        self.win.bind("<Escape>",lambda e:self.win.destroy())
+        head=self.frame(self.win)
+        head.pack(fill="x",padx=12,pady=(12,0))
+        self.count=self.label(head,"",15 if large else 11,self.teal)
+        self.count.pack(side="right",padx=18)
+        self.label(head,"Runtime channels",24 if large else 17).pack(side="left",padx=16,pady=(10,6))
+        footer=self.frame(self.win)
+        footer.pack(side="bottom",fill="x",padx=12,pady=(0,12))
+        for text,command,primary in (("Cancel",self.win.destroy,False),("Apply & save",self.apply,True)):
+            btn=FlatButton(footer,text,command,self.accent if primary else self.card,
+                           "#ffffff" if primary else self.fg,self.line,self.muted,self.face,14 if large else 10,primary)
+            btn.pack(side="right",padx=(0,12),pady=12,ipadx=12,ipady=5)
+        body=self.frame(self.win)
+        body.pack(fill="both",expand=True,padx=12)
+        hint=self.label(body,"Honda REF channels need verification on the actual ECU.",12 if large else 9,self.muted)
+        hint.pack(fill="x",padx=16,pady=(0,10))
+        hint.bind("<Configure>",lambda e:hint.configure(wraplength=max(1,e.width-4)))
+        content=self.frame(body)
+        content.pack(fill="both",expand=True,padx=(12,5))
+        self.picker=ChannelPicker(self,content,[m[0] for m in dc.METRICS],
+                                  app.prefs["telemetry_signals"],self.update_count,large=large)
+        self.update_count()
+    def update_count(self):
+        self.count.configure(text=f"{len(self.picker.selected())} selected")
+    def apply(self):
+        keys=self.picker.selected()
+        if not keys:return self.warning("Choose at least one channel.")
+        self.app.configure_runtime(keys,self.app.prefs["runtime_style"])
+        self.win.destroy()
 
 class GraphGroupEditor(Designer):
     def __init__(self,app):

@@ -31,7 +31,12 @@ try:
     app.keyboard_undo();assert app.ws.active.x==old
     app.configure_runtime(["rpm","map","tps","ign","ect","loop"],"Hybrid");pump()
     assert set(app.metric)=={"rpm","map","tps","ign","ect","loop"}
-    assert app.runtime_board.bars
+    # Wide Hybrid now draws strip indicators. Narrow panels retain the bar renderer.
+    board=app.runtime_board
+    if board.canvas.winfo_width()>=400 and board.canvas.winfo_height()>=73:
+        assert set(board.strips)==set(app.metric)
+        assert all(board.canvas.type(row[3])=="line" for row in board.strips.values())
+    else:assert board.bars
     app.toggle_panel("telemetry");pump();assert not app.workspace_widgets["telemetry"].winfo_ismapped()
     app.toggle_panel("telemetry");pump();assert app.workspace_widgets["telemetry"].winfo_ismapped()
     app.toggle_panel("graph");pump();assert not app.workspace_widgets["graph"].winfo_ismapped()

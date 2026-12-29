@@ -1,7 +1,8 @@
 """Time-based plotting and retained canvas items. Input samples are never modified."""
+from display_config import TRACE_WIDTH
 from font_style import font_spec
 from math import floor, isfinite, ceil
-from display_config import native_group, limits, scale_label, METRIC_BY_KEY, SERIES_BY_KEY
+from display_config import channel_color, native_group, limits, scale_label, METRIC_BY_KEY, SERIES_BY_KEY
 
 def next_deadline(previous, now, interval):
     """Advance periodic clock without accumulating callback/render time or replaying missed frames."""
@@ -84,15 +85,21 @@ def group_layout(width,height,groups):
     for i,(g,minimum) in enumerate(zip(groups,minima)):
         h=minimum+round(extra*(i+1)/len(groups))-round(extra*i/len(groups))
         legend_rows=ceil(len(g["channels"])/columns)
-        result.append((y,y+22+16*legend_rows,y+h-5,columns));y+=h
+        result.append((y,y+29+16*legend_rows,y+h-9,columns));y+=h
     return logical,result
 
 class RetainedPlot:
     """Reuse line items and axes; no delete/recreate per frame."""
-    def __init__(self,canvas,line_color,muted,font):
+    def __init__(self,canvas,line_color,muted,font,colors=None):
+        self.colors=colors or {}
+        self.line_colors={}
         self.canvas=canvas;self.line_color=line_color;self.muted=muted;self.font=font
         self.size=None;self.rect=None;self.pool={};self.visible={};self.caption=None;self.caption_text=None
         self.axis_rebuilds=0;self.created_lines=0;self.grouped=False;self.group_rects=[]
+    def set_colors(self,colors):
+        if self.colors!=colors:
+            self.colors=colors
+            self.size=None
     def prepare(self,w,h,series=(),stacked=False):
         if w<60 or h<40:return False
         self.grouped=False
@@ -177,28 +184,44 @@ class RetainedPlot:
         if self.size==signature:return True
         self.size=signature;self.axis_rebuilds+=1
         c=self.canvas;c.delete("plot_axes");left=43;right=w-8;self.rect=(left,5,right,logical-19)
-        self.group_rects=[];self.lane_rects={}
+        self.group_rects=[];self.lane_rects={};self.group_labels={}
         for j,(g,(y,top,bottom,cols)) in enumerate(zip(groups,bands)):
             native=native_group(g["channels"]);first=g["channels"][0]
             title=g["name"]
             if len(title)>max(10,(w-70)//7):title=title[:max(9,(w-70)//7-1)]+"…"
             unit=METRIC_BY_KEY[first][2] if native else "normalized %"
-            c.create_text(left,y,text=f"{title}  ·  {unit}",anchor="nw",fill=self.muted,font=self.font,tags=("plot_axes",))
+            c.create_text(left,y+3,text=title.upper()+("     /     %" if not native else ""),anchor="nw",fill="#e0ecf6",font=font_spec(12),tags=("plot_axes",))
             for i,k in enumerate(g["channels"]):
-                name=SERIES_BY_KEY[k][1];color=SERIES_BY_KEY[k][3]
+                name=SERIES_BY_KEY[k][1];color=channel_color(self.colors,k)
                 x=left+(i%cols)*(right-left)/cols
-                c.create_text(x,y+19+(i//cols)*16,text=f"{name} {scale_label(k)}",anchor="nw",fill=color,font=self.font,tags=("plot_axes",))
+                self.group_labels[(j,k)]=c.create_text(x,y+21+(i//cols)*16,text=name,anchor="nw",fill=color,font=font_spec(11),tags=("plot_axes",))
             low,high=limits(first) if native else (0,100)
             for i in range(3):
                 yy=top+(bottom-top)*i/2
                 c.create_line(left,yy,right,yy,fill=self.line_color,tags=("plot_axes",))
                 c.create_text(left-4,yy,text=f"{high-(high-low)*i/2:g}",anchor="e",fill=self.muted,font=self.font,tags=("plot_axes",))
             for i in range(5):
-                xx=left+(right-left)*i/4;c.create_line(xx,top,xx,bottom,fill=self.line_color,tags=("plot_axes",))
+                xx=left+(right-left)*i/4;c.create_line(xx,top,xx,bottom,dash=(2,4),fill=self.line_color,tags=("plot_axes",))
             self.group_rects.append((left,top,right,bottom,tuple(g["channels"])))
         self.caption=c.create_text(right,logical-9,text="",anchor="e",fill=self.muted,font=self.font,tags=("plot_axes",))
         self.caption_text=None;c.tag_lower("plot_axes")
         return True
+    def channel_at(self,x,y):
+        if self.grouped:
+            for (_,key),item in self.group_labels.items():
+                box=self.canvas.bbox(item)
+                if box and box[0]<=x<=box[2] and box[1]<=y<=box[3]:return key
+            for left,top,right,bottom,keys in self.group_rects:
+                if len(keys)==1 and top<=y<=bottom:return keys[0]
+        elif getattr(self,"stacked",False):
+            for key,(_,top,_,bottom) in self.lane_rects.items():
+                if top-20<=y<=bottom:return key
+        # In overlay mode the line identifies the channel, not the common axis.
+        for item in reversed(self.canvas.find_overlapping(x-4,y-4,x+4,y+4)):
+            tags=self.canvas.gettags(item)
+            if "plot_trace" in tags and self.canvas.itemcget(item,"state")!="hidden":
+                return tags[1].split(":",1)[-1]
+        return None
     def project_groups(self,rows,end,seconds,visible=None):
         """Project unique channels once; repeated channels use distinct retained items."""
         selected=[(i,r) for i,r in enumerate(self.group_rects) if visible is None or r[3]>=visible[0]-20 and r[1]<=visible[1]+20]
@@ -209,7 +232,12 @@ class RetainedPlot:
         for j,(_,top,_,bottom,keys) in selected:
             span=bottom-top
             for k in keys:
-                token=f"g{j}:{k}";colors[token]=SERIES_BY_KEY[k][3]
+                v=rows[-1].get(k) if rows else None
+                label=SERIES_BY_KEY[k][1];unit=METRIC_BY_KEY[k][2]
+                disp=f"{v:.{METRIC_BY_KEY[k][3]}f} {unit}" if isinstance(v,(int,float)) else "—"
+                self.canvas.itemconfigure(self.group_labels[j,k],text=label+"   "+disp)
+            for k in keys:
+                token=f"g{j}:{k}";colors[token]=channel_color(self.colors,k)
                 paths[token]=[tuple(v if i%2==0 else top+v*span for i,v in enumerate(run)) for run in base[k]]
         return paths,colors
     def project(self,rows,series,end,seconds):
@@ -222,10 +250,14 @@ class RetainedPlot:
         for key in set(self.pool)|set(paths):
             runs=paths.get(key,())
             items=self.pool.setdefault(key,[])
+            # Recolor retained items, including hidden runs that may be reused later.
+            if runs and self.line_colors.get(key)!=colors[key]:
+                for item in items:c.itemconfigure(item,fill=colors[key])
+                self.line_colors[key]=colors[key]
             before=self.visible.get(key,0)
             for i,coords in enumerate(runs):
                 if i>=len(items):
-                    items.append(c.create_line(*coords,fill=colors[key],width=2,tags=("plot_trace",key)))
+                    items.append(c.create_line(*coords,fill=colors[key],width=TRACE_WIDTH,tags=("plot_trace",key)))
                     self.created_lines+=1
                 else:
                     c.coords(items[i],*coords)

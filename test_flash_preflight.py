@@ -88,7 +88,9 @@ class Tests(unittest.TestCase):
         for key in SD_DEMOS:
             w=Workspace();w.demo(key)
             self.assertEqual((w.active.rows,w.active.cols,w.active.bits),(20,20,"16-bit BE"))
-            self.assertEqual(set(w.active.cells),{0.0});w.select(19,18,19,19);w.edit("set",2.123)
+            if w.tout_cal:self.assertEqual((min(w.active.cells),max(w.active.cells)),(.661,15.870))
+            else:self.assertEqual(set(w.active.cells),{0.0})
+            w.select(19,18,19,19);w.edit("set",2.123)
             self.assertEqual(w.active.cells[-2:],[2.123,2.123]);w.revert();self.assertFalse(w.changes())
             with self.assertRaises(ValueError):w.save_bin_copy("invalid.bin")
 if __name__=="__main__":unittest.main()

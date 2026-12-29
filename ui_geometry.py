@@ -79,7 +79,10 @@ def compact_table_geometry(scale, zoom, value_width, x_width, y_width, line_heig
 
 def stacked_table_height(natural, available):
     """Show all rows when possible, reserving space for an interactive 3D view."""
-    return min(natural,max(78,min(int(available*.69),available-140)))
+    limit=int(available*.69)
+    # Fit the last 20×20 demo row when only a few pixels would cause scrolling.
+    if limit<natural<=limit+14:limit=natural
+    return min(natural,max(78,min(limit,available-140)))
 
 def custom_runtime_layout(width,height,widgets,scale=1.0):
     """Ordered widget flow. Retain readable sizes and scroll rather than crop."""

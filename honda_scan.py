@@ -6,6 +6,7 @@ import re
 SOFTWARE = {
     "37805RNAY330": ("RNA-Y330", "MT", "workshop"),
     "37805RNAY730": ("RNA-Y730", "AT", "workshop"),
+    **{"37805RNA"+n:("RNA-"+n,"","workshop") for n in ("Y710","Y750","Y820","Y830","Y840")},
     "37805RB7Z530": ("RB7-Z530", "", "workshop"),
     "378055AAA07": ("5AA-A07", "MT", "Honda US"),
     "378055AAA58": ("5AA-A58", "CVT", "Honda US"),
@@ -35,20 +36,45 @@ def parse_calids(data):
         ids.append(value.decode("ascii"))
     return tuple(ids)
 
-def identify(route, ids, selected="Auto"):
+def parse_software_id(data):
+    """Complete ASCII Honda application number only. Never infer a revision."""
+    if not data or len(data)>16:return ""
+    value=data.rstrip(b" \x00").upper()
+    if not re.fullmatch(rb"37805(?:-[A-Z0-9]{3}-[A-Z0-9]{4}|[A-Z0-9]{7})",value):
+        return ""
+    compact=value.replace(b"-",b"").decode("ascii")
+    return f"37805-{compact[5:8]}-{compact[8:]}"
+
+def software_identity(ids,application="",invalid=""):
+    """Keep OBD and application evidence separate, even if they agree."""
+    if invalid:return "","",invalid
+    if len(ids)>1:return "","","Multiple CALIDs"
+    if application and (not application.isascii() or parse_software_id(application.encode())!=application):
+        return "","","Invalid software ID"
+    if ids and application:
+        if ids[0].upper() not in (application, application.replace("-","")):
+            return "","","CALID / Software ID conflict"
+        return application,"CALID + F181",""
+    if application:return application,"F181",""
+    if ids:return ids[0],"CALID",""
+    return "","","No software ID"
+
+def identify(route, ids, selected="Auto", *, application="", invalid=""):
     if selected not in GEARS:
         raise ValueError("Invalid transmission")
-    matches={SOFTWARE.get(value.replace("-","").upper()) for value in ids}
-    name,hint,source=next(iter(matches)) if len(matches)==1 and None not in matches else ("","","")
+    number,origin,issue=software_identity(ids,application,invalid)
+    name,hint,source=SOFTWARE.get(number.replace("-","").upper(),("","",""))
     tx,rx,gear,_=HONDA_PATHS.get(route,(0x7DF if route=="can11f" else 0x7E0,0x7E8,"",""))
     return dict(route=route,address=ROUTES[route],calids=tuple(ids),software=name,
+                application_id=application,identity_source=origin,identity_error=issue,software_id=number,
                 tx=f"{tx:X}",rx=f"{rx:X}",gear=gear,
                 hint=hint,evidence=source,selected=selected,
                 mismatch=bool(hint and gear and hint!=gear),
                 manual_conflict=bool(gear and selected!="Auto" and gear!=selected))
 
 def description(scan):
-    cal=scan["software"] or ", ".join(scan["calids"][:2]) or "CALID unavailable"
+    cal=scan.get("identity_error") or scan["software"] or scan.get("software_id") or ", ".join(scan["calids"][:2]) or "ID unavailable"
+    if scan.get("identity_source"):cal+="  ·  "+scan["identity_source"]
     hint=("  /  "+scan["hint"]) if scan["hint"] else ""
     gear=scan["gear"] or "Unconfirmed"
     warning="  ·  SW mismatch" if scan["mismatch"] else ""

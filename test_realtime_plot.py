@@ -65,6 +65,7 @@ class PlotTests(unittest.TestCase):
         self.assertEqual(renderer.axis_rebuilds,1)
         self.assertEqual(c.deleted,["plot_axes"])
         item=renderer.pool["rpm"][0]
+        self.assertEqual(c.items[item][1]["width"],1)
         renderer.render({},{},"Review")
         self.assertEqual(c.items[item][1]["state"],"hidden")
         renderer.render({"rpm":[(33,20,40,50)]},{"rpm":"#f00"},"Live")

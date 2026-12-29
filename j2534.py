@@ -5,7 +5,7 @@ import struct
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from honda_scan import parse_calids,HONDA_PATHS,PATH_LABELS
+from honda_scan import parse_calids,parse_software_id,HONDA_PATHS,PATH_LABELS
 from can_parameters import STANDARD, HONDA, BITMAPS, profile_list
 
 CAN = 5
@@ -186,14 +186,16 @@ class J2534:
             raise OSError("%s rc=0x%02X %s"%(name,rc,error.value.decode("ascii","replace")))
 
     def close(self):
-        try:
-            if self.connected:
-                try: self.dll.PassThruDisconnect(self.ch)
-                finally: self.connected = False
-        finally:
-            if self.opened:
-                try: self.dll.PassThruClose(self.dev)
-                finally: self.opened = False
+        errors=[]
+        if self.connected:
+            try:self.check("PassThruDisconnect", self.dll.PassThruDisconnect(self.ch))
+            except Exception as e:errors.append(str(e))
+            finally:self.connected=False
+        if self.opened:
+            try:self.check("PassThruClose", self.dll.PassThruClose(self.dev))
+            except Exception as e:errors.append(str(e))
+            finally:self.opened=False
+        if errors:raise OSError("J2534 CLOSE FAILED: "+" / ".join(errors))
 
     def add_filter(self,t):
         identity=(t.rx,t.extended)
@@ -260,10 +262,23 @@ class J2534:
         return b[:expected] if b is not None and len(b)>=expected else None
 
     def read_calids(self,stop):
+        self.calid_error=""
         if stop():return ()
         mask=self._exchange(self.t,b"\x09\x00",b"\x49\x00",.25)
         if not mask or len(mask)!=4 or not mask[0]&0x10 or stop():return ()
-        return parse_calids(self._exchange(self.t,b"\x09\x04",b"\x49\x04",.55))
+        data=self._exchange(self.t,b"\x09\x04",b"\x49\x04",.55)
+        ids=parse_calids(data)
+        if data is not None and not ids:self.calid_error="Invalid CALID response"
+        return ids
+
+    def read_software_id(self,stop):
+        """One application ID on the selected physical ECM. No session changes."""
+        if stop() or self.t not in (TRANSPORTS["can11"],*(TRANSPORTS[k] for k in HONDA_PATHS)):
+            return "",""
+        data=self._exchange(self.t,b"\x22\xf1\x81",b"\x62\xf1\x81",.55)
+        if data is None or stop():return "",""
+        number=parse_software_id(data)
+        return number,("" if number else "Unrecognized F181 response")
 
     def read_advertised(self,pid,timeout=.18):
         if pid not in STANDARD or pid not in self.advertised:raise ValueError("PID not advertised by this ECM")

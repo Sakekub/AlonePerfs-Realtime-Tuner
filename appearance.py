@@ -2,13 +2,15 @@
 import json, os, re, tempfile
 import workspace_layout
 import display_config
+from timeplot import normalize_layouts
+from log_model import CHANNELS as LOG_CHANNELS
 from font_style import SPORT
 from can_parameters import profile_list
 from build_info import DRAFT
 from pathlib import Path
-DEFAULT = {"hidden_workspaces":[],"show_workspace_button":True,"graph_splits":{},"theme":"Track Black","accent":"#187db5","font":9,"face":SPORT,"heatmap":"Spectrum","sidebar":True,"telemetry":True,"plot":True,"plot_position":"Bottom","sidebar_width":208,"telemetry_width":300,"cell_font":11,"modern_chrome":True,"trace_color":"#F7FF36","trace_delay_ms":0,"trace_hold_ms":650,"trace_enabled":True,"workspace":None,"custom_workspace":None,"explorer_collapsed":False,"workspace_profiles":{},"telemetry_signals":["rpm","map","tps","ign","stft","ect","ltft","maf","iat","load","speed","loop"],"auto_update":True,"auto_install":False,"layout_revision":2,"runtime_style":"Hybrid","density":"Compact FHD","runtime_collapsed":False,"datalog_collapsed":False,"active_page":"Tuning","plot_fps":60,"plot_window_s":10,"cell_zoom":100,"graph_mode":"Auto","family_view":"Stack","graph_groups":display_config.DEFAULT_GROUPS,"runtime_tabs":display_config.DEFAULT_TABS,"runtime_tab":0,"engine_ref_auto":False,"honda_profiles":[]}
+DEFAULT = {"log_layouts":{},"log_layout":"Auto","channel_colors":{},"family_explorer_collapsed":False,"hidden_workspaces":[],"show_workspace_button":True,"graph_splits":{},"theme":"Track Black","accent":"#187db5","font":9,"face":SPORT,"heatmap":"Spectrum","sidebar":True,"telemetry":True,"plot":True,"plot_position":"Bottom","sidebar_width":208,"telemetry_width":300,"cell_font":11,"modern_chrome":True,"trace_color":"#F7FF36","trace_delay_ms":0,"trace_hold_ms":650,"trace_enabled":True,"workspace":None,"custom_workspace":None,"explorer_collapsed":False,"workspace_profiles":{},"telemetry_signals":["rpm","map","tps","ign","stft","ect","ltft","maf","iat","load","speed","loop"],"auto_update":True,"auto_install":False,"layout_revision":2,"runtime_style":"Hybrid","density":"Compact FHD","runtime_collapsed":False,"datalog_collapsed":False,"active_page":"Tuning","plot_fps":60,"plot_window_s":10,"cell_zoom":100,"graph_mode":"Auto","family_view":"Stack","graph_groups":display_config.DEFAULT_GROUPS,"runtime_tabs":display_config.DEFAULT_TABS,"runtime_tab":0,"engine_ref_auto":False,"honda_profiles":[]}
 PALETTES={
- "Track Black":("#000000","#10151b","#1b232c","#2b3642","#eff5fa","#a2b3c6","#187db5","#54dfc7","#ff9985"),
+ "Track Black":("#000000","#0c1117","#17222d","#273341","#edf5fd","#9fb1c4","#187db5","#43e1c0","#ff9985"),
  "Track Hybrid":("#0b1119","#141e29","#202f3d","#304354","#f2f6fa","#a0b3c3","#187db5","#54dab4","#ffa38f"),
  "Light":("#e9eef5","#ffffff","#f3f6fa","#d7e0ec","#14263c","#596c82","#1676d2","#087c69","#b23c32"),
  "Soft Gray":("#dce1e7","#f2f4f7","#e3e8ee","#c4cdd8","#253347","#566478","#1676d2","#168173","#b23c32"),
@@ -20,6 +22,15 @@ def settings_path():
 
 def normalize(data):
     out=dict(DEFAULT)
+    out["log_layouts"]=normalize_layouts(data.get("log_layouts"))
+    active=data.get("log_layout")
+    if isinstance(active,str) and active in out["log_layouts"]:out["log_layout"]=active
+    colors=data.get("channel_colors")
+    # Store just overrides, keyed by the stable channel ID (including log-only signals).
+    out["channel_colors"]={k:v.lower() for k,v in colors.items()
+                           if (k in display_config.METRIC_BY_KEY or k in LOG_CHANNELS)
+                           and isinstance(v,str) and re.fullmatch(r"#[0-9a-fA-F]{6}",v)
+                           and v.lower()!=display_config.DEFAULT_CHANNEL_COLOR} if isinstance(colors,dict) else {}
     splits=data.get("graph_splits")
     out["graph_splits"]={k:v for k,v in splits.items() if isinstance(k,str) and len(k)<=120
                          and k.startswith(("width/","height/")) and type(v) in (int,float) and 0<v<1} if isinstance(splits,dict) else {}
@@ -35,8 +46,7 @@ def normalize(data):
     if "density" not in data:
         if data.get("font")==10:out["font"]=9
         if data.get("cell_font")==10:out["cell_font"]=9
-    out["explorer_collapsed"]=False
-    for k in ["show_workspace_button","engine_ref_auto","sidebar","telemetry","plot","modern_chrome","trace_enabled","auto_update","auto_install","explorer_collapsed","runtime_collapsed","datalog_collapsed"]:
+    for k in ["show_workspace_button","engine_ref_auto","sidebar","telemetry","plot","modern_chrome","trace_enabled","auto_update","auto_install","explorer_collapsed","family_explorer_collapsed","runtime_collapsed","datalog_collapsed"]:
         if type(data.get(k)) is bool:out[k]=data[k]
     out["workspace"]=workspace_layout.normalize(data.get("workspace"))
     out["custom_workspace"]=workspace_layout.normalize(data.get("custom_workspace"))
@@ -79,6 +89,18 @@ def normalize(data):
     try:out["honda_profiles"]=profile_list(data.get("honda_profiles")) if isinstance(data.get("honda_profiles"),list) and all(isinstance(x,str) for x in data["honda_profiles"]) else []
     except ValueError:out["honda_profiles"]=[]
     return out
+
+def track_studio():
+    """First-run layout for the simulator. Existing profiles load independently."""
+    prefs={**DEFAULT,"font":10,"cell_font":12,"accent":"#1369bf",
+           "telemetry_signals":["rpm","map","tps","ign","ect","iat","stft","loop"],
+           "family_explorer_collapsed":True,"family_view":"Stack",
+           "graph_mode":"Groups","graph_groups":[
+               {"name":"Engine speed","channels":["rpm"]},
+               {"name":"Pressure & throttle","channels":["map","tps"]},
+               {"name":"Ignition","channels":["ign"]},
+               {"name":"Air flow","channels":["maf"]}]}
+    return normalize(workspace_layout.page_preferences(prefs,"Ignition"))
 
 def load(path=None):
     try:return normalize(json.loads((path or settings_path()).read_text(encoding="utf-8")))

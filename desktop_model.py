@@ -1,5 +1,6 @@
 """Native Tuner workspace. Pure offline editing and exact-hash map viewer."""
 import hashlib, math, struct, json
+import rna_tout
 from pathlib import Path
 from dataclasses import dataclass, field
 from bench_probe import PROFILE_HASHES
@@ -9,6 +10,11 @@ RPM = [500,750,1000,1250,1500,1750,2000,2250,2500,2750,3000,3500,4000,4500,5000,
 LOAD = [20,30,40,50,60,70,80,90,100,110]
 Y730_HASH = "dfd3fa0cce5abc5f0071198fb54e939137e3ad854202446a9dea242b81017447"
 DEFS = {
+ "49bf3554bc81c14809deb3e71674638caf8de17cf583225bf1656ff78844a0f2": ("37805-RNA-Y710", (),None),
+ "1b4dbe14d13adcafd8cce5a7cfe6697a8905a7d26fca9efa76b60dbff579052f": ("37805-RNA-Y750", (),None),
+ "0ea31014cfd7589bc7e4d6911370f93abd87a07491ce742af959ed16fa449720": ("37805-RNA-Y820", (),None),
+ "07c1fd9873152b8fa6a145c3e2489a5a1a50c3896dd698a4ed999f4837fe8886": ("37805-RNA-Y830", (),None),
+ "6e2e14f610e6390d9101fc8e095d6d401951ccf8e3da68d13cb6985bd4a11ac5": ("37805-RNA-Y840", (),None),
  PROFILE_HASHES["RNA-Y330"]: ("37805-RNA-Y330", (81044,81484), 76126),
  Y730_HASH: ("37805-RNA-Y730", (81364,81804),76446),
  PROFILE_HASHES["RB7-Z530"]: ("37805-RB7-Z530", (),None),
@@ -31,6 +37,15 @@ class Map:
     def __post_init__(self):
         self.original_x=self.x[:];self.original_y=self.y[:]
     @property
+    def page_step(self):
+        """Physical increments only where the editor knows the display unit."""
+        if self.id in ("pwLow","pwHigh") and self.unit.split()[0]=="ms" and self.dp>=1:
+            return .1
+        if self.id.startswith("ign") and self.unit=="°" and self.dp>=1:
+            return .5
+        return None
+
+    @property
     def rows(self):return len(self.y)
     @property
     def cols(self):return len(self.x)
@@ -49,12 +64,11 @@ def demo_maps():
     for i in range(1,7):out.append(mk("lambda"+str(i),"Lambda target "+str(i),"8-bit","λ",.5,1.5,3,lambda r,c,i=i:1.02-.015*r-.001*c+i*.002))
     return out
 
-# Axes and all-zero 16-bit tables independently extracted from the owner's
-# RNA SD P2 and RB7 Phase34 locked files. Only axes and blank values; no ROM/code.
+# Table-only simulation. No ROM image is associated with a demo Workspace.
 SD_DEMOS={
- "RNA-Y330 SD PW":([500,650,750,1000,1250,1500,1750,2000,2250,2500,2750,3000,3250,3500,4000,4500,5000,5500,6000,7000],
- [1000,1400,1800,2050,2300,2650,3000,3250,3500,3750,4000,4250,4500,5000,5500,6000,6500,7000,7300,7800],
- (0x7ED00,0x7F040),"RNA P2 LOCKED"),
+ **{name:(rna_tout.RPM,rna_tout.MAP_RAW,(0x7ED00,0x7F040),f"RNA {cal} TOUT")
+    for name,cal in rna_tout.PROFILES.items()},
+ "RNA-Y330 blank":(rna_tout.RPM,rna_tout.MAP_RAW,(0x7ED00,0x7F040),"RNA P2 LOCKED"),
  "RB7-Z530 SD PW":([500,650,800,1000,1250,1500,1750,2000,2500,3000,3500,4000,4500,5000,5500,6000,6600,7000,7800,8500],
  [1000,1800,2300,2692,3000,3462,4000,4615,5000,6000,6923,7769,8077,8461,8846,9231,9615,10000,10385,10769],
  (0x7EF00,0x7F220),"RB7 Phase34 LOCKED"),
@@ -62,8 +76,12 @@ SD_DEMOS={
 def sd_demo_maps(profile):
     x,raw_y,offsets,source=SD_DEMOS[profile]
     y=[round(v*.0133,2) for v in raw_y]
-    pw=[Map("pw"+name,"Direct PW · "+name+" cam","16-bit BE","ms (candidate)",0,65.535,3,[0.0]*400,[0.0]*400,offset,x[:],y[:],
-            source+" demo only · 0 = blank · scaling not hardware validated") for name,offset in zip(("Low","High"),offsets)]
+    logged=profile in rna_tout.PROFILES
+    values=[v/1000 for v in rna_tout.PW_RAW] if logged else [0.0]*400
+    note=" · offline demo only · not for flash" if logged else " demo only · 0 = blank · scaling not hardware validated"
+    pw=[Map("pw"+name,"Direct PW · "+name+" cam","16-bit BE","ms" if logged else "ms (candidate)",
+            0,65.535,3,values[:],values[:],offset,list(x),y[:],source+note)
+        for name,offset in zip(("Low","High"),offsets)]
     return pw+demo_maps()[2:]
 
 class Workspace:
@@ -72,23 +90,44 @@ class Workspace:
         if profile!="Stock Honda" and profile not in SD_DEMOS:raise ValueError("Unknown demo profile")
         self.raw=None;self.maps=sd_demo_maps(profile) if profile in SD_DEMOS else demo_maps()
         self.name="Demo · Honda CAN" if profile=="Stock Honda" else "Demo · "+profile;self.sha=None;self.index=0 if profile in SD_DEMOS else 2;self.undo=[];self.sel=(0,0,0,0)
+        self.tune_source=None;self.saved_edits=[]
         self.demo_profile=profile
+        if profile in rna_tout.PROFILES:self.name+=" · TOUT"
+    @property
+    def tout_cal(self):
+        return rna_tout.PROFILES.get(self.demo_profile) if self.active and self.active.id in ("pwLow","pwHigh") else None
     @property
     def active(self):return self.maps[self.index] if self.maps else None
     def load(self,raw):
         sha=hashlib.sha256(raw).hexdigest()
         if len(raw)!=1048576 or sha not in DEFS:
             raise ValueError("Unknown or modified BIN. Only exact reference firmware is supported.")
-        name,ign,lam=DEFS[sha];maps=[]
+        self._load_tables(raw,sha,sha)
+
+    def _load_tables(self,raw,sha,profile,source=None,matching_boot=True):
+        # Only Review may select a known profile for a separate, compared image.
+        name,ign,lam=DEFS[profile];maps=[]
+        if not matching_boot:ign,lam=(),None
         def mk(id,name,offset,bits,dp,unit,cells):
-            return Map(id,name,bits,unit,0,65535,dp,cells,cells[:],offset)
+            item=Map(id,name,bits,unit,0,255 if bits=="8-bit" else 65535,dp,cells,cells[:],offset)
+            if source:
+                item.x=list(range(1,21));item.original_x=item.x[:]
+                item.y=list(range(1,11));item.original_y=item.y[:]
+                item.source=source+" / raw indexes"
+            return item
         for i,offset in enumerate(ign):
             maps.append(mk("ign"+str(i),"Ignition "+("A" if i==0 else "B"),offset,"16-bit BE",0,"raw",list(struct.unpack_from(">200H",raw,offset))))
         if lam is not None:
             for i in range(6):
                 offset=lam+i*200
+                if source:
+                    maps.append(mk("lambda"+str(i+1),"Lambda target "+str(i+1),offset,"8-bit",0,"raw",list(raw[offset:offset+200])))
+                    continue
                 cells=[round(128/x,3) if x else None for x in raw[offset:offset+200]]
                 maps.append(mk("lambda"+str(i+1),"Lambda target "+str(i+1),offset,"8-bit",3,"λ (candidate)",cells))
+        self.tune_source=source
+        self.saved_edits=[]
+        self.table_status="No table definitions for this calibration" if matching_boot else "Boot area differs from ORI. Table layout not confirmed."
         self.demo_profile=None;self.raw=bytes(raw);self.maps=maps;self.name=name;self.sha=sha;self.index=0;self.undo=[];self.sel=(0,0,0,0)
     def choose(self,i):
         if not 0<=i<len(self.maps):raise ValueError("Map out of range")
@@ -100,17 +139,30 @@ class Workspace:
         a,b,c,d=self.sel
         return [r*self.active.cols+k for r in range(min(a,c),max(a,c)+1) for k in range(min(b,d),max(b,d)+1)]
     def editable(self,mode,phase):
+        if self.tune_source:
+            return self.active is not None and ((mode=="offline" and phase=="idle") or
+                                               (mode=="hardware" and phase in ("idle","live","error")))
         return self.sha is None and mode=="demo" and phase=="idle" and self.active is not None
     def edit(self,op,value,mode="demo",phase="idle"):
         if not self.editable(mode,phase):raise ValueError("Map editing locked")
         if op not in ("set","plus","minus","percent","reset") or not math.isfinite(value):raise ValueError("Invalid edit")
-        m=self.active;self.undo.append((self.index,m.cells[:]))
+        m=self.active
+        before=m.cells[:]
+        if op=="reset":
+            m.cells=m.original[:]
+        else:
+            delta=-value if op=="minus" else value
+            factor=1+value/100 if op=="percent" else None
+            lo,hi,dp=m.lo,m.hi,m.dp
+            for i in self.selected():
+                old=before[i]
+                new=value if op=="set" else old*factor if factor is not None else old+delta
+                m.cells[i]=round(lo if new<lo else hi if new>hi else new,dp)
+        # Holding a key at a limit must not push real edits out of the undo stack.
+        if before==m.cells:return False
+        self.undo.append((self.index,before))
         if len(self.undo)>100:self.undo.pop(0)
-        if op=="reset":m.cells=m.original[:];return
-        for i in self.selected():
-            old=m.cells[i]
-            new={"set":value,"plus":old+value,"minus":old-value,"percent":old*(1+value/100)}[op]
-            m.cells[i]=round(max(m.lo,min(m.hi,new)),m.dp)
+        return True
     def bounds(self):
         r,c,rr,cc=self.sel
         return min(r,rr),min(c,cc),max(r,rr),max(c,cc)
@@ -150,6 +202,7 @@ class Workspace:
         self._apply({(a+r)*self.active.cols+b+k:v for r,row in enumerate(vals) for k,v in enumerate(row)},mode,phase)
         self.select(a,b,a+h-1,b+w-1)
     def save_bin_copy(self,path):
+        if self.tune_source:raise ValueError("Use Save tuning draft. No firmware export from this workspace.")
         if self.raw is None or self.sha is None:raise ValueError("Simulation has no firmware BIN. Export the edit audit instead.")
         if self.changes():raise ValueError("Unverified edited firmware cannot be saved as BIN")
         # Copy only: exact reference bytes, no recalculated or invented checksum.
@@ -171,7 +224,7 @@ class Workspace:
         if len(self.undo)>100:self.undo.pop(0)
         for index,out in prepared.items():self.maps[index].cells=out
     def edit_axes(self,x,y,mode="demo",phase="idle"):
-        if not self.editable(mode,phase):raise ValueError("Axis editing locked")
+        if self.tune_source or not self.editable(mode,phase):raise ValueError("Axis editing locked")
         m=self.active;x=strictly_ascending(x,m.cols);y=strictly_ascending(y,m.rows)
         if x==m.x and y==m.y:return
         self.undo.append(("axes",(self.index,m.x[:],m.y[:])))
@@ -193,3 +246,43 @@ class Workspace:
             for m in self.maps for name,old,new in (("rpm",m.original_x,m.x),("map",m.original_y,m.y))
             for i,(a,b) in enumerate(zip(old,new)) if a!=b)
         return changes
+
+    def unsaved(self):
+        return self.saved_edits!=self.changes()
+
+    def draft(self):
+        if not self.tune_source or not self.maps:raise ValueError("No tuning tables open")
+        return dict(format="DidisTuningSuite.tables.v1",calibration=self.name,source=self.tune_source,
+                    sha256=self.sha,changes=self.changes())
+
+    def restore_draft(self,doc,mode,phase):
+        # Validate all records before replacing any cell. The unmodified bytes
+        # and the source type must match, even for an ECU file identical to ORI.
+        template=self.draft()
+        # A saved two-pass read reopens as an imported BIN on the next launch.
+        # Keep the current provenance label, never upgrade trust from the JSON.
+        allowed=("Fresh ORI",) if self.tune_source=="Fresh ORI" else ("ECU ×2","Imported ECU BIN")
+        if (not isinstance(doc,dict) or doc.get("source") not in allowed or
+            any(doc.get(k)!=template[k] for k in ("format","calibration","sha256"))):
+            raise ValueError("This draft belongs to a different source file or calibration")
+        changes=doc.get("changes")
+        if not isinstance(changes,list) or len(changes)>sum(len(m.cells) for m in self.maps):
+            raise ValueError("Invalid changes")
+        indexes={m.id:i for i,m in enumerate(self.maps)}
+        rows={i:dict(enumerate(m.original)) for i,m in enumerate(self.maps)}
+        seen=set()
+        for record in changes:
+            if not isinstance(record,dict):raise ValueError("Invalid cell record")
+            key=record.get("map")
+            if type(key)!=str or key not in indexes:raise ValueError("Unknown table")
+            j=indexes[key];m=self.maps[j]
+            r,c,v=(record.get(k) for k in ("row","column","value"))
+            if not (type(r)==type(c)==int and 1<=r<=m.rows and 1<=c<=m.cols and
+                    type(v) in (int,float) and m.lo<=v<=m.hi and int(v)==v):
+                raise ValueError("Invalid raw cell")
+            index=(r-1)*m.cols+c-1
+            if record.get("original")!=m.original[index] or (j,index) in seen:
+                raise ValueError("Conflicting cell record")
+            seen.add((j,index));rows[j][index]=int(v)
+        self.apply_many(rows,mode,phase)
+        self.saved_edits=self.changes()

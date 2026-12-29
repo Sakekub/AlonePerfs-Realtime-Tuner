@@ -28,7 +28,13 @@ class Vault:
     def import_file(self,project,kind,path,note=""):
         p=Path(path)
         if kind not in KINDS or not 0<p.stat().st_size<=LIMIT:raise ValueError("Invalid file category or size (1–100 MB)")
-        data=p.read_bytes()
+        return self.import_bytes(project,kind,p.name,p.read_bytes(),note)
+    def original_version(self,sha,size):
+        with closing(self.connect()) as c:
+            row=c.execute("SELECT id FROM files WHERE kind='Original BIN' AND sha=? AND size=? LIMIT 1",(sha,size)).fetchone()
+        return row["id"] if row else None
+    def import_bytes(self,project,kind,name,data,note=""):
+        if kind not in KINDS:raise ValueError("Invalid file category")
         if not 0<len(data)<=LIMIT:raise ValueError("File changed or too large")
         sha=hashlib.sha256(data).hexdigest();obj=self.assets/sha
         with closing(self.connect()) as c,c:
@@ -43,7 +49,7 @@ class Vault:
                 finally:temporary.unlink(missing_ok=True)
             if hashlib.sha256(obj.read_bytes()).hexdigest()!=sha:raise OSError("Archive object corrupted")
             id=uuid.uuid4().hex
-            c.execute("INSERT INTO files VALUES(?,?,?,?,?,?,?,?)",(id,project,kind,p.name,sha,len(data),note,datetime.now(timezone.utc).isoformat()))
+            c.execute("INSERT INTO files VALUES(?,?,?,?,?,?,?,?)",(id,project,kind,name,sha,len(data),note,datetime.now(timezone.utc).isoformat()))
         return id
     def open_verified(self,id):
         with closing(self.connect()) as c:row=c.execute("SELECT * FROM files WHERE id=?",(id,)).fetchone()

@@ -2,6 +2,13 @@
 from copy import deepcopy
 from math import isfinite
 from can_parameters import ALL_FIELDS
+
+DEFAULT_CHANNEL_COLOR="#ffffff"
+TRACE_WIDTH=1
+
+def channel_color(colors,key):
+    return colors.get(key,DEFAULT_CHANNEL_COLOR)
+
 METRICS=[("rpm","Engine RPM","rpm",0),("map","MAP","kPa",1),("tps","Throttle","%",1),
          ("ign","Ignition","°",1),("stft","STFT","%",1),("ect","Coolant","°C",0),
          ("ltft","LTFT","%",1),("maf","Air flow","g/s",1),("iat","Intake temp","°C",0),

@@ -22,7 +22,8 @@ class Session:
     def drain_samples(self):
         with self.lock:
             events=list(self.events);self.events.clear();return events
-    def start(self,key,profiles=(),gear="Auto",match_engine=False):
+    def start(self,key,profiles=(),gear="Auto",match_engine=False,*,id_only=False):
+        if self.state.get("close_failed"):raise OSError("J2534 CLOSE FAILED: restart required")
         if gear not in GEARS:raise ValueError("Invalid transmission")
         if key!="auto" and key not in TRANSPORTS:raise ValueError("Unsupported transport")
         profiles=profile_list(profiles)
@@ -34,17 +35,19 @@ class Session:
             if self.worker and self.worker.is_alive():raise ValueError("Stop current connection first")
             self.stop.clear();self.last_ui=time.monotonic();self.events.clear();self.dropped=0
             self.state.update(phase="connecting",message="Opening Openport 2.0…",data={},raw={},seq=0,time=None,rates={},sample_key=None,received_at={},scan={},probes={},driver="",transport="Honda Auto Scan" if key=="auto" else TRANSPORTS[key].label,inventory={},bitmap_pages={},profiles=profiles,dropped=0)
-            self.worker=threading.Thread(target=self.run,args=(key,profiles,gear,match_engine),daemon=True);self.worker.start()
+            self.worker=threading.Thread(target=self.run,args=(key,profiles,gear,match_engine,id_only),daemon=True);self.worker.start()
     def disconnect(self):
         with self.lock:
             if self.worker and self.worker.is_alive() and self.state["phase"] in ("connecting","live","stopping"):
                 self.stop.set();self.state.update(phase="stopping",message="Closing J2534 connection…",data={},raw={},rates={},received_at={},sample_key=None)
             else:self.state.update(phase="idle",message="Not connected",data={},raw={},rates={},received_at={},sample_key=None)
-    def run(self,key,profiles=(),gear="Auto",match_engine=False):
+    def run(self,key,profiles=(),gear="Auto",match_engine=False,id_only=False):
         port=None;error=None
         try:
-            routes=candidates(key,profiles)
-            matches=[]
+            direct=id_only and key!="auto"
+            routes=() if direct else candidates(key,profiles)
+            matches=[key] if direct else []
+            if direct:port=J2534(TRANSPORTS[key])
             probes={}
             for route in routes:
                 if self.stop.is_set():return
@@ -78,14 +81,23 @@ class Session:
             profiles=active_profiles(route,profiles,match_engine)
             self.update(profiles=profiles)
             if self.stop.is_set():return
-            self.update(message="Reading supported Honda channels and calibration ID…",transport=transport.label)
+            self.update(message="Reading Honda CALID and Software ID…",transport=transport.label)
+            ids=port.read_calids(self.stop.is_set) if hasattr(port,"read_calids") else ()
+            if self.stop.is_set():return
+            application,invalid=("","")
+            if hasattr(port,"read_software_id") and route!="can11f":
+                application,invalid=port.read_software_id(self.stop.is_set)
+            if self.stop.is_set():return
+            scan=identify(route,ids,gear,application=application,invalid=getattr(port,"calid_error","") or invalid)
+            scan["automatic"]=key=="auto"
+            scan["id_only"]=id_only
+            if id_only:
+                self.update(scan=scan)
+                return
+            self.update(message="Reading supported Honda channels…")
             pids,pages=discover(port.read_pid,self.stop.is_set,max(STANDARD))
             pids.intersection_update(STANDARD)
             pids.add(0x0C)
-            if self.stop.is_set():return
-            ids=port.read_calids(self.stop.is_set) if hasattr(port,"read_calids") else ()
-            scan=identify(route,ids,gear)
-            scan["automatic"]=key=="auto"
             if self.stop.is_set():return
             if hasattr(port,"set_advertised"):port.set_advertised(pids)
             if profiles:port.configure_honda(profiles)
@@ -154,8 +166,12 @@ class Session:
                 self.stop.wait(max(0,MIN_REQUEST_GAP-(time.monotonic()-tick)))
         except Exception as e:error=str(e)
         finally:
+            close_failed=bool(error and "J2534 CLOSE FAILED" in error)
             if port:
                 try:port.close()
                 except Exception as e:
-                    if not error:error=str(e)
-            self.update(phase="error" if error and not self.stop.is_set() else "idle",message=error if error and not self.stop.is_set() else "Disconnected",data={},raw={},rates={},received_at={},sample_key=None,time=None)
+                    close_failed=True
+                    error="Driver close failed. Restart required. "+str(e)
+            failed=close_failed or (error and not self.stop.is_set())
+            if id_only and (failed or self.stop.is_set()):self.update(scan={})
+            self.update(phase="error" if failed else "idle",message=error if failed else "Disconnected",close_failed=close_failed,data={},raw={},rates={},received_at={},sample_key=None,time=None)

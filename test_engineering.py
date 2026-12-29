@@ -49,7 +49,7 @@ class AnalysisTests(unittest.TestCase):
         w.revert();self.assertEqual([m.cells for m in w.maps],orig)
         with self.assertRaises(ValueError):w.apply_many({0:{0:1},1:{-1:2}})
         self.assertEqual(w.maps[0].cells,orig[0])
-        w.demo("RNA-Y330 SD PW");self.assertEqual(smooth(w.active,[0,1]),{})
+        w.demo("RNA-Y330 blank");self.assertEqual(smooth(w.active,[0,1]),{})
     def test_can_import(self):
         with tempfile.TemporaryDirectory() as d:
             p=Path(d)/"can.csv";p.write_text("elapsed_s,can_id,data_hex\n0,700,00 64\n1,701,00 FF\n2,700,00 C8\n")
@@ -72,7 +72,7 @@ class AnalysisTests(unittest.TestCase):
             p=Path(d)/"out.csv";export_grid(p,r);self.assertIn("suggestion_pct",p.read_text(encoding="utf-8-sig"))
             with self.assertRaises(FileExistsError):export_grid(p,r)
     def test_suggested_demo_cannot_fill_blanks_or_ign(self):
-        w=Workspace();w.demo("RNA-Y330 SD PW");l=LogData()
+        w=Workspace();w.demo("RNA-Y330 blank");l=LogData()
         for i in range(10):l.append({"rpm":w.active.x[1],"map":w.active.y[1],"lambda":1.1,"lambda_target":1},i)
         r=analyze(l,w.active.x,w.active.y)
         self.assertEqual(suggested_demo_cells(r,w.active),{})

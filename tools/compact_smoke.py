@@ -28,7 +28,7 @@ try:
         assert_runtime(style)
         pump(2.2);capture("AlonePerfs_FHD_"+("Parameter_List" if style=="Parameter List" else "Hybrid")+".png")
     # Stock demo screenshot above has synthetic tune values. The 20x20 direct-PW
-    # demo has blank map values. Verify all 400 cells fit vertically and horizontally.
+    # demo has sample TOUT values. Verify all 400 cells fit vertically and horizontally.
     app.reset_demo("RNA-Y330 SD PW");app.switch_workspace("Fuel");pump()
     assert app.ws.active.rows==20 and app.ws.active.cols==20
     assert app.map_geom

@@ -8,6 +8,23 @@ import flash_preflight as f
 import flash_integrity as integrity
 from ecu_reader import IsoReadPort,identify,ReadTrace,capture_full
 
+def read_job(ref,full,stop,events):
+    port=trace=None;raw=None;report={};before=after=None;err=None;closed=False
+    try:
+        if stop.is_set():raise InterruptedError("Cancelled")
+        port=IsoReadPort();trace=ReadTrace(port);before=port.voltage()
+        if full:raw,report=capture_full(trace,ref,stop,lambda stage,n,total:events.put(("progress",(stage,n,total))))
+        else:report=identify(trace,ref)
+        if stop.is_set():raise InterruptedError("Cancelled")
+        after=port.voltage()
+    except Exception as e:err=str(e)
+    finally:
+        if port:
+            try:port.close();closed=True
+            except Exception as e:err=str(e)
+        evidence={"read_report":report,"trace":trace.snapshot() if trace else None,"voltage_before":before,"voltage_after":after,"channel_closed":closed,"error":err,"reference_sha256":f.sha(ref),"flash_authorized":False}
+        events.put(("done",(None if err else raw,evidence)))
+
 class ProgrammingWindow:
     def __init__(self,app):
         d=sys.modules[type(app).__module__];self.app=app;self.d=d
@@ -129,23 +146,7 @@ class ProgrammingWindow:
         if self.backup_provenance=="TWO_CONNECTED_READS":self.backup_provenance="PRIOR READ / NOT CURRENT SESSION"
         self.progress.config(value=0);self.state();self.show("Opening official Openport driver / read only…")
         ref=self.ref
-        def worker():
-            port=trace=None;raw=None;report={};before=after=None;err=None;closed=False
-            try:
-                if self.stop.is_set():raise InterruptedError("Cancelled")
-                port=IsoReadPort();trace=ReadTrace(port);before=port.voltage()
-                if full:raw,report=capture_full(trace,ref,self.stop,lambda stage,n,total:self.q.put(("progress",(stage,n,total))))
-                else:report=identify(trace,ref)
-                if self.stop.is_set():raise InterruptedError("Cancelled")
-                after=port.voltage()
-            except Exception as e:err=str(e)
-            finally:
-                if port:
-                    try:port.close();closed=True
-                    except Exception as e:err=str(e)
-                evidence={"read_report":report,"trace":trace.snapshot() if trace else None,"voltage_before":before,"voltage_after":after,"channel_closed":closed,"error":err,"reference_sha256":f.sha(ref),"flash_authorized":False}
-                self.q.put(("done",(None if err else raw,evidence)))
-        threading.Thread(target=worker,daemon=True).start();self.win.after(75,self.poll)
+        threading.Thread(target=read_job,args=(ref,full,self.stop,self.q),daemon=True).start();self.win.after(75,self.poll)
     def poll(self):
         if not self.running:return
         while True:

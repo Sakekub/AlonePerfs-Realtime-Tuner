@@ -70,7 +70,9 @@ class CellInspector(tk.Canvas):
         super().__init__(parent,width=1,height=120,highlightthickness=0,bd=0,bg=self.panel)
         self.payload=None
         self.bind("<Configure>",lambda e:self.paint())
+        self.bind("<Map>",lambda e:self.paint())
     def show(self,m,selection,reference):
+        old=self.payload
         if not m:self.payload=None
         else:
             r0,c0,r,k=selection
@@ -78,16 +80,27 @@ class CellInspector(tk.Canvas):
             coords=(("Row",r+1),("Column",k+1)) if reference else (("RPM",m.x[k]),("MAP",str(m.y[r])+" kPa"))
             n=(1+abs(r0-r))*(1+abs(c0-k))
             self.payload=(coords,("—" if v is None else f"{v:.{m.dp}f}"),m.unit,n)
+        if self.payload==old or not self.winfo_ismapped():return
+        if (old and self.payload and old[0]==self.payload[0] and old[2:]==self.payload[2:]
+                and getattr(self,"value_item",None)):
+            self.itemconfigure(self.value_item,text=self.payload[1])
+            self.place_unit()
+            return
         self.paint()
+    def place_unit(self):
+        left=self.bbox(self.value_item)[2]+5
+        self.coords(self.unit_item,left,47)
+        self.itemconfigure(self.unit_item,state="normal" if left<self.winfo_width()-20 else "hidden")
     def paint(self):
+        self.value_item=None
         self.delete("all");w=self.winfo_width()
         if not self.payload or w<90:return
         coords,v,unit,count=self.payload
         rounded(self,1,1,w-1,118,9,fill=self.card,outline=self.line)
         self.create_text(12,17,text="SELECTED CELL" if count==1 else f"{count} CELLS  /  END",font=font_spec(9),fill=self.muted,anchor="w")
-        value=self.create_text(11,44,text=v,font=font_spec(20),fill=self.fg,anchor="w")
-        left=self.bbox(value)[2]+5
-        if left<w-20:self.create_text(left,47,text=unit.split(" (")[0],font=font_spec(10),fill=self.muted,anchor="w")
+        self.value_item=self.create_text(11,44,text=v,font=font_spec(20),fill=self.fg,anchor="w")
+        self.unit_item=self.create_text(0,47,text=unit.split(" (")[0],font=font_spec(10),fill=self.muted,anchor="w")
+        self.place_unit()
         self.create_line(12,64,w-12,64,fill=self.line)
         for i,(label,text) in enumerate(coords):
             y=80+i*22

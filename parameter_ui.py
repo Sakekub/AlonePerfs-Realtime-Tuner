@@ -115,10 +115,10 @@ class CanParameterWindow(Designer):
         elif phase=="idle":
             status="Disconnect   /   Last session   ·   "+description(scan) if scan else "F3   /   Match by CAN response   ·   Check software separately   ·   Workshop address map"
         elif scan and live:
-            cal="  ·  ID "+", ".join(scan["calids"][:2]) if scan["software"] else ""
+            cal="  ·  ID "+scan["software_id"] if scan.get("software_id") and scan.get("software") else ""
             status="ECU Connect   /   "+description(scan)+cal
         else:status=PHASE_TITLE[phase]+"   /   "+s["message"]
-        self.scan_status.config(text=status,fg=self.red if s["phase"]=="error" or scan.get("mismatch") else self.teal)
+        self.scan_status.config(text=status,fg=self.red if s["phase"]=="error" or scan.get("mismatch") or scan.get("identity_error") else self.teal)
         inventory=s.get("inventory",{}) if app.mode=="hardware" else {}
         values=s.get("data",{}) if live else {};rates=s.get("rates",{}) if live else {}
         rawq={q.id:q for q in STANDARD.values()}
@@ -155,11 +155,13 @@ class CanParameterWindow(Designer):
         s=self.app.session.snapshot()
         if not s.get("probes"):return self.warning("No scan results to export.")
         result=s.get("scan",{})
-        rows=[["path","rpm_reply_1_hex","rpm_reply_2_hex","active_rx","gear_by_address","calid","software_hint","mismatch"]]
+        rows=[["path","rpm_reply_1_hex","rpm_reply_2_hex","active_rx","gear_by_address","calid","software_hint","mismatch",
+               "application_id_f181","id_source","id_error"]]
         for key,samples in s["probes"].items():
             active=key==result.get("route")
             row=[PATH_LABELS[key],*(list(samples)+["",""])[:2]]
             details=[result["rx"],result["gear"]," | ".join(result["calids"]),result["hint"],result["mismatch"]] if active else [""]*5
+            details.extend(result.get(k,"") if active else "" for k in ("application_id","identity_source","identity_error"))
             rows.append(row+details)
         self.app.export_csv("DidisTuningSuite_Honda_scan.csv",rows)
     def export(self):

@@ -1,16 +1,23 @@
 """Non-modal desktop log analysis. Reads only captured data and CSV files."""
+from display_config import TRACE_WIDTH
 import csv, queue, threading, time
+from copy import deepcopy
+from tkinter import simpledialog
+from zipfile import ZipFile,BadZipFile
+from timeplot import NAMES,COLORS,normalize_groups,group,auto_layout,padded,plot_lanes
+from log_model import MAX_FILE
+from modern_ui import rounded
+from font_style import new_font
 from font_style import font_spec, table_spec
-from build_info import PRODUCT_NAME
 from record_store import log_dir
 import tkinter as tk
 from tkinter import ttk,filedialog,messagebox
 from pathlib import Path
-from log_model import LogData,PREFERRED,view_range,pixel_runs
-from modern_ui import FlatButton,blend_color
-from font_style import heading as title_font, SPORT
+from log_model import LogData,PREFERRED,view_range
+from modern_ui import FlatButton
+from font_style import SPORT
 
-BG="#0b1421";PANEL="#132133";CARD="#1b2e42";GRID="#293c53";FG="#edf4fb";MUTED="#91a6bd";ACCENT="#45d5bc"
+BG="#000000";PANEL="#101010";CARD="#252323";GRID="#39312d";FG="#f5f4f2";MUTED="#aaa5a2";ACCENT="#ffac72"
 FONT=SPORT;MONO=SPORT
 
 def text(parent,value="",size=10,color=None,bg=None,**kw):
@@ -26,88 +33,280 @@ def clock(sec):
 class LogViewer:
     """Review an independent snapshot or follow the recorded list. No live ECU commands."""
     def __init__(self,app):
-        global BG,PANEL,CARD,GRID,FG,MUTED,ACCENT,FONT
-        FONT=SPORT
-        if app.prefs.get("theme")=="Track Black":
-            BG,PANEL,CARD,GRID,FG,MUTED,ACCENT=("#000000","#10151b","#1b232c","#2b3642","#eff5fa","#a2b3c6","#54dfc7")
-        else:
-            BG,PANEL,CARD,GRID,FG,MUTED,ACCENT=("#0b1421","#132133","#1b2e42","#293c53","#edf4fb","#91a6bd","#45d5bc")
         self.app=app;self.win=tk.Frame(app.body,bg=BG);self.win.place(relwidth=1,relheight=1);self.win.lift();self.visible=True
         self.data=LogData();self.record_ref=None;self.current=True;self.imports=queue.Queue();self.import_busy=False
         self.follow=tk.BooleanVar(master=self.win,value=True);self.playing=False;self.play_time=0.;self.play_clock=0.
         self.start=0.;self.end=1.;self.cursor=0.;self.selected=[];self.choices={};self.choice_signature=();self.selection_explicit=False;self.parameter_menu=None;self.channel_dialog=None;self.dialog_refresh=None
         self.cards={};self.parameter_labels={};self.parameter_rows={};self.cursor_labels={};self.plot_rect=None;self.render_job=None;self.timer=None;self.closed=False;self.last_sync=0.
         self.speed=tk.StringVar(master=self.win,value="1×");self._widgets()
-        self.load_current();self.timer=self.win.after(100,self.tick)
+        self.load_current();self.timer=self.win.after(33 if self.playing else 100,self.tick)
 
     def _widgets(self):
-        mast=frame(self.win,BG);mast.pack(fill="x",padx=18,pady=(14,6))
-        brand=text(mast,"Log analysis",16,FG,BG);brand.config(font=title_font(FONT,18));brand.pack(side="left")
-        button(mast,"Back to tune",self.app.back_to_tune).pack(side="right",padx=(8,0))
-        self.source=text(mast,"Recorded data",10,ACCENT,BG);self.source.pack(side="right")
-        tools=frame(self.win);tools.pack(fill="x",padx=12,pady=(0,8))
-        for name,fn,primary in (("Current log",self.load_current,True),("Open CSV",self.open_csv,False),
-                                ("Fit",self.fit,False),("Zoom +",lambda:self.zoom(.5),False),("Zoom −",lambda:self.zoom(2.),False)):
-            button(tools,name,fn,primary).pack(side="left",padx=3,pady=6)
-        self.play_btn=button(tools,"Play  Space",self.toggle_play);self.play_btn.pack(side="left",padx=(10,3),pady=6)
-        speeds=ttk.Combobox(tools,textvariable=self.speed,values=("0.25×","0.5×","1×","2×","4×"),state="readonly",width=6)
-        speeds.pack(side="left",padx=4)
-        self.follow_btn=button(tools,"Follow recording",self.toggle_follow)
-        self.follow_btn.pack(side="right",padx=10)
+        self.properties=None
+        self.groups=[]
+        self.layout=self.app.prefs.get("log_layout","Auto")
+        self.layouts=deepcopy(self.app.prefs.get("log_layouts",{}))
+        self.chips_visible=True
+        self.files_visible=True
+        self.drag_plot=None
+        self.index_step=1
+        self.paths={}
+        self.external=[]
+        self.last_file=None
+        self.overview_key=None
+        self.stats_cache={}
+        self.chip_font=new_font(10,self.win)
+        self.chart_font=new_font(10,self.win)
+        self.line_height=self.chart_font.metrics("linespace")+1
+        mast=frame(self.win,"#191919")
+        mast.pack(fill="x")
+        button(mast,"‹   Tune",self.app.back_to_tune).pack(side="left",padx=(8,6),pady=6)
+        self.source=text(mast,"Timeplot",13,FG,"#191919",anchor="w")
+        for title,cmd in (("Import ZIP",self.open_zip),("Report",self.report),("Whole file",self.fit)):
+            b=button(mast,title,cmd)
+            b.config(bg="#191919",fg=ACCENT)
+            b.pack(side="right",padx=3)
+        self.step_btn=button(mast,"← →   1 row   ▾",self.step_menu)
+        self.step_btn.pack(side="right",padx=3)
+        self.follow_btn=button(mast,"Follow recording",self.toggle_follow)
+        self.follow_btn.pack(side="right",padx=3)
         self.follow_trace=self.follow.trace_add("write",lambda *a:self.refresh_follow_button())
         self.refresh_follow_button()
-        content=frame(self.win,BG);content.pack(fill="both",expand=True,padx=12)
-        sidebar=frame(content);sidebar.pack(side="right",fill="y",padx=(8,0));sidebar.config(width=288);sidebar.pack_propagate(False)
-        title=frame(sidebar);title.pack(fill="x",padx=10,pady=(12,8))
-        heading=text(title,"PARAMETERS",11,ACCENT);heading.config(font=title_font(FONT,12));heading.pack(side="left")
-        value_head=text(title,"Value",9,MUTED);value_head.pack(side="right")
-        for widget in (title,heading,value_head):self.bind_parameter_context(widget)
-        self.choice_canvas=tk.Canvas(sidebar,bg=PANEL,bd=0,highlightthickness=0,width=164)
-        self.choice_canvas.pack(side="left",fill="both",expand=True,padx=(5,0))
-        side_scroll=ttk.Scrollbar(sidebar,orient="vertical",command=self.choice_canvas.yview,style="Vertical.Modern.TScrollbar");side_scroll.pack(side="right",fill="y")
-        self.choice_canvas.config(yscrollcommand=side_scroll.set)
+        self.play_btn=button(mast,"Play  Space",self.toggle_play);self.play_btn.pack(side="right",padx=3)
+        self.speed_btn=button(mast,"1×  ▾",self.speed_menu)
+        self.speed_btn.pack(side="right",padx=3)
+        self.source.pack(side="left",fill="x",expand=True,padx=5)
+        content=frame(self.win,BG);content.pack(fill="both",expand=True)
+        self.file_panel=frame(content,PANEL,highlightthickness=1,highlightbackground=GRID)
+        self.file_panel.pack(side="left",fill="y");self.file_panel.pack_propagate(False)
+        head=frame(self.file_panel);head.pack(fill="x",padx=6,pady=6)
+        button(head,"Open CSV…",self.open_csv,True).pack(side="left",fill="x",expand=True)
+        button(head,"‹",self.toggle_files).pack(side="right",padx=(5,0))
+        self.file_show=button(content,"›",self.toggle_files)
+        button(self.file_panel,"Current recording",self.load_current).pack(fill="x",padx=6,pady=(0,6))
+        header=frame(self.file_panel);header.pack(fill="x",padx=8,pady=3)
+        text(header,"LOG FILES",10,MUTED).pack(side="left")
+        b=button(header,"Refresh",self.refresh_files);b.config(bg=PANEL,fg=ACCENT);b.pack(side="right")
+        style=ttk.Style(self.win)
+        style.configure("Runs.Treeview",font=table_spec(10),background=PANEL,fieldbackground=PANEL,foreground=FG,
+                        borderwidth=0,relief="flat",rowheight=self.line_height+7)
+        style.map("Runs.Treeview",foreground=[("selected",ACCENT)],background=[("selected","#42291a")])
+        self.files=ttk.Treeview(self.file_panel,style="Runs.Treeview",show="tree",selectmode="browse")
+        self.files.column("#0",width=100,minwidth=65,stretch=True)
+        self.files.tag_configure("folder",font=font_spec(10),foreground="#f0c19f")
+        self.files.pack(fill="both",expand=True,padx=3)
+        self.files.bind("<MouseWheel>",lambda e:self.files.yview_scroll(-1 if e.delta>0 else 1,"units") or "break")
+        self.files.bind("<ButtonRelease-1>",self.select_file)
+        self.files.bind("<Return>",lambda e:self.select_file())
+        self.refresh_files()
+        sidebar=frame(content,PANEL,highlightthickness=1,highlightbackground=GRID)
+        sidebar.pack(side="right",fill="y");sidebar.pack_propagate(False)
+        def resize(e):
+            self.file_panel.config(width=max(156,min(230,round(e.width*.135))))
+            sidebar.config(width=max(186,min(268,round(e.width*.155))))
+        content.bind("<Configure>",resize)
+        title=frame(sidebar,"#1e1e1e")
+        title.pack(fill="x")
+        heading=text(title,"Parameter List",12,FG,"#1e1e1e")
+        heading.pack(anchor="w",padx=9,pady=(8,0))
+        self.cursor_time=text(title,"Cursor —",10,MUTED,"#1e1e1e");self.cursor_time.pack(anchor="w",padx=9,pady=(1,7))
+        for widget in (title,heading,self.cursor_time):self.bind_parameter_context(widget)
+        self.choice_canvas=tk.Canvas(sidebar,bg=PANEL,bd=0,highlightthickness=0,width=150,yscrollincrement=self.line_height+4)
+        self.choice_canvas.pack(side="left",fill="both",expand=True,padx=(3,0))
         self.choice_body=frame(self.choice_canvas);self.choice_inner=self.choice_canvas.create_window(0,0,anchor="nw",window=self.choice_body)
         self.choice_body.bind("<Configure>",lambda e:self.choice_canvas.configure(scrollregion=self.choice_canvas.bbox("all")))
         self.choice_canvas.bind("<Configure>",lambda e:self.choice_canvas.itemconfigure(self.choice_inner,width=e.width))
-        self.bind_parameter_context(sidebar)
-        self.bind_parameter_context(self.choice_canvas)
-        self.bind_parameter_context(self.choice_body)
-        center=frame(content);center.pack(side="left",fill="both",expand=True)
-        bar=frame(center);bar.pack(fill="x")
-        self.range_label=text(bar,"No samples",10,MUTED);self.range_label.pack(side="left",padx=10,pady=8)
-        self.cursor_time=text(bar,"Cursor —",11,ACCENT);self.cursor_time.pack(side="right",padx=12)
-        chart=frame(center);chart.pack(fill="both",expand=True)
+        for widget in (sidebar,self.choice_canvas,self.choice_body):self.bind_parameter_context(widget)
+        self.center=center=frame(content,BG);center.pack(side="left",fill="both",expand=True,padx=7)
+        bar=frame(center,BG);bar.pack(fill="x",pady=6)
+        text(bar,"Logger Layout",10,MUTED,BG).pack(side="left",padx=(1,6))
+        self.layout_btn=button(bar,self.layout+"     ▾",self.layout_menu);self.layout_btn.pack(side="left")
+        self.chips_btn=button(bar,"Hide values",self.toggle_chips);self.chips_btn.pack(side="left",padx=6)
+        b=button(bar,"Graph Properties",self.show_properties);b.config(fg=ACCENT)
+        b.pack(side="right",padx=(4,0))
+        self.range_label=text(bar,"",10,MUTED,BG,anchor="e");self.range_label.pack(side="right",fill="x",expand=True,padx=4)
+        self.chips=tk.Canvas(center,bg=BG,height=1,highlightthickness=0,bd=0,cursor="hand2")
+        self.chips.pack(fill="x",pady=(0,4))
+        self.chips.bind("<Configure>",lambda e:self.draw_chips())
+        self.chips.bind("<Button-1>",self.chip_click)
+        self.chips.bind("<Button-3>",lambda e:self.chip_click(e,True))
+        for seq in ("<Button-4>","<Button-5>","<MouseWheel>"):
+            self.chips.bind(seq,lambda e:self.chips.yview_scroll(-1 if e.num==4 or e.delta>0 else 1,"units"))
+        self.notice=text(center,"",9,MUTED,BG,anchor="w");self.notice.pack(side="bottom",fill="x",pady=(1,3))
+        self.overview=tk.Canvas(center,bg=BG,highlightthickness=0,bd=0,height=67,cursor="hand2")
+        self.overview.pack(side="bottom",fill="x")
+        self.overview.bind("<Configure>",lambda e:self.mark_draw())
+        self.overview.bind("<Button-1>",self.pan_event);self.overview.bind("<B1-Motion>",self.pan_event)
+        self.chart=chart=frame(center,BG);chart.pack(fill="both",expand=True)
         self.canvas=tk.Canvas(chart,bg=BG,highlightthickness=0,bd=0,cursor="crosshair",takefocus=True)
-        sy=ttk.Scrollbar(chart,orient="vertical",command=self.canvas.yview,style="Vertical.Modern.TScrollbar");sy.pack(side="right",fill="y")
-        self.canvas.configure(yscrollcommand=sy.set);self.canvas.pack(side="left",fill="both",expand=True)
+        self.scroll=ttk.Scrollbar(chart,orient="vertical",command=self.canvas.yview,style="Vertical.Modern.TScrollbar")
+        self.canvas.configure(yscrollcommand=self.scroll.set);self.canvas.pack(side="left",fill="both",expand=True)
         self.canvas.bind("<Configure>",lambda e:self.mark_draw())
-        self.canvas.bind("<Button-1>",self.seek_event);self.canvas.bind("<B1-Motion>",self.seek_event)
-        self.canvas.bind("<Button-3>",self.graph_context)
-        self.canvas.bind("<Shift-F10>",lambda e:self.open_graph_picker())
+        self.canvas.bind("<Button-1>",self.begin_plot)
+        self.canvas.bind("<Double-Button-1>",self.reset_plot)
+        self.canvas.bind("<Button-3>",self.begin_plot)
+        for n in (1,3):
+            self.canvas.bind(f"<B{n}-Motion>",self.motion_plot)
+            self.canvas.bind(f"<ButtonRelease-{n}>",self.end_plot)
+        self.canvas.bind("<Shift-F10>",lambda e:self.show_properties())
+        self.canvas.bind("<Escape>",lambda e:self.cancel_plot())
         self.canvas.bind("<MouseWheel>",self.wheel)
         self.canvas.bind("<Button-4>",lambda e:self.zoom(.8,self.time_at(e.x)))
         self.canvas.bind("<Button-5>",lambda e:self.zoom(1.25,self.time_at(e.x)))
-        self.overview=tk.Canvas(center,bg=PANEL,highlightthickness=0,bd=0,height=62,cursor="hand2")
-        self.overview.pack(fill="x",padx=6,pady=4)
-        self.overview.bind("<Configure>",lambda e:self.mark_draw())
-        self.overview.bind("<Button-1>",self.pan_event);self.overview.bind("<B1-Motion>",self.pan_event)
-        self.card_row=frame(self.win,BG);self.card_row.pack(fill="x",padx=12,pady=(8,4))
-        self.notice=text(self.win,"",9,MUTED,BG,anchor="w");self.notice.pack(fill="x",padx=16,pady=(0,8))
         self.canvas.bind("<space>",lambda e:self.key(e,self.toggle_play))
-        self.canvas.bind("<Left>",lambda e:self.key(e,lambda:self.step(-1)))
-        self.canvas.bind("<Right>",lambda e:self.key(e,lambda:self.step(1)))
+        self.canvas.bind("<Left>",lambda e:self.key(e,lambda:self.step(-self.index_step)))
+        self.canvas.bind("<Right>",lambda e:self.key(e,lambda:self.step(self.index_step)))
         self.canvas.bind("<Home>",lambda e:self.key(e,lambda:self.seek(0)))
         self.canvas.bind("<End>",lambda e:self.key(e,lambda:self.seek(self.data.duration)))
+
+    def name(self,key):
+        return NAMES.get(key,self.data.channels[key].label)
+
+    def color(self,key):
+        return self.app.prefs["channel_colors"].get(key) or COLORS.get(key) or self.data.channels[key].color
+
+    def popup(self,button,entries):
+        m=tk.Menu(self.win,tearoff=False,bg=CARD,fg=FG,activebackground=ACCENT,activeforeground=BG,font=font_spec(11))
+        for title,fn in entries:
+            if title:m.add_command(label=title,command=fn)
+            else:m.add_separator()
+        m.tk_popup(button.winfo_rootx(),button.winfo_rooty()+button.winfo_height())
+
+    def step_menu(self):
+        def set_step(n):
+            self.index_step=n
+            self.step_btn.config(text=f"← →   {n} row"+("s" if n>1 else "")+"   ▾")
+        self.popup(self.step_btn,[(str(n),lambda n=n:set_step(n)) for n in (1,5,10,50,100)])
+
+    def speed_menu(self):
+        def set_speed(speed):
+            self.speed.set(speed);self.speed_btn.config(text=speed+"  ▾")
+        self.popup(self.speed_btn,[(v,lambda v=v:set_speed(v)) for v in ("0.25×","0.5×","1×","2×","4×")])
+
+    def toggle_files(self):
+        if self.files_visible:
+            self.file_panel.pack_forget()
+            self.file_show.pack(side="left",before=self.center,anchor="n",pady=6)
+        else:
+            self.file_show.pack_forget()
+            self.file_panel.pack(side="left",before=self.center,fill="y")
+        self.files_visible=not self.files_visible
+
+    def toggle_chips(self):
+        if self.chips_visible:self.chips.pack_forget()
+        else:self.chips.pack(fill="x",before=self.chart,pady=(0,4))
+        self.chips_visible=not self.chips_visible
+        self.draw_chips()
+
+    def draw_chips(self):
+        c=self.chips;w=c.winfo_width()
+        self.chips_btn.config(text=f"{'Hide' if self.chips_visible else 'Show'} values  {len(self.selected)}/{len(self.choices)}")
+        if w<90 or not self.chips_visible:return
+        c.delete("all");self.hit_chips=[]
+        x=y=0;h=self.line_height+10
+        active=set(self.selected)
+        for k in self.choices:
+            label=self.name(k)
+            width=min(w,self.chip_font.measure(label)+32)
+            if x and x+width>w:x=0;y+=h+4
+            on=k in active
+            rounded(c,x+1,y+1,x+width-1,y+h-1,7,fill="#593926" if on else "#171616",outline="#85593d" if on else "#4c3c34")
+            if on:c.create_oval(x+8,y+h/2-4,x+16,y+h/2+4,fill=self.color(k),outline="")
+            c.create_text(x+width/2+(5 if on else 0),y+h/2,text=label,fill="#ffe6d5" if on else "#d3c8c1",font=self.chip_font)
+            self.hit_chips.append((x,y,x+width,y+h,k))
+            x+=width+5
+        total=y+h if self.choices else 1
+        c.configure(height=min(total,3*h+8),yscrollincrement=h+4,scrollregion=(0,0,w,total))
+
+    def chip_click(self,e,right=False):
+        y=self.chips.canvasy(e.y)
+        for x0,y0,x1,y1,k in self.hit_chips:
+            if x0<=e.x<=x1 and y0<=y<=y1:
+                if right:self.app.open_channel_colors(k)
+                else:self.toggle_graph(k,k not in self.selected)
+                return "break"
+
+    def layout_menu(self):
+        entries=[(name,lambda n=name:self.pick_layout(n)) for name in ("Auto",*self.layouts)]
+        entries.extend([("",None),("Save layout as…",self.save_layout)])
+        if self.layout in self.layouts:entries.append(("Delete layout",self.delete_layout))
+        self.popup(self.layout_btn,entries)
+
+    def save_layout(self):
+        name=simpledialog.askstring("Logger Layout","Layout name",parent=self.win,initialvalue=f"Layout {len(self.layouts)+1}")
+        if not name:return
+        name=name.strip()
+        if not name or len(name)>48 or name=="Auto" or (len(self.layouts)>=40 and name not in self.layouts):
+            messagebox.showerror("Layout","Choose a name up to 48 characters. Up to 40 layouts.",parent=self.win);return
+        if name in self.layouts and not messagebox.askyesno("Layout","Replace the existing layout?",parent=self.win):return
+        self.layout=name
+        self.apply_groups(self.groups)
+
+    def delete_layout(self):
+        if self.layout in self.layouts and messagebox.askyesno("Layout","Remove this layout? Recorded data will be kept.",parent=self.win):
+            del self.layouts[self.layout]
+            self.pick_layout("Auto")
+
+    def pick_layout(self,name):
+        self.layout=name
+        self.selection_explicit=False
+        self.choice_signature=None
+        self.store_layouts()
+        self.rebuild_channels();self.mark_draw()
+
+    def store_layouts(self):
+        self.app.prefs.update(log_layout=self.layout,log_layouts=deepcopy(self.layouts))
+        self.app.save_display_preferences()
+
+    def show_properties(self,focus=0):
+        if self.properties:
+            self.properties.win.lift();return
+        if not self.choices:
+            self.notice.config(text="Open a recorded file or press R before adding channels.")
+            return
+        from graph_properties import GraphProperties
+        self.properties=GraphProperties(self,focus)
+
+    def apply_groups(self,groups):
+        self.groups=normalize_groups(groups,self.choices)
+        if self.layout=="Auto":
+            name=next((f"Layout {i}" for i in range(1,41) if f"Layout {i}" not in self.layouts),None)
+            if name and len(self.layouts)<40:self.layout=name
+        if self.layout!="Auto":
+            # Don't silently drop the other channels of a saved layout on a sparse log.
+            missing=normalize_groups(self.layouts.get(self.layout,[]),
+                {k for g in self.layouts.get(self.layout,[]) for k in g["keys"] if k not in self.choices})
+            self.layouts[self.layout]=deepcopy(self.groups)+missing
+            self.store_layouts()
+        self.selection_explicit=True
+        self.sync_selection()
+        self.mark_draw()
+
+    def sync_selection(self):
+        self.selected=list(dict.fromkeys(k for g in self.groups for k in g["keys"]))
+        for k,v in self.choices.items():
+            v.set(k in self.selected)
+            col=self.color(k) if k in self.selected else MUTED
+            self.param_names[k].config(text=("●  " if k in self.selected else "")+self.name(k),fg=col)
+            self.parameter_labels[k].config(fg=self.color(k) if k in self.selected else FG)
+        self.layout_btn.config(text=self.layout+"     ▾")
+        self.draw_chips()
+        self.cards={k:self.parameter_labels[k] for k in self.selected}
+        if self.dialog_refresh:self.dialog_refresh()
+
+
     def key(self,e,fn):
         if isinstance(e.widget,(tk.Entry,ttk.Combobox,tk.Text,ttk.Entry)):return
         fn();return "break"
     def show(self):
         self.visible=True;self.win.place(relwidth=1,relheight=1);self.win.lift();self.mark_draw();self.canvas.focus_set()
     def hide(self):
+        if self.properties:self.properties.close()
         self.visible=False;self.stop_play();self.win.place_forget()
     def close(self,navigate=True):
         if self.closed:return
         self.closed=True
+        if self.properties:self.properties.close()
         self.close_channel_dialog()
         if self.parameter_menu is not None:
             try:self.parameter_menu.destroy()
@@ -122,25 +321,100 @@ class LogViewer:
         self.win.destroy()
         if navigate and self.app.prefs.get("active_page")=="Logging":self.app.back_to_tune()
 
+    def refresh_files(self):
+        self.paths={}
+        self.files.delete(*self.files.get_children())
+        entries={}
+        for path,member in self.external:
+            name=path.name if member else path.parent.name
+            entries.setdefault(name,[]).append((path,member))
+        folder=log_dir()
+        try:
+            paths=list(folder.glob("*.csv"))
+            paths.extend(folder.glob("*/*.csv"))
+            for p in sorted(paths,reverse=True):
+                if (p,None) in self.external:continue
+                groupname=p.parent.name if p.parent!=folder else ("Simulation" if "_Simulation_" in p.name else "Honda" if "_Honda_" in p.name else "Local files")
+                entries.setdefault(groupname,[]).append((p,None))
+        except OSError:pass
+        for i,(name,items) in enumerate(entries.items()):
+            node=self.files.insert("","end",text=f"{name}   ({len(items)})",open=i==0 or len(entries)<=3,tags=("folder",))
+            for p,member in items:
+                stem=Path(member or p.name).stem
+                if not member and p.parent==folder and len(stem)>16 and stem[:8].isdigit():
+                    stem=f"{stem[:4]}-{stem[4:6]}-{stem[6:8]}   {stem[9:11]}:{stem[11:13]}:{stem[13:15]}"
+                item=self.files.insert(node,"end",text=stem)
+                self.paths[item]=(p,member)
+                if (p,member)==self.last_file:self.files.selection_set(item);self.files.see(item)
+        if not entries:self.files.insert("","end",text="No saved logs")
+        self.last_saved=getattr(self.app,"last_saved_log",None)
+
+    def select_file(self,event=None):
+        item=self.files.identify_row(event.y) if event else self.files.focus()
+        if item in self.paths:self.import_file(*self.paths[item])
+
     def open_csv(self):
         if self.import_busy:return
         path=filedialog.askopenfilename(parent=self.win,initialdir=str(log_dir()) if log_dir().is_dir() else "",filetypes=[("Datalog CSV","*.csv"),("All files","*.*")])
+        if path:self.import_file(Path(path),None)
+
+    def open_zip(self):
+        if self.import_busy:return
+        path=filedialog.askopenfilename(parent=self.win,filetypes=[("CSV archive","*.zip")])
         if not path:return
-        self.import_busy=True;self.notice.config(text="Reading CSV…")
+        p=Path(path)
+        try:
+            if p.stat().st_size>MAX_FILE:raise ValueError("Log archive exceeds 100 MB.")
+            with ZipFile(p) as z:
+                members=[m.filename for m in z.infolist() if not m.is_dir() and m.filename.lower().endswith(".csv") and m.file_size<=MAX_FILE]
+                if not members:raise ValueError("No supported CSV files in ZIP.")
+                if len(members)>1000 or len(members)!=len(set(members)):raise ValueError("Too many files or duplicate names.")
+            self.external=[(p,k) for k in members]+[item for item in self.external if item[0]!=p]
+            self.refresh_files()
+            self.import_file(p,members[0])
+        except (ValueError,OSError,BadZipFile) as e:messagebox.showerror("Import ZIP",str(e),parent=self.win)
+
+    def import_file(self,path,member):
+        if self.import_busy:return
+        self.import_busy=True
+        self.notice.config(text="Reading CSV…")
         self.follow.set(False);self.stop_play()
         def work():
-            try:self.imports.put((True,LogData.from_csv(path)))
-            except (ValueError,OSError,csv.Error) as exc:self.imports.put((False,str(exc)))
+            try:
+                data=LogData.from_zip(path,member) if member else LogData.from_csv(path)
+                self.imports.put((True,(data,path,member)))
             except Exception as exc:self.imports.put((False,str(exc)))
         threading.Thread(target=work,daemon=True).start()
 
+    def report(self):
+        if not self.selected or not self.data.count:
+            self.notice.config(text="Select channels in a recording to export a report.");return
+        path=filedialog.asksaveasfilename(parent=self.win,initialfile="Timeplot_summary.csv",defaultextension=".csv",filetypes=[("CSV","*.csv")])
+        if not path:return
+        if any(Path(path).resolve()==p.resolve() for p,member in self.paths.values()):
+            messagebox.showerror("Report","Choose a different filename from the source.",parent=self.win);return
+        try:
+            with Path(path).open("w",encoding="utf-8-sig",newline="") as f:
+                writer=csv.writer(f)
+                writer.writerow(("Channel","Units","Start (s)","End (s)","Min","Max","Mean","Cursor (s)","Value","Source"))
+                i=self.data.nearest(self.cursor)
+                for k in self.selected:
+                    stats=self.data.stats(k,self.start,self.end) or ("","","")
+                    writer.writerow([self.name(k),self.data.channels[k].unit,self.start,self.end,*stats,self.data.times[i],self.data.columns[k][i],self.data.source])
+            self.notice.config(text="Saved   /   "+path)
+        except OSError as e:messagebox.showerror("Report",str(e),parent=self.win)
+
+
     def load_current(self):
         if self.import_busy:return
-        self.stop_play();self.current=True;self.record_ref=self.app.log
+        self.stop_play();self.current=True;self.last_file=None;self.record_ref=self.app.log
         self.data=LogData.from_records(self.app.log)
         self.follow_btn.config(state="normal");self.follow.set(True)
         self.new_dataset()
     def new_dataset(self):
+        self.stats_cache.clear();self.choice_signature=None;self.overview_key=None
+        self.canvas.yview_moveto(0)
+        if self.current:self.files.selection_remove(*self.files.selection())
         self.cursor=self.data.duration if self.current and self.follow.get() else 0.
         self.start,self.end=view_range(self.data.duration,0,max(.001,self.data.duration))
         self.rebuild_channels();self.draw()
@@ -149,6 +423,7 @@ class LogViewer:
         if self.record_ref is not self.app.log or len(self.app.log)<self.data.count:
             self.load_current();return
         if len(self.app.log)==self.data.count:return
+        self.stats_cache.clear()
         for i in range(self.data.count,len(self.app.log)):self.data.append_record(self.app.log[i])
         self.cursor=self.data.duration
         self.start,self.end=view_range(self.data.duration,0,max(.001,self.data.duration))
@@ -184,6 +459,7 @@ class LogViewer:
                 menu.add_command(label="Hide from graph",command=lambda:self.toggle_graph(key,False))
             else:
                 menu.add_command(label="Show on graph",command=lambda:self.toggle_graph(key,True))
+            menu.add_command(label="Channel colors…",command=lambda:self.app.open_channel_colors(key))
             menu.add_command(label="Show only this parameter",command=lambda:self.set_graph_channels([key]))
             menu.add_separator()
         menu.add_command(label="Choose graph channels…",command=self.open_graph_picker,state="normal" if self.choices else "disabled")
@@ -195,12 +471,10 @@ class LogViewer:
         finally:menu.grab_release()
         return "break"
     def graph_context(self,e):
-        key=None
-        if self.plot_rect and self.selected:
-            total=self.plot_rect[2];lane=total/len(self.selected)
-            idx=int(self.canvas.canvasy(e.y)//max(1,lane))
-            if 0<=idx<len(self.selected):key=self.selected[idx]
-        return self.post_parameter_menu(e,key)
+        y=self.canvas.canvasy(e.y)
+        index=next((i for i,(a,b) in enumerate(getattr(self,"lanes",())) if a<=y<b),0)
+        self.show_properties(index)
+        return "break"
     def set_graph_channels(self,keys):
         wanted=set(keys)
         for k,v in self.choices.items():v.set(k in wanted)
@@ -266,126 +540,213 @@ class LogViewer:
         search.trace_add("write",lambda *a:refresh());self.dialog_refresh=refresh;refresh();entry.focus_set()
         # Keep the chooser keyboard accessible.
         win.bind("<Escape>",lambda e:self.close_channel_dialog())
+    def refresh_colors(self):
+        self.choice_signature=None
+        self.rebuild_channels()
+        self.draw()
     def rebuild_channels(self):
         available=tuple(k for k in self.data.channels if k in self.data.columns)
-        ordered=tuple(dict.fromkeys(k for k in (*PREFERRED,*available) if k in available))
+        ordered=tuple(dict.fromkeys(k for k in (*NAMES,*PREFERRED,*available) if k in available))
         if ordered==self.choice_signature:return
-        old=set(self.selected);self.selected=[k for k in ordered if k in old]
-        if not self.selected and not self.selection_explicit:self.selected=list(ordered[:6])
-        self.choice_signature=ordered;self.choices={};self.parameter_labels={};self.parameter_rows={}
+        if self.layout in self.layouts:
+            self.groups=normalize_groups(self.layouts[self.layout],ordered)
+        elif not self.selection_explicit:self.groups=auto_layout(ordered)
+        else:self.groups=normalize_groups(self.groups,ordered)
+        self.choice_signature=ordered
+        self.choices={};self.parameter_labels={};self.parameter_rows={};self.param_names={}
         for child in self.choice_body.winfo_children():child.destroy()
-        if not ordered:text(self.choice_body,"No recorded channels",9,MUTED).pack(anchor="w",padx=5,pady=10)
+        if not ordered:text(self.choice_body,"No recorded channels",10,MUTED).pack(anchor="w",padx=5,pady=10)
         for i,k in enumerate(ordered):
-            ch=self.data.channels[k]
-            # Variables are internal graph selection state only: not visible controls.
-            self.choices[k]=tk.BooleanVar(master=self.win,value=k in self.selected)
-            row_bg=PANEL if i%2==0 else blend_color(PANEL,CARD,.38)
-            hover_bg=blend_color(row_bg,FG,.08)
-            row=frame(self.choice_body,row_bg);row.pack(fill="x",padx=2,pady=1)
-            val=text(row,"—",10,ch.color,row_bg,anchor="e");val.config(font=table_spec(12));val.pack(side="right",padx=(3,7),pady=6);self.parameter_labels[k]=val
-            name=text(row,ch.label,11,ch.color,row_bg,anchor="w",justify="left",wraplength=156);name.pack(side="left",fill="x",expand=True,padx=(7,2),pady=6)
-            self.parameter_rows[k]=row
+            self.choices[k]=tk.BooleanVar(master=self.win,value=False)
+            row_bg=PANEL if i%2==0 else "#131313"
+            hover_bg="#31251e"
+            row=frame(self.choice_body,row_bg);row.pack(fill="x")
+            val=text(row,"—",10,FG,row_bg,anchor="e");val.config(font=table_spec(11))
+            val.pack(side="right",padx=(1,6),pady=3)
+            name=text(row,self.name(k),10,FG,row_bg,anchor="w")
+            name.pack(side="left",fill="x",expand=True,padx=(5,1),pady=3)
+            self.parameter_labels[k]=val;self.parameter_rows[k]=row;self.param_names[k]=name
             for widget in (row,name,val):
                 self.bind_parameter_context(widget,k)
                 widget.bind("<Enter>",lambda e,r=row,n=name,v=val,b=hover_bg:[x.configure(bg=b) for x in (r,n,v)])
                 widget.bind("<Leave>",lambda e,r=row,n=name,v=val,b=row_bg:[x.configure(bg=b) for x in (r,n,v)])
-        self.rebuild_cards()
-        if self.dialog_refresh:self.dialog_refresh()
+        self.sync_selection()
+
     def choose(self):
-        self.selection_explicit=True
-        self.selected=[k for k,v in self.choices.items() if v.get()]
-        self.rebuild_cards();self.draw()
-    def rebuild_cards(self):
-        for child in self.card_row.winfo_children():child.destroy()
-        self.cards={}
-        for key in self.selected[:5]:
-            ch=self.data.channels[key];card=frame(self.card_row,CARD);card.pack(side="left",fill="both",expand=True,padx=(0,6),ipady=2)
-            tk.Frame(card,bg=ch.color,height=3).pack(fill="x")
-            text(card,ch.label,11,MUTED,CARD).pack(anchor="w",padx=10,pady=(5,0))
-            val=text(card,"— "+ch.unit,18,ch.color,CARD);val.config(font=title_font(FONT,20));val.pack(anchor="w",padx=10,pady=(0,6));self.cards[key]=val
+        wanted=[k for k,v in self.choices.items() if v.get()]
+        groups=normalize_groups(self.groups,wanted)
+        shown={k for g in groups for k in g["keys"]}
+        groups.extend(group([k]) for k in wanted if k not in shown)
+        self.apply_groups(groups)
+
+    def begin_plot(self,e):
+        self.canvas.focus_set()
+        ctrl=bool(e.state&4)
+        self.drag_plot=(e.x,e.y,self.start,self.end,e.num==3 or ctrl,e.num==3)
+        return "break"
+
+    def cancel_plot(self):
+        self.drag_plot=None
+        self.canvas.delete("zoom_box")
+        return "break"
+
+    def reset_plot(self,e):
+        self.cancel_plot();self.fit()
+        return "break"
+
+    def motion_plot(self,e):
+        if not self.drag_plot or not self.plot_rect:return
+        x,y,start,end,pan,right=self.drag_plot
+        if abs(e.x-x)<4 and abs(e.y-y)<4:return
+        if self.follow.get():self.follow.set(False)
+        if self.playing:self.stop_play()
+        l,r,h=self.plot_rect
+        if pan:
+            delta=(e.x-x)*(end-start)/max(1,r-l)
+            self.start,self.end=view_range(self.data.duration,start-delta,end-start)
+            self.mark_draw()
+        else:
+            self.canvas.delete("zoom_box")
+            self.canvas.create_rectangle(max(l,min(x,r)),0,max(l,min(e.x,r)),h,fill="#ffad72",stipple="gray25",outline=ACCENT,tags="zoom_box")
+        return "break"
+
+    def end_plot(self,e):
+        if not self.drag_plot:return
+        x,y,start,end,pan,right=self.drag_plot
+        if abs(e.x-x)>=5:self.motion_plot(e)
+        self.cancel_plot()
+        if abs(e.x-x)<5:
+            if right:
+                if abs(e.y-y)<5:self.graph_context(e)
+            elif self.plot_rect:self.seek_event(e)
+        elif not pan and self.plot_rect:
+            lo,hi=sorted((self.time_at(x),self.time_at(e.x)))
+            self.follow.set(False);self.stop_play()
+            self.start,self.end=view_range(self.data.duration,lo,hi-lo)
+            self.mark_draw()
+        return "break"
+
+
     def mark_draw(self):
-        if self.render_job is None and not self.closed:self.render_job=self.win.after_idle(self.draw)
+        if self.render_job is None and not self.closed and self.visible:
+            self.render_job=self.win.after(12,self.draw)
+
+    def stats(self,k):
+        token=(self.data.count,k)
+        if token not in self.stats_cache:
+            self.stats_cache[token]=self.data.stats(k,0,self.data.duration)
+        return self.stats_cache[token]
+
     def draw(self):
+        if self.render_job is not None:self.win.after_cancel(self.render_job)
         self.render_job=None
         if self.closed or not self.visible:return
-        c=self.canvas;c.delete("all");self.cursor_labels={};self.plot_rect=None
-        n=len(self.selected);w=c.winfo_width();h=c.winfo_height()
+        c=self.canvas;self.cursor_labels={};self.cursor_items=[];self.plot_rect=None
+        w=c.winfo_width();h=c.winfo_height()
         if w<100 or h<50:return
-        self.source.config(text=f"{self.data.source if self.data.count else 'No samples'}  ·  {self.data.name[:52]}")
-        self.range_label.config(text=f"{self.data.count:,} samples  ·  Duration {clock(self.data.duration)}  /  View {clock(self.start)} – {clock(self.end)}")
-        if not n or not self.data.count:
+        c.delete("all")
+        self.source.config(text="Timeplot   ·   "+self.data.name+"   /   "+(self.data.source if self.data.count else "No samples"))
+        self.range_label.config(text=f"{self.data.count:,} rows    /    {clock(self.start)[:-2]} – {clock(self.end)[:-2]}")
+        self.lanes=plot_lanes(self.groups,h-2,self.line_height)
+        if not self.lanes or not self.data.count:
+            self.scroll.pack_forget()
             c.configure(scrollregion=(0,0,w,h))
-            c.create_text(w/2,h/2,text="No recorded samples yet\nPress R to start recording or choose Open CSV." if not self.data.count else "Right-click to choose graph channels.",fill=MUTED,font=font_spec(13),justify="center",width=w-35)
+            c.create_text(w/2,h/2,text="No recorded samples yet\nPress R to start recording or open a CSV file." if not self.data.count else "Click a channel above or right-click for Graph Properties.",fill=MUTED,font=font_spec(13),justify="center",width=w-35)
             self.draw_overview();self.update_cursor();return
-        lane=max(98,(h-4)//n);left=70;right=w-96;total=lane*n
-        if right<=left+50:return
-        self.plot_rect=(left,right,total);c.configure(scrollregion=(0,0,w,total))
-        for row,key in enumerate(self.selected):
-            ch=self.data.channels[key];y0=row*lane;yt=y0+35;yb=y0+lane-11
-            c.create_rectangle(0,y0,w,y0+lane-1,outline=GRID,fill=PANEL if row%2 else BG)
-            c.create_text(11,y0+8,text=ch.label+f"  [{ch.unit}]",anchor="nw",fill=ch.color,font=title_font(FONT,11))
-            stats=self.data.stats(key,self.start,self.end)
-            if stats is None:
-                c.create_text(left+5,(yt+yb)/2,text="No samples in view",fill=MUTED,anchor="w",font=font_spec(9))
-                lo,hi=0.,1.
-            else:
-                lo,hi,avg=stats
-                c.create_text(right,y0+9,text=f"MIN {fmt(lo,ch.dp)}    MAX {fmt(hi,ch.dp)}    AVG {fmt(avg,ch.dp)}",anchor="ne",fill=MUTED,font=font_spec(9))
-                if hi==lo:
-                    pad=max(abs(lo)*.05,0.1 if ch.dp else 1.)
-                else:pad=(hi-lo)*.05
-                lo-=pad;hi+=pad
-            for j in range(3):
-                f=j/2;y=yb-f*(yb-yt)
-                c.create_line(left,y,right,y,fill=GRID)
-                c.create_text(left-5,y,text=fmt(lo+f*(hi-lo),ch.dp),anchor="e",fill=MUTED,font=font_spec(8))
-            for j in range(9):
-                x=left+(right-left)*j/8;c.create_line(x,yt,x,yb,fill=GRID,dash=(2,4))
-            if stats is not None:
-                for run in pixel_runs(self.data.times,self.data.columns[key],self.start,self.end,(left,yt,right,yb),low=lo,high=hi):
-                    if len(run)>1:c.create_line(*[v for pt in run for v in pt],fill=ch.color,width=1.5,tags="recorded_trace")
+        left=2;right=w-3;total=self.lanes[-1][1]
+        if total>h:
+            if not self.scroll.winfo_manager():self.scroll.pack(side="right",fill="y",before=self.canvas)
+        else:self.scroll.pack_forget()
+        self.plot_rect=(left,right,total)
+        c.configure(scrollregion=(0,0,w,total))
+        for j in range(11):
+            x=left+(right-left)*j/10
+            c.create_line(x,0,x,total,fill="#282828")
+        for index,(g,(y0,y1)) in enumerate(zip(self.groups,self.lanes)):
+            keys=g["keys"]
+            yt=y0+len(keys)*self.line_height+3
+            yb=y1-5
+            c.create_line(left,y0,right,y0,fill=GRID)
+            mid=(yt+yb)/2
+            c.create_line(left,mid,right,mid,fill="#242424",dash=(2,5))
+            for j,k in enumerate(keys):
+                col=self.color(k);ch=self.data.channels[k]
+                stats=self.stats(k) if self.start==0 and self.end>=self.data.duration else self.data.stats(k,self.start,self.end)
+                y=y0+3+j*self.line_height
+                title=self.name(k)+(f"  ({ch.unit})" if ch.unit else "")
+                mode=g["ranges"].get(k)
+                if isinstance(mode,list):title+=f"   [{mode[0]:g} – {mode[1]:g}]"
+                elif mode=="file":title+="   [file]"
+                c.create_text(7,y,text=title,anchor="nw",fill=col,font=self.chart_font)
+                item=c.create_text(self.chart_font.measure(title)+20,y,text="",anchor="nw",fill=col,font=self.chart_font)
+                self.cursor_labels[k]=item;self.cursor_items.append((k,item))
+                if not stats:
+                    c.create_text(right-6,y,text="No samples",anchor="ne",fill=MUTED,font=table_spec(10))
+                    continue
+                low,high,mean=stats
+                xpos=right-6
+                for mark,v in (("AVG",mean),("▲",high),("▼",low)):
+                    label=f"{mark} {fmt(v,ch.dp)}"
+                    xpos-=self.chart_font.measure(label)+5
+                    c.create_text(xpos,y,text=label,anchor="nw",fill=col,font=self.chart_font)
+                lo,hi=mode if isinstance(mode,list) else padded(self.stats(k) if mode=="file" else stats,ch.dp)
+                for run in self.data.plot_runs(k,self.start,self.end,(left,yt,right,yb),low=lo,high=hi):
+                    if len(run)>1:c.create_line(*run,fill=col,width=TRACE_WIDTH,tags=("recorded_trace",f"lane_{index}"))
                     else:
-                        x,y=run[0];c.create_oval(x-1.8,y-1.8,x+1.8,y+1.8,fill=ch.color,outline="",tags="recorded_trace")
-            self.cursor_labels[key]=c.create_text(right+8,(yt+yb)/2,text="—",anchor="w",fill=ch.color,font=font_spec(12))
-        self.cursor_line=c.create_line(left,0,left,total,fill=ACCENT,width=2,tags="cursor")
+                        x,y=run[0]
+                        c.create_oval(x-1.5,y-1.5,x+1.5,y+1.5,fill=col,outline="",tags="recorded_trace")
+        self.cursor_line=c.create_line(left,0,left,total,fill="#ffdd5d",width=1,tags="cursor")
         self.draw_overview();self.update_cursor()
+
     def draw_overview(self):
-        c=self.overview;c.delete("all");w=c.winfo_width();h=c.winfo_height();left=70;right=w-96
-        self.overview_rect=(left,max(left+1,right))
-        if right<=left:return
-        c.create_rectangle(left,7,right,h-22,outline=GRID,fill=BG)
+        c=self.overview;w=c.winfo_width();h=c.winfo_height();left=2;right=max(3,w-3)
+        self.overview_rect=(left,right)
         total=max(.001,self.data.duration)
         key="rpm" if "rpm" in self.data.columns else next(iter(self.data.columns),None)
-        if key:
-            stats=self.data.stats(key,0,total)
-            if stats:
-                lo,hi,_=stats
-                for run in pixel_runs(self.data.times,self.data.columns[key],0,total,(left,8,right,h-24),low=lo,high=max(lo+.001,hi)):
-                    if len(run)>1:c.create_line(*[v for pt in run for v in pt],fill=self.data.channels[key].color,width=1)
+        token=(id(self.data),self.data.count,key,w,h)
+        if self.overview_key!=token:
+            c.delete("all")
+            self.overview_key=token
+            c.create_rectangle(left,20,right,h-2,outline="#575757",fill="#25282e")
+            if key:
+                stats=self.stats(key)
+                if stats:
+                    lo,hi,_=stats
+                    for run in self.data.plot_runs(key,0,total,(left,23,right,h-4),low=min(lo,0),high=max(lo+.001,hi)):
+                        if len(run)>1:
+                            c.create_polygon((run[0][0],h-4),*run,(run[-1][0],h-4),fill="#5d99dc",outline="")
+            self.shade1=c.create_rectangle(0,0,0,0,fill="#0b0d14",stipple="gray50",outline="")
+            self.shade2=c.create_rectangle(0,0,0,0,fill="#0b0d14",stipple="gray50",outline="")
+            self.window_box=c.create_rectangle(0,0,0,0,outline="#e5e5e5",width=1.5)
+            self.overview_cursor=c.create_line(left,20,left,h-2,fill="#ffdd5d",width=1)
         x0=left+self.start/total*(right-left);x1=left+min(1,self.end/total)*(right-left)
-        c.create_rectangle(x0,6,x1,h-21,outline=ACCENT,width=2)
-        for i in range(5):
-            x=left+(right-left)*i/4;c.create_text(x,h-10,text=clock(total*i/4)[:-4],fill=MUTED,font=font_spec(9))
-        self.overview_cursor=c.create_line(left,6,left,h-21,fill="#ffffff",width=2)
+        c.coords(self.shade1,left,21,x0,h-3);c.coords(self.shade2,x1,21,right,h-3)
+        c.coords(self.window_box,x0,20,x1,h-2)
+        c.delete("time")
+        ticks=10 if w>=720 else 5
+        for i in range(ticks+1):
+            t=self.start+(self.end-self.start)*i/ticks
+            c.create_text(left+(right-left)*i/ticks,9,text=clock(t)[:-2],fill=MUTED,font=table_spec(9),
+                          anchor="w" if i==0 else "e" if i==ticks else "center",tags="time")
+
     def update_cursor(self):
         i=self.data.nearest(self.cursor);t=self.data.times[i] if i is not None else None
-        self.cursor_time.config(text=f"Cursor {clock(t)}" if t is not None else "Cursor —")
-        for key,val in self.parameter_labels.items():
-            ch=self.data.channels[key];v=self.data.columns[key][i] if i is not None else None;val.config(text=f"{fmt(v,ch.dp)} {ch.unit}")
-        for key,card in self.cards.items():
-            ch=self.data.channels[key];v=self.data.columns[key][i] if i is not None else None
-            card.config(text=f"{fmt(v,ch.dp)} {ch.unit}")
+        self.cursor_time.config(text=f"{clock(t)}   /   Row {i+1:,}" if t is not None else "Click on the graph")
+        for k,val in self.parameter_labels.items():
+            ch=self.data.channels[k];v=self.data.columns[k][i] if i is not None else None
+            output=f"{fmt(v,ch.dp)} {ch.unit}" if v is not None else "—"
+            if val.cget("text")!=output:val.config(text=output)
         if self.plot_rect and i is not None:
             left,right,total=self.plot_rect
-            for key,item in self.cursor_labels.items():
-                ch=self.data.channels[key];v=self.data.columns[key][i]
-                self.canvas.itemconfigure(item,text=fmt(v,ch.dp))
-            x=left+(t-self.start)/(self.end-self.start)*(right-left)
+            x=left+(t-self.start)/max(.001,self.end-self.start)*(right-left)
+            for k,item in self.cursor_items:
+                self.canvas.itemconfigure(item,text=fmt(self.data.columns[k][i],self.data.channels[k].dp) if left<=x<=right else "")
             self.canvas.coords(self.cursor_line,x,0,x,total)
             self.canvas.itemconfigure(self.cursor_line,state="normal" if left<=x<=right else "hidden")
-        if hasattr(self,"overview_cursor") and getattr(self,"overview_rect",None) and i is not None:
+        if hasattr(self,"overview_cursor") and i is not None:
             left,right=self.overview_rect;x=left+t/max(.001,self.data.duration)*(right-left)
-            self.overview.coords(self.overview_cursor,x,6,x,self.overview.winfo_height()-21)
+            self.overview.coords(self.overview_cursor,x,20,x,self.overview.winfo_height()-2)
+
     def time_at(self,x):
         if not self.plot_rect:return self.cursor
         left,right,_=self.plot_rect
@@ -393,7 +754,8 @@ class LogViewer:
     def seek_event(self,e):
         self.canvas.focus_set();self.seek(self.time_at(e.x));return "break"
     def seek(self,t):
-        self.follow.set(False);self.stop_play()
+        if self.follow.get():self.follow.set(False)
+        if self.playing:self.stop_play()
         self.cursor=max(0.,min(self.data.duration,t));self.update_cursor()
     def step(self,direction):
         i=self.data.nearest(self.cursor)
@@ -403,18 +765,19 @@ class LogViewer:
         if t<self.start or t>self.end:
             self.start,self.end=view_range(self.data.duration,t-(self.end-self.start)/2,self.end-self.start);self.draw()
     def fit(self):
+        self.canvas.yview_moveto(0)
         self.start,self.end=view_range(self.data.duration,0,max(.001,self.data.duration));self.draw()
     def zoom(self,factor,anchor=None):
         if not self.data.count:return
         self.follow.set(False);span=self.end-self.start;anchor=self.cursor if anchor is None else anchor
         fraction=max(0.,min(1.,(anchor-self.start)/span));new_span=span*factor
-        self.start,self.end=view_range(self.data.duration,anchor-fraction*new_span,new_span);self.draw()
+        self.start,self.end=view_range(self.data.duration,anchor-fraction*new_span,new_span);self.mark_draw()
     def wheel(self,e):
         if e.state&1:self.canvas.yview_scroll(-int(e.delta/120),"units")
         else:self.zoom(.8**(e.delta/120),self.time_at(e.x))
         return "break"
     def pan_event(self,e):
-        if not self.data.count:return
+        if not self.data.count or not hasattr(self,"overview_rect"):return
         self.follow.set(False);self.stop_play();left,right=self.overview_rect
         t=max(0,min(1,(e.x-left)/max(1,right-left)))*self.data.duration
         span=self.end-self.start;self.start,self.end=view_range(self.data.duration,t-span/2,span)
@@ -433,15 +796,21 @@ class LogViewer:
         try:ok,value=self.imports.get_nowait()
         except queue.Empty:pass
         else:
-            self.import_busy=False
+            self.import_busy=False;self.last_sync=0.
             if ok:
-                self.data=value;self.current=False;self.record_ref=None;self.follow.set(False);self.follow_btn.config(state="disabled")
+                self.data,p,member=value
+                self.last_file=(p,member)
+                if self.last_file not in self.external and p.parent!=log_dir():self.external.insert(0,self.last_file)
+                self.refresh_files()
+                self.current=False;self.record_ref=None;self.follow.set(False);self.follow_btn.config(state="disabled")
                 self.new_dataset()
             else:messagebox.showerror("Log import",value,parent=self.win)
         if self.visible and now-self.last_sync>=1:
-            self.last_sync=now;self.refresh_current()
+            self.last_sync=now
+            if self.last_saved!=getattr(self.app,"last_saved_log",None):self.refresh_files()
+            if not self.properties:self.refresh_current()
             status="RECORDING" if self.app.recording else "STOPPED"
-            if not self.import_busy:self.notice.config(text=f"Current logger: {status}  ·  Right-click parameters or graph to choose channels  ·  Click / drag cursor  ·  Wheel zoom  ·  Shift+wheel scroll  ·  Drag overview to pan")
+            if not self.import_busy:self.notice.config(text=f"{status}   /   Click to inspect    ·    Drag to zoom    ·    Double-click to fit    ·    Right-click for properties    ·    Ctrl + drag to pan    ·    Wheel to zoom    ·    Drag navigator to jump")
         if self.playing:
             factor=float(self.speed.get().rstrip("×"))
             self.play_time=min(self.data.duration,self.play_time+(now-self.play_clock)*factor);self.play_clock=now;self.cursor=self.play_time
@@ -449,4 +818,4 @@ class LogViewer:
                 self.start,self.end=view_range(self.data.duration,self.cursor-(self.end-self.start)*.2,self.end-self.start);self.draw()
             else:self.update_cursor()
             if self.play_time>=self.data.duration:self.stop_play()
-        self.timer=self.win.after(100,self.tick)
+        self.timer=self.win.after(33 if self.playing else 100,self.tick)

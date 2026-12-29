@@ -1,6 +1,32 @@
-# DidisTuningSuite 0.7.3
+# DidisTuningSuite 0.7.9
 
 Native Windows x86 Honda calibration workbench and read-only Tactrix Openport 2.0 logger. This is an unsigned bench prerelease. The application and shortcuts use DidisTuningSuite. Legacy executable names, installation directory, settings location and updater contract are retained. See [Thai instructions](README_TH.txt).
+
+Installed Windows users can choose **Settings → Updates → Check now** after saving work and disconnecting the ECU. The standalone Draft ZIP does not check for releases. Use the Windows installer for in-app updates. The installer keeps the existing application directory and user settings.
+
+## Interactive 3D and recorded logs
+
+Click the graph and use the arrow keys to step along the nearest displayed RPM and MAP axes. The keys follow camera rotation in 3D, Split and Stack. Click the table to use the original row and column directions. Steep changes in height do not reverse an arrow key.
+
+Page Up and Page Down adjust the selected range by 0.100 ms for Direct PW and 0.5° for degree-scaled ignition. Raw values and lambda retain their own step. Click a mesh vertex to select it, drag vertically to preview, then release for one undoable edit. Shift-drag inspects vertices. Escape cancels the gesture. Both live and recorded traces use 1 px lines.
+
+Rotation and wheel zoom now share one camera update queue in 3D, Stack and Split. Projected faces, color assignments and canvas items are reused during a gesture. Value edits update the current grid and affected mesh faces in place. Each key changes the model immediately, and pending paints share a Tk idle callback. Changes to the table, axes, display settings or geometry rebuild the mesh. Double-click resets the camera.
+
+Open Logging and use Open CSV or Import ZIP for compatible CSV recordings. To review a simulated run, start and stop recording with R in Demo, then open Current recording. Press R for your own log. Channel chips select traces. The parameter list keeps values for hidden channels. Right-click the chart for Graph Properties, drag to zoom, double-click for the full time span, and drag the blue overview to navigate. Each channel is scaled independently in Auto. Use identical manual limits for a shared numeric scale. The report contains statistics for visible channels in the selected time range. No hardware operations are triggered by viewing logs.
+
+## Choose tuning source
+
+An exact match on F3 or Read Software ID automatically prompts for an explicit source. Cancel preserves the current workspace. **Start from ORI** uses the verified local reference. **Open ECU BIN** compares an independently supplied image and shows differences before **Use ECU BIN** opens it. Read / Compare returns to the separate comparison and isolated bench workflow. No automatic full read or fallback. A failed read discards any stale result. A refusal never triggers another read strategy.
+
+The Tuning workspace uses the selected bytes, labels their provenance and keeps the base file immutable. Only Y330 and Y730 have provisional Ignition A/B and Lambda 1–6 table offsets. They open as indexed raw values. Unmapped profiles or different boot areas open without editable tables. Ctrl+S saves a local .dts.json change list, independent of logging and unable to program the ECU. Open the same source first to restore from File → Open tuning draft. Validate the layout independently for modified firmware.
+
+## ORI / Compare
+
+In **ECU → ORI / Compare**, import the private ORI ZIP or a single original BIN once. F3 loads the full 1 MiB file in the comparison panel from the local Projects archive. It leaves unsaved table edits alone. The software number must resolve to one exact reference. A gearbox hint or boot ID alone cannot select a file. The archive entry must be an Original BIN and match the workshop SHA-256. A known file is a comparison reference and does not certify factory provenance.
+
+**Read Software ID** runs a one-shot identity check on the selected transport and releases the adapter. On Auto scan it first selects a single stable RPM responder. For a known physical address, select it on the main toolbar before opening the panel to check identity without polling live PIDs. **F3** checks the same identity sources before logging. Both use the advertised OBD CALID and request the UDS application Software ID (F181) on physical routes. Functional 7DF uses CALID alone. Complete ASCII Honda program numbers are accepted with or without the two separators. Conflicting or ambiguous IDs block automatic matches. **Save ID JSON** exports identity evidence without a ROM dump. Support for these requests on individual ECUs requires hardware testing.
+
+**Open readback BIN** compares an external full file against RNA Y330, Y710, Y730, Y750, Y820, Y830, Y840 or RB7 Z530. The comparison shows changes across 64 file ranges and exports JSON. Imported BINs are labeled separately. **Read ECU ×2** is the existing experimental isolated-bench reader for Y330 and Z530 only. Stop logging and disconnect first. This opens an independent 11-bit session, checks identity again and stops on refusal, failed checks, cancellation or inconsistent passes. A successful read saves a separate timestamped BIN and JSON in the local workshop/Readbacks folder. No ROM ships in the public app.
 
 ## Honda Auto Scan
 
@@ -46,7 +72,9 @@ Use **R** to start or stop logging, **P** to pause the graph and **Logging > Ope
 - **Devices / Dyno:** read external CSV, align with recorded data using explicit relative time offset + tolerance (no interpolation), convert recorded AFR with operator-provided stoichiometric basis, decode offline classic CAN capture using explicitly verified byte layout, and plot recorded RPM, torque and power. No live device driver, live Dyno or wideband connection, and no CAN transmit. Simulation data is clearly marked, including derived exports.
 - **Projects:** local SQLite project index and SHA-256 content archive; import stock BIN, modified BIN, recording and audit files, browse versions, verify and export separate copies. Back up the local workshop folder yourself.
 - **ECU programming:** inherited exact-stock preflight, experimental J2534 identity/CVN and two-pass read on isolated bench; optional voltage snapshot, bounded read evidence, backup export. Offline file partitions, FF-prefix warning, SUM8-only draft review and external expected checksum-output comparison. Full/changed virtual file readback and rollback rehearsal only; the 16 partitions are linear file ranges, not verified physical flash sectors. SUM8 and CVN are not proof of flash authorization. Actual erase, write, emergency recovery and RAM tuning are locked; none were validated on an ECU.
-- Includes inherited demo profiles RNA-Y330 and RB7-Z530 SD Direct PW (16-bit, 20x20), plus the stock-map demo (8-bit fuel/16-bit ignition). Demo address/scale candidates, not verified map definitions. No real BIN supplied. The new offline axis binding is available, but exact Honda RPM/MAP offsets/scales and SHA-pinned definitions still need independent validation. RAM addresses, physical flash protocol and ECU write/recovery remain unverified and locked.
+- **File → Demo profile → Open TOUT demo** loads an offline RNA Direct PW example. Choose Y330 (default), Y710, Y730, Y750, Y820, Y830 or Y840. **File → Open BIN** recognizes the seven exact locked TOUT demo files by SHA-256 and opens the corresponding simulation. No ROM is bundled and Save BIN stays disabled for these examples.
+- The 29 December 2026 sample archive supplies the same 20×20 table for Low and High cam in all seven profiles. Each copy is independently editable. The selected-cell line identifies 258 logged TOUT medians, 51 interpolated values and 91 P3 model values per table. The log was marked Turbo 0.4. These values are unverified for an NA engine. They are for offline display only. Ignition and Lambda remain synthetic examples.
+- The blank Y330 and RB7-Z530 profiles and the stock-map simulation are still available. RAM and flash writing remain locked.
 
 ## CSV input
 UTF-8 CSV with `elapsed_s` (seconds from recording start, chronological) or supported time/stamp header. Available analysis channels:

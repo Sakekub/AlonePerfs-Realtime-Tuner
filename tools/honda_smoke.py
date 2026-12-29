@@ -65,7 +65,7 @@ with tempfile.TemporaryDirectory() as d,patch.dict(os.environ,{"LOCALAPPDATA":d}
         assert panel.picker.cget("state")=="disabled"
         with patch.object(app,"export_csv") as export:
             panel.export_scan()
-            assert export.call_args.args[1][2][3:]==["18DAF111","AT","37805-RNA-Y330","MT",True]
+            assert export.call_args.args[1][2][3:]==["18DAF111","AT","37805-RNA-Y330","MT",True,"","CALID",""]
         assert "mismatch" in panel.scan_status.cget("text")
         panel.close()
         root.focus_force();root.update()

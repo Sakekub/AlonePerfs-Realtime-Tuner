@@ -1,8 +1,21 @@
 import unittest
-from map_surface import project_surface,highlight_color
+from map_surface import project_surface,highlight_color,screen_step
 import workspace_layout as layout
 
 class SurfaceTests(unittest.TestCase):
+    def test_arrow_directions_follow_camera(self):
+        for yaw in range(-360,361):
+            p=project_surface([2.]*9,3,3,520,430,yaw,46,1.15)["points"]
+            x,y,_=p[1,1]
+            destinations=set()
+            for dr,dc in ((0,1),(0,-1),(-1,0),(1,0)):
+                r,k=screen_step(yaw,dr,dc)
+                u,v,_=p[1+r,1+k]
+                self.assertGreater((u-x)*dc+(v-y)*dr,0,(yaw,dr,dc,r,k))
+                self.assertEqual(screen_step(yaw,-dr,-dc),(-r,-k))
+                destinations.add((r,k))
+            self.assertEqual(len(destinations),4)
+
     def test_flat_and_rotation(self):
         cells=[0.0]*400
         a=project_surface(cells,20,20,660,320);b=project_surface(cells,20,20,660,320,90,50,1.2)

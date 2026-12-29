@@ -3,7 +3,7 @@ import tkinter as tk
 from tkinter import font as tkfont, ttk
 from font_style import SPORT, new_font
 import os, math
-from display_config import fraction,limits,SERIES_BY_KEY
+from display_config import fraction,limits,channel_color
 
 def rounded(c,x1,y1,x2,y2,r,**kw):
     r=min(r,(x2-x1)/2,(y2-y1)/2)
@@ -56,14 +56,15 @@ def blend_color(base,accent,amount):
 
 class ChannelSwitch(tk.Canvas):
     """Native full-card toggle with a clear non-color state and keyboard focus."""
-    def __init__(self,parent,variable,title,detail,color,palette,face=SPORT):
+    def __init__(self,parent,variable,title,detail,color,palette,face=SPORT,*,large=False):
         self.variable=variable;self.title=title;self.detail=detail;self.color=color
         self.bg,self.panel,self.card,self.line,self.fg,self.muted,self.accent,_,_=palette
         self.hovering=False;self.focused=False
-        self.title_font=new_font(10,parent)
-        self.detail_font=new_font(9,parent)
+        self.title_font=new_font(18 if large else 10,parent)
+        self.detail_font=new_font(13 if large else 9,parent)
         self.scale=max(.85,min(2.,float(parent.winfo_fpixels("1p"))/(96/72)))
-        height=max(round(51*self.scale),self.title_font.metrics("linespace")+self.detail_font.metrics("linespace")+16)
+        height=max(round((72 if large else 51)*self.scale),self.title_font.metrics("linespace")+self.detail_font.metrics("linespace")+16)
+        if large:self.scale*=1.5
         super().__init__(parent,bg=parent.cget("bg"),height=height,width=205,highlightthickness=0,bd=0,cursor="hand2",takefocus=True)
         self._trace=self.variable.trace_add("write",self.changed)
         self.bind("<Configure>",lambda e:self.paint())
@@ -247,10 +248,11 @@ class _Metric:
 class RuntimeBoard(tk.Frame):
     """Flat Parameter List or Hybrid RPM + list. Native, retained Canvas items."""
     STYLES=("Parameter List","Hybrid","Custom")
-    def __init__(self,parent,signals,palette,face=SPORT,size=9,scroll_style="Modern.TScrollbar",style="Hybrid",custom_widgets=None):
+    def __init__(self,parent,signals,palette,face=SPORT,size=9,scroll_style="Modern.TScrollbar",style="Hybrid",custom_widgets=None,colors=None):
         from ui_geometry import runtime_layout
         self.geometry_for=runtime_layout
         self.custom_widgets=list(custom_widgets or []);self.custom_items={}
+        self.colors=colors or {}
         self.bg,self.panel,self.card,self.line,self.fg,self.muted,self.accent,self.teal,self.red=palette
         super().__init__(parent,bg=self.panel)
         self.canvas=tk.Canvas(self,bg=self.panel,bd=0,highlightthickness=0)
@@ -259,7 +261,7 @@ class RuntimeBoard(tk.Frame):
         self.scrollbar=ttk.Scrollbar(self,orient="vertical",command=self.canvas.yview,style="Vertical.Modern.TScrollbar")
         self.canvas.configure(yscrollcommand=self.scrollbar.set)
         self.canvas.pack(fill="both",expand=True,padx=(0,9))
-        self.signals=list(signals);self.views={k:_Metric(self,k,self.fg) for k,*_ in signals}
+        self.signals=list(signals);self.views={k:_Metric(self,k,channel_color(self.colors,k)) for k,*_ in signals}
         self.items={};self.fonts={};self.rects={};self.bars={};self.face=SPORT;self.size=size
         self.style=style if style in self.STYLES else "Parameter List"
         self.scale=max(.85,min(2.,float(self.winfo_fpixels("1p"))/1.3333))
@@ -289,17 +291,16 @@ class RuntimeBoard(tk.Frame):
         signals={key:(name,unit,dp) for key,name,unit,dp in self.signals}
         for key,(x,y,ww,hh) in self.rects.items():
             name,unit,dp=signals[key];hero=self.style=="Hybrid" and key=="rpm"
-            color=SERIES_BY_KEY[key][3] if key in SERIES_BY_KEY else self.teal
-            if int(self.panel[1:3],16)>160:color=blend_color(color,self.fg,.5)
+            color=channel_color(self.colors,key)
             if hero:
                 self.rpm_tone=color
                 foundation=blend_color(self.bg,color,.055)
                 rounded(c,x+1,y+1,x+ww-1,y+hh-1,9,fill=foundation,outline=self.line)
                 label_font=self._face(max(8,self.size),True)
-                c.create_text(x+10,y+4,text="ENGINE SPEED",font=label_font,anchor="nw",fill=self.muted,tags=("metric_label",key))
+                c.create_text(x+10,y+4,text="ENGINE SPEED",font=label_font,anchor="nw",fill=color,tags=("metric_label",key))
                 if ww>230*self.scale:c.create_text(x+ww-10,y+4,text="0 – 9k",font=self._face(max(7,self.size-1)),anchor="ne",fill=self.muted)
                 unit_font=self._face(max(8,self.size))
-                unit_id=c.create_text(x+ww-10,y+hh-24,text=unit,anchor="se",font=unit_font,fill=self.muted,tags=("metric_unit",key))
+                unit_id=c.create_text(x+ww-10,y+hh-24,text=unit,anchor="se",font=unit_font,fill=color,tags=("metric_unit",key))
                 val=c.create_text(x+10,y+hh-23,text="",anchor="sw",fill=color,tags=("metric_value",key))
                 c.create_line(x+10,y+hh-13,x+ww-10,y+hh-13,fill=self.line,width=7,capstyle="round")
                 self.bars[key]=c.create_line(x+10,y+hh-13,x+10,y+hh-13,fill=color,width=7,capstyle="round")
@@ -317,9 +318,9 @@ class RuntimeBoard(tk.Frame):
                 label_w=max(10,ww-25-value_w-unit_w)
                 lf=self.fit_font(name,label_w,min(self.size+2,int(hh*.47/self.scale)),7)
                 shown=self.shorten(name,lf,label_w)
-                c.create_text(x+11,y+hh/2,text=shown,anchor="w",font=lf,fill=self.muted,tags=("metric_label",key))
-                unit_id=c.create_text(x+ww-7,y+hh/2,text=unit,anchor="e",font=unit_font,fill=self.muted,tags=("metric_unit",key))
-                val=c.create_text(x+ww-7-unit_w,y+hh/2,text="",anchor="e",fill=self.fg,tags=("metric_value",key))
+                c.create_text(x+11,y+hh/2,text=shown,anchor="w",font=lf,fill=color,tags=("metric_label",key))
+                unit_id=c.create_text(x+ww-7,y+hh/2,text=unit,anchor="e",font=unit_font,fill=color,tags=("metric_unit",key))
+                val=c.create_text(x+ww-7-unit_w,y+hh/2,text="",anchor="e",fill=color,tags=("metric_value",key))
                 self.items[key]=(val,unit_id,unit,False,value_w-3)
             self.update_value(key)
         total=max((y+hh for x,y,ww,hh in self.rects.values()),default=h)
@@ -336,10 +337,10 @@ class RuntimeBoard(tk.Frame):
         for item in self.custom_widgets:
             key=item["key"];kind=item["kind"]
             if key not in definitions or key not in self.rects:continue
-            name,unit,_=definitions[key];x,y,ww,hh=self.rects[key];color=self.teal if key=="rpm" else SERIES_BY_KEY.get(key,(None,None,None,self.teal))[3]
+            name,unit,_=definitions[key];x,y,ww,hh=self.rects[key];color=channel_color(self.colors,key)
             c.create_rectangle(x+1,y+1,x+ww-1,y+hh-1,fill=self.bg,outline=self.line)
             lf=self.fit_font(name,ww-14,self.size,7,True)
-            c.create_text(x+7,y+5,text=self.shorten(name,lf,ww-14),anchor="nw",fill=self.muted,font=lf,tags=("metric_label",key))
+            c.create_text(x+7,y+5,text=self.shorten(name,lf,ww-14),anchor="nw",fill=color,font=lf,tags=("metric_label",key))
             meta={"kind":kind,"color":color,"unit":unit,"shape":None}
             if kind=="Gauge":
                 cx=x+ww/2;cy=y+hh*.56;r=max(8,min((ww-58)/2,hh*.31))
@@ -366,7 +367,7 @@ class RuntimeBoard(tk.Frame):
                 vx,vy,anchor,max_width,size=x+33,y+hh*.58,"w",ww-41,22
             else:
                 vx,vy,anchor,max_width,size=x+ww/2,y+hh*.57,"center",ww-14,17 if kind=="Parameter" else 27
-            meta["value"]=c.create_text(vx,vy,text="",anchor=anchor,fill=self.fg,tags=("metric_value",key))
+            meta["value"]=c.create_text(vx,vy,text="",anchor=anchor,fill=color,tags=("metric_value",key))
             meta["max_width"]=max(12,max_width);meta["font_size"]=max(8,round(size/self.scale));self.custom_items[key]=meta
             self.update_custom(key)
         total=max((y+hh for x,y,ww,hh in self.rects.values()),default=h)
@@ -399,7 +400,7 @@ class RuntimeBoard(tk.Frame):
             ft=self.fit_font(view.text,width,min(32,max(17,int(h*.30/self.scale))),8,True)
             size=int(ft.cget("size"))
             while size>8 and ft.metrics("linespace")>available:size-=1;ft=self._face(size,True)
-            fill=self.rpm_tone if view.text!="—" else self.muted
+            fill=self.rpm_tone
         else:
             ft=self.fit_font(view.text,width,min(16,self.size+5,int(h*.49/self.scale)),7,True)
             fill=view.fg
@@ -408,10 +409,14 @@ class RuntimeBoard(tk.Frame):
             try:f=max(0.,min(1.,float(view.text)/9000))
             except ValueError:f=0.
             self.canvas.coords(self.bars[key],x+10,y+h-13,x+10+max(0,w-20)*f,y+h-13)
+    def set_colors(self,colors):
+        self.colors=colors
+        for k,view in self.views.items():view.fg=channel_color(colors,k)
+        self.paint()
     def configure_signals(self,signals,style,custom_widgets=None):
         if style not in self.STYLES:raise ValueError("Invalid Runtime style")
         self.style=style;self.signals=list(signals);self.custom_widgets=list(custom_widgets or [])
-        self.views={k:self.views.get(k,_Metric(self,k,self.fg)) for k,*_ in signals}
+        self.views={k:self.views.get(k,_Metric(self,k,channel_color(self.colors,k))) for k,*_ in signals}
         self.canvas.yview_moveto(0);self.paint()
     def geometry_ok(self):
         """Bounds and pairwise text non-overlap, including narrow scroll docks."""

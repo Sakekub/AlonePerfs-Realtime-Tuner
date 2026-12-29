@@ -100,8 +100,10 @@ def page_preferences(prefs,name):
     elif name=="Custom":rects=saved
     elif name in PRESETS:rects=normalize(PRESETS[name])
     else:rects=normalize(prefs["workspace_profiles"][name])
+    collapsed=name in ("Fuel","Ignition","Lambda") and prefs.get("family_explorer_collapsed",False)
     return {**prefs,"active_page":name,"workspace":rects,"custom_workspace":saved,
-            "sidebar":True,"telemetry":True,"plot":True,"plot_position":"Bottom","runtime_collapsed":False,"datalog_collapsed":False,"explorer_collapsed":False}
+            "sidebar":True,"telemetry":True,"plot":True,"plot_position":"Bottom",
+            "runtime_collapsed":False,"datalog_collapsed":False,"explorer_collapsed":collapsed}
 
 
 def collapse_explorer(layout):
