@@ -36,6 +36,7 @@ def press(key):
 def open_tab(tab):
     button=app.tabs[tab]
     button.event_generate("<ButtonPress-1>",x=6,y=6)
+    button.event_generate("<ButtonRelease-1>",x=6,y=6)
     pump()
     assert panel.name==tab and panel.window.winfo_viewable()
     assert panel.w>=244 and min(r[2] for r in panel.rows)>=36
@@ -43,8 +44,12 @@ def open_tab(tab):
 
 def click_row(label):
     row=next(r for r in panel.rows if r[3]==label)
+    x,y=40,int(row[1]+row[2]/2)
+    print("Click",panel.name,label,x,y,"enabled",row[7],panel.canvas.winfo_geometry())
     for seq in ("<Motion>","<ButtonPress-1>","<ButtonRelease-1>"):
-        panel.canvas.event_generate(seq,x=40,y=int(row[1]+row[2]/2))
+        panel.canvas.event_generate(seq,x=x,y=y,rootx=panel.canvas.winfo_rootx()+x,rooty=panel.canvas.winfo_rooty()+y)
+        if seq=="<ButtonPress-1>":
+            assert panel.window and panel.active==(panel.rows.index(row) if row[7] else None),(label,panel.name,panel.active)
     pump()
 
 with tempfile.TemporaryDirectory() as d,patch.dict(os.environ,{"LOCALAPPDATA":d}):
@@ -82,7 +87,8 @@ with tempfile.TemporaryDirectory() as d,patch.dict(os.environ,{"LOCALAPPDATA":d}
         press("Escape")
         open_tab("Edit")
         click_row("Map tools")
-        assert panel.window is None and app.editbar.winfo_ismapped()
+        assert panel.window is None and app.map_tools_visible,(panel.name,app.map_tools_visible)
+        assert app.editbar.winfo_ismapped(),(app.editbar.winfo_geometry(),app.canvasbox.winfo_geometry())
         app.toggle_map_tools()
         open_tab("File")
         click_row("Save BIN")

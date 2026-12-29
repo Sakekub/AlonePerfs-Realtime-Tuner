@@ -73,7 +73,9 @@ class MenuPanel:
             win.bind("<ButtonRelease-1>",self.release)
             win.bind("<ButtonPress-3>",lambda e:self.close())
             win.bind("<KeyPress>",self.key)
-            win.bind("<FocusOut>",self.lost_focus)
+            # On X11 pointer focus can leave a submenu just because it shrank.
+            if self.root.tk.call("tk","windowingsystem")!="x11":
+                win.bind("<FocusOut>",self.lost_focus)
             win.bind("<Escape>",lambda e:self.close())
         if self.name:self.tab_color(self.name,False)
         self.name,self.layout=name,layout
@@ -163,9 +165,13 @@ class MenuPanel:
                           fill="#a2bdd3" if enabled else "#627587",tags=tag)
 
     def target(self,e):
-        # Use root coordinates because a local grab redirects outside clicks.
-        x=e.x_root-self.canvas.winfo_rootx()
-        y=e.y_root-self.canvas.winfo_rooty()
+        # Keep in-panel clicks local, including on monitors with different DPI.
+        # A local grab also redirects outside events to the top-level.
+        if e.widget is self.canvas:
+            x,y=e.x,e.y
+        else:
+            x=e.x_root-self.canvas.winfo_rootx()
+            y=e.y_root-self.canvas.winfo_rooty()
         if 0<=x<self.w:
             for n,row in enumerate(self.rows):
                 if row[1]<=y<row[1]+row[2]:return n

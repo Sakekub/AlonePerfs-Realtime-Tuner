@@ -792,8 +792,10 @@ class Desktop:
     def show_map_tools(self,visible):
         self.map_tools_visible=bool(visible)
         if visible:
-            self.editbar.pack(fill="x",padx=8,pady=(2,3))
-            self.selection.pack(anchor="w",padx=10,pady=(0,5))
+            # Reserve space for the controls before the stacked graph gets its
+            # preferred size, even in a short window with Windows scrollbars.
+            self.selection.pack(side="bottom",anchor="w",padx=10,pady=(0,5),before=self.canvasbox)
+            self.editbar.pack(side="bottom",fill="x",padx=8,pady=(2,3),before=self.canvasbox)
         else:
             self.editbar.pack_forget();self.selection.pack_forget()
     def toggle_map_tools(self):
