@@ -1,4 +1,24 @@
-# DidisTuningSuite 0.7.12
+# DidisTuningSuite 0.7.13
+
+## Tuning channels
+
+The runtime selector and Honda Auto Scan start with 12 signals. Choose Fuel, Ignition, Air & temp or Gearbox, or search all tuning groups. Received now shows only live values. Use Advanced for legacy graph channels and Diagnostics for the request inventory, raw bytes, REF controls and exports. Logging shows recorded tuning values first. More reveals other captured columns. Saving a layout does not enable extra CAN traffic.
+
+Supported scaled log inputs include injector pulse width (TOUT), injector duty, knock retard and count, Lambda target, MAP and MAF sensor voltages, accelerator pedal position, VTC actual and target angles, gauge fuel pressure, gear, input and output shaft speeds, lock-up and VTEC active. The CSV reader recognizes named Honda H.2610, H.2611, H.2612 and H.2662 columns. It prefers a populated Honda column to a duplicate generic signal and leaves gaps in that source intact. VTEC solenoid command and pressure switch remain separate from VTEC active. Knock control and retard remain separate. Commanded equivalence ratio is distinct from Honda Lambda target.
+
+When RPM and TOUT are available without direct duty, Duty (est.) assumes one injection per 720 degrees and uses RPM × PW in ms / 1200. The estimate has its own key. It is unsuitable for split injection. Missing channels stay empty.
+
+### Optional Honda channel file
+
+Under ECU > Honda Auto Scan / Channels > Diagnostics, load a reviewed local JSON definition while disconnected. It lasts for this application session. A file never enables new requests. Enable the matching REF separately. No vehicle-specific offsets are supplied for the added channels. Validate the exact software, route, decoding and units against HDS before use.
+
+Use schema `didis-honda-channels-v1`, exact `software_id` in the 37805-XXX-XXXX format, uppercase eight-digit `tx`, nonempty `evidence`, and a `signals` object keyed by a supported field in `honda_channels.PROFILE_KEYS`. Each field specifies an existing REF `request` ID, zero-based `offset` within the DID data after the service and DID, `size` (1, 2 or 4 bytes), `endian` (big or little), `factor`, `bias` and the exact `unit` in `tuning_channels.EXTRA`. Optional `signed` defaults to false. Optional `invalid` is a list of unsigned raw sentinels. Switches require a single-bit `mask`, unsigned data, unit 0/1, factor 1 and bias 0. Incomplete samples or invalid codes yield no value.
+
+## Time-linked tuning views
+
+**Fuel Log** pairs the split table and surface with RPM, absolute MAP, Lambda and AFR. **Ignition Log** shows RPM, absolute MAP and ignition timing. Both keep the same recorded sample when changing tabs or cams. Click or drag in a plot, step with the wheel or arrow keys, zoom with Ctrl + wheel, or choose Live to resume. The trace highlights the nearest in-range RPM and MAP breakpoints. Editing still operates on the separate selection.
+
+Missing channels display a dash. A raw BIN needs reviewed axes from **Link axes** before tracing. The display binding applies to the open table only and makes no changes to the file. See [axis definition](AXIS_DEFINITION.md). Closing the BIN shows the application logo and ECU status.
 
 Native Windows x86 Honda calibration workbench and read-only Tactrix Openport 2.0 logger. This is an unsigned bench prerelease. The application and shortcuts use DidisTuningSuite. Legacy executable names, installation directory, settings location and updater contract are retained. See [Thai instructions](README_TH.txt).
 
@@ -58,9 +78,9 @@ The workshop maps the following 29-bit diagnostic paths to controller variants. 
 
 * Auto checks all three paths at 500 kbit/s. Two valid RPM responses, including zero RPM, are required on a single path. Multiple responsive 29-bit paths leave the selection unresolved. Inspect **Scan CSV** or choose one path explicitly. The 7E0 fallback provides engine data without a transmission label. No VIN or ECU write services are requested.
 * The result describes the responding controller. If swapped software also changes the diagnostic address, or the gearbox is physically converted, the observed path alone cannot establish the mechanical transmission. The displayed path is independent of CALID. A conflicting known software hint is marked **SW mismatch**.
-* The session follows Mode 01 capability pages through 40 hex at most, polls only 16 curated service IDs (17 decoded channels) when supported and keeps the verified RPM probe. Generic and unmapped PID polling has been removed. Previously configured channels outside this set are filtered out.
+* The session follows Mode 01 capability pages through 40 hex at most, keeps the verified RPM probe and uses a list of 19 supported Mode 01 PIDs (at most 18 in a session). Gauge fuel pressure 010A and pedal D 0149 depend on ECU support. If both wideband formats are advertised the logger uses 0134, with 0124 for ECUs that advertise only the voltage format.
 * When Mode 09 advertises InfoType 04, the scan reads the CALID list. Unknown, malformed or conflicting IDs give no software hint. Exact RNA-Y330 (MT) and RNA-Y730 (AT) associations are workshop reports. RB7-Z530 is recognized without a transmission claim. The 5AA-A07 and 5AA-A58 examples are from [Honda's US Civic software table, page 5](https://static.nhtsa.gov/odi/tsbs/2019/MC-10154474-0001.pdf).
-* The 37 Honda reference channels remain optional. **Engine REF** follows the responding path. Previous model-based selections are retired. Use **Save REF** to enable optional reads after comparing with HDS. DA1D requires explicit selection of the AT path. Reference scaling has not been checked on physical RNA/RB7 vehicles.
+* The 37 Honda reference channels remain optional. **Diagnostics > Engine REF** follows the responding path. Previous model-based selections are retired. Use **Save REF** to enable optional reads after comparing with HDS. DA1D requires explicit selection of the AT path. Reference scaling has not been checked on physical RNA/RB7 vehicles.
 
 ## Workspaces
 
@@ -95,7 +115,7 @@ Use **R** to start or stop logging, **P** to pause the graph and **Logging > Ope
 ## CSV input
 UTF-8 CSV with `elapsed_s` (seconds from recording start, chronological) or supported time/stamp header. Available analysis channels:
 `rpm,map,tps,lambda,lambda_target,knock,afr,injector_pw,injector_duty,fuel_pressure,oil_pressure,oil_temp,egt,ethanol,torque_nm,power_kw,power_hp,dyno_rpm`.
-MAP/pressure in kPa absolute (verify source), angles in degrees, TPS/ethanol/duty in percent, temperatures in Celsius, PW in ms, torque in Nm. Import the correct signal units beforehand. A source label of `simulation` denotes artificial data. No target Lambda means no mixture suggestion. Align external and base logs by their respective recording-start times plus an explicit external offset in seconds; unmatched points remain missing. Offline CAN capture: `elapsed_s,can_id,data_hex`; ID is hexadecimal, bytes contain a classic CAN frame. Do not invent decoder definitions.
+MAP in kPa absolute, OBD fuel pressure in kPa gauge (verify source), angles in degrees, TPS/ethanol/duty in percent, temperatures in Celsius, PW in ms, torque in Nm. Import the correct signal units beforehand. A source label of `simulation` denotes artificial data. No target Lambda means no mixture suggestion. Align external and base logs by their respective recording-start times plus an explicit external offset in seconds; unmatched points remain missing. Offline CAN capture: `elapsed_s,can_id,data_hex`; ID is hexadecimal, bytes contain a classic CAN frame. Do not invent decoder definitions.
 
 ## Validation
 

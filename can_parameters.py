@@ -103,7 +103,7 @@ std(0x42,2,"battery_v","ECU supply voltage","V",3,0,20,"Electrical",linear(n=2,m
 std(0x43,2,"abs_load","Absolute load","%",1,0,25700,"Air",linear(n=2,m=100/255),.5)
 std(0x44,2,"cmd_equiv","Commanded equivalence ratio","ratio",3,0,2,"Fuel",linear(n=2,m=1/32768),.35)
 std(0x46,1,"ambient","Ambient temperature","°C",0,-40,215,"Temperature",temp(),3)
-for pid,key,label in ((0x45,"rel_tps","Relative throttle"),(0x47,"tps_b","Throttle B"),(0x48,"tps_c","Throttle C"),(0x49,"app_d","Accelerator D"),(0x4A,"app_e","Accelerator E"),(0x4B,"app_f","Accelerator F"),(0x4C,"tac","Commanded throttle"),(0x5A,"rel_app","Relative pedal")):
+for pid,key,label in ((0x45,"rel_tps","Relative throttle"),(0x47,"tps_b","Throttle B"),(0x48,"tps_c","Throttle C"),(0x49,"app_d","Accelerator pedal"),(0x4A,"app_e","Accelerator E"),(0x4B,"app_f","Accelerator F"),(0x4C,"tac","Commanded throttle"),(0x5A,"rel_app","Relative pedal")):
     std(pid,1,key,label,"%",1,0,100,"Air",pct(),.45)
 for pid,key,label in ((0x4D,"mil_time","Run time with MIL"),(0x4E,"time_clear","Time since clear")):
     std(pid,2,key,label,"min",0,0,65535,"Diagnostics",linear(n=2),5)
@@ -116,7 +116,7 @@ std(0x61,1,"driver_torque_pct","Driver demand torque","%",0,-125,130,"Engine",li
 std(0x62,1,"actual_torque_pct","Actual engine torque","%",0,-125,130,"Engine",linear(c=-125),.6)
 std(0x63,2,"ref_torque","Reference torque","Nm",0,0,65535,"Engine",linear(n=2),3)
 # Retain only the engine channels used for Honda tuning. No generic raw polling.
-CORE_PIDS=frozenset((0x03,0x04,0x05,0x06,0x07,0x0B,0x0C,0x0D,0x0E,0x0F,0x10,0x11,0x33,0x34,0x42,0x44))
+CORE_PIDS=frozenset((0x03,0x04,0x05,0x06,0x07,0x0A,0x0B,0x0C,0x0D,0x0E,0x0F,0x10,0x11,0x24,0x33,0x34,0x42,0x44,0x49))
 # Pre-0.7 CSVs can still be read without exposing these requests on the bus.
 ARCHIVED_FIELDS={f.key:f for pid,q in STANDARD.items() if pid not in CORE_PIDS for f in q.fields}
 STANDARD={pid:q for pid,q in STANDARD.items() if pid in CORE_PIDS}

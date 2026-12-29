@@ -25,16 +25,23 @@ try:
     assert app.transport.get()=="auto" and "Auto scan" in w.picker.cget("text")
     app.transport.set("can29_0e");assert "18DA0EF1 (CVT)" in w.picker.cget("text")
     app.transport.set("auto")
-    w.mode.set("Honda core");pump();assert len(w.tree.get_children())==17
-    w.mode.set("Honda reference");pump();assert len(w.tree.get_children())==37
+    assert len(w.tree.get_children())==12 and not w.controls.winfo_ismapped()
+    assert not w.profile_btn.winfo_ismapped()
+    w.search.set("MAP sensor voltage");pump();assert w.tree.get_children()==("map_voltage",)
+    w.search.set("VTEC");pump()
+    assert set(w.tree.get_children())=={"vtec_solenoid","vtec_pressure","vtec_active"}
+    w.search.set("")
+    w.mode.set("OBD2 PIDs");pump();assert len(w.tree.get_children())==21 and w.controls.winfo_ismapped()
+    assert w.profile_btn.winfo_ismapped()
+    w.mode.set("Honda REF");pump();assert len(w.tree.get_children())==37
     w.search.set("knock");pump();assert len(w.tree.get_children())==3
     w.search.set("");pump()
     capture(w.win,"AlonePerfs_Honda_CAN_Parameter_Catalog.png")
     w.close();pump()
     g=GraphGroupEditor(app);g.fill(1);pump()
-    g.picker.filter.set("All");g.picker.search.set("battery");pump();assert "battery_v" in g.switches
+    g.picker.filter.set("Tuning");g.picker.search.set("battery");pump();assert "battery_v" in g.switches
     g.switches["battery_v"].invoke();pump()
-    g.picker.filter.set("Honda reference");g.picker.search.set("knock");pump();assert len(g.switches)==3
+    g.picker.filter.set("Advanced");g.picker.search.set("knock");pump();assert len(g.switches)==3
     g.switches["h_fd_da11_knock_control"].invoke();pump()
     capture(g.win,"AlonePerfs_Honda_CAN_Graph_Channels.png")
     g.apply();pump();assert "battery_v" in app.prefs["graph_groups"][1]["channels"]

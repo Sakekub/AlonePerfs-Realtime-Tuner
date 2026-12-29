@@ -3,7 +3,7 @@ import tkinter as tk
 import math
 from modern_ui import RuntimeBoard, blend_color
 from font_style import font_spec,table_spec
-from display_config import SERIES_BY_KEY,channel_color
+from display_config import SERIES_BY_KEY,channel_color,limits
 import workspace_layout as layout
 
 class PageStrip(tk.Frame):
@@ -17,7 +17,7 @@ class PageStrip(tk.Frame):
     def sync(self):
         names=layout.page_names(self.app.prefs)
         active=self.app.prefs["active_page"]
-        keys=[n for n in ("Fuel","Ignition","Lambda","Logging") if n in names]
+        keys=[n for n in layout.TABS if n in names]
         state=(tuple(keys),active)
         if state==self.state:return
         self.state=state
@@ -29,7 +29,7 @@ class PageStrip(tk.Frame):
             tile.pack(side="left",fill="y",padx=1)
             bar=tk.Frame(tile,bg=color if active==name else fill,height=3)
             bar.pack(side="bottom",fill="x")
-            label=tk.Label(tile,text=name.upper(),font=font_spec(12),bg=fill,fg=color,bd=0,padx=15,pady=8)
+            label=tk.Label(tile,text=name.upper(),font=font_spec(11 if len(keys)>4 else 12),bg=fill,fg=color,bd=0,padx=7 if len(keys)>4 else 15,pady=8)
             label.pack(fill="both",expand=True)
             def open_page(e,page=name):
                 if self.app.prefs["active_page"]!=page:self.app.switch_workspace(page)
@@ -105,9 +105,7 @@ class Instruments(RuntimeBoard):
         c.coords(val,center,y+hh*.54)
         c.coords(uid,center+font.measure(text)*.5+5,y+hh*.62)
         try:
-            from display_config import ALL_FIELDS
-            field=ALL_FIELDS.get(key)
-            lo,hi=(field.low,field.high) if field and field.high>field.low else (0,SERIES_BY_KEY.get(key,("","",1,""))[2])
+            lo,hi=limits(key) or (0,1)
             f=max(0,min(1,(float(text)-lo)/(hi-lo)))
         except (ValueError,TypeError):f=1 if text=="CLOSED" else 0
         c.coords(line,a,z,a+(b-a)*f,z)

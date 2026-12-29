@@ -5,6 +5,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 from display_config import METRIC_BY_KEY, SERIES_BY_KEY, channel_color
 from display_editor import Designer
+from tuning_channels import TUNING_KEYS
 from font_style import font_spec, table_spec
 from log_model import CHANNELS, pixel_runs
 from modern_ui import FlatButton, rounded
@@ -30,7 +31,7 @@ class ChannelColors(Designer):
         if app.prefs["graph_mode"]=="Groups":
             for group in app.prefs["graph_groups"]:keys.extend(group["channels"])
         else:keys.extend(k for k in SERIES_BY_KEY if k in app.plot_keys)
-        self.keys=list(dict.fromkeys([*keys,*METRIC_BY_KEY,*CHANNELS]))
+        self.keys=list(dict.fromkeys([*keys,*TUNING_KEYS,*self.pending,*([key] if key in CHANNELS or key in METRIC_BY_KEY else [])]))
         self.key=key if key in self.keys else self.keys[0]
         self.gold=app.runtime_options.gold
         def row():

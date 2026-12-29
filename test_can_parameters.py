@@ -19,8 +19,8 @@ class CanCatalogTests(unittest.TestCase):
         calls=[]
         self.assertEqual(discover(lambda p,n:(calls.append(p),None)[1]),(set(),{}));self.assertEqual(calls,[0])
     def test_all_catalog_keys_reachable(self):
-        self.assertEqual(len(ALL_FIELDS),54)
-        self.assertEqual(len(STANDARD),16)
+        self.assertEqual(len(ALL_FIELDS),58)
+        self.assertEqual(len(STANDARD),19)
         self.assertTrue(set(ALL_FIELDS)<=set(METRIC_BY_KEY))
         self.assertTrue(set(ALL_FIELDS)-{"loop"}<=set(SERIES_BY_KEY))
         self.assertAlmostEqual(fraction("o2_eq_i_1",1),.5)

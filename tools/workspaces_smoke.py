@@ -58,13 +58,15 @@ try:
     app.refresh_layout_menu()
     menu=app.layout_menu
     names=[menu.entrycget(i,"label") for i in range(menu.index("end")+1) if menu.type(i)=="radiobutton"]
-    assert names==["Tuning","Ignition","Dyno","Wide map","Full table"],names
+    assert names==["Tuning","Ignition","Fuel Log","Ignition Log","Dyno","Wide map","Full table"],names
     with patch.object(app,"_menu") as factory:
         app.workspace_dropdown()
         items=[item.kwargs["label"] for item in factory.return_value.add_command.call_args_list]
         assert set(items)==set(names)
-    press("bracketright");assert app.prefs["active_page"]=="Dyno"
-    press("bracketleft");assert app.prefs["active_page"]=="Ignition"
+    for name in ("Fuel Log","Ignition Log","Dyno"):
+        press("bracketright");assert app.prefs["active_page"]==name
+    for name in ("Ignition Log","Fuel Log","Ignition"):
+        press("bracketleft");assert app.prefs["active_page"]==name
     app.open_log_viewer();pump()
     assert app.prefs["active_page"]=="Logging"
     app.back_to_tune();pump()

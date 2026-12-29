@@ -1,7 +1,12 @@
 """Native CAN catalog / live inventory. Reference profiles require explicit opt-in."""
 from font_style import font_spec, table_spec
 import tkinter as tk
-from tkinter import ttk,messagebox
+from tkinter import ttk,messagebox,filedialog
+import json
+from pathlib import Path
+from display_config import METRIC_BY_KEY
+from honda_channels import validate_profile
+from tuning_channels import GROUPS, TUNING_KEYS, SOURCES, SEARCH_NAMES, EXTRA, source_hint, display_sample
 import time,csv
 from can_parameters import STANDARD,HONDA,ALL_FIELDS,PROFILES,profile_list
 from display_editor import Designer
@@ -37,6 +42,7 @@ class CanParameterWindow(Designer):
             self.probe_labels[key].pack(side="right",padx=10)
         controls=self.frame(self.win);controls.pack(fill="x",padx=12,pady=(0,7))
         palette=(self.bg,self.panel,self.card,self.line,self.fg,self.muted,self.accent,self.teal,self.red)
+        self.controls=controls
         self.aux={p:tk.BooleanVar(value=p in app.prefs["honda_profiles"]) for p in ("at_da1d","fuel_da60")}
         self.auto_ref=tk.BooleanVar(value=app.prefs.get("engine_ref_auto",False))
         entries=[("Engine REF","Match detected address",self.auto_ref),
@@ -49,14 +55,21 @@ class CanParameterWindow(Designer):
         self.save_btn=self.btn(controls,"Save REF",self.save)
         self.save_btn.grid(row=0,column=3,padx=6)
         bar=self.frame(self.win);bar.pack(fill="x",padx=12,pady=(0,6))
-        self.search=tk.StringVar();self.mode=tk.StringVar(value="Received" if app.phase=="live" else "Honda core")
-        self.label(bar,"Search",9,self.muted).pack(side="left",padx=(0,6));self.entry(bar,self.search).pack(side="left",fill="x",expand=True,ipady=6,padx=(0,6))
-        ttk.Combobox(bar,values=("All","Received","Honda core","Honda reference"),textvariable=self.mode,state="readonly",width=19).pack(side="left",padx=4)
+        self.search=tk.StringVar();self.mode=tk.StringVar(value="Received" if app.phase=="live" else "Tuning")
+        self.label(bar,"Search",10,self.muted).pack(side="left",padx=(0,6));self.entry(bar,self.search).pack(side="left",fill="x",expand=True,ipady=6,padx=(0,6))
+        ttk.Combobox(bar,values=(*GROUPS,"Received","All signals","OBD2 PIDs","Honda REF","Diagnostics"),textvariable=self.mode,state="readonly",width=19).pack(side="left",padx=4)
         self.summary=self.label(bar,"",10,self.teal);self.summary.pack(side="right",padx=8)
         bottom=self.frame(self.win);bottom.pack(side="bottom",fill="x",padx=12,pady=10)
         self.btn(bottom,"Close",self.close,True).pack(side="right");self.btn(bottom,"Export inventory CSV",self.export).pack(side="right",padx=8)
         self.btn(bottom,"Scan CSV",self.export_scan).pack(side="right",padx=4)
-        self.label(bottom,"Gearbox by CAN address   /   REF channels require HDS comparison",9,self.muted).pack(side="left")
+        self.advanced=self.btn(bottom,"Diagnostics",self.toggle_details)
+        self.advanced.pack(side="left",padx=(0,7))
+        self.profile_btn=self.btn(bottom,"Channel profile…",self.load_profile)
+        self.note=self.label(bottom,"",10,self.muted)
+        self.note.pack(side="left")
+        self.bar=bar
+        self.detail_open=None
+
         table=self.frame(self.win);table.pack(fill="both",expand=True,padx=12)
         style=ttk.Style(self.win);style.configure("CanCatalog.Treeview",background=self.card,fieldbackground=self.card,foreground=self.fg,rowheight=25,font=table_spec(9),borderwidth=0,relief="flat",lightcolor=self.panel,darkcolor=self.panel,bordercolor=self.panel);style.configure("CanCatalog.Treeview.Heading",background=self.panel,foreground=self.fg,font=font_spec(9),relief="flat",borderwidth=0,lightcolor=self.panel,darkcolor=self.panel,bordercolor=self.panel);style.map("CanCatalog.Treeview",background=[("selected",self.accent)],foreground=[("selected","#ffffff")])
         columns=("request","parameter","unit","value","hz","status","raw")
@@ -70,6 +83,32 @@ class CanParameterWindow(Designer):
         self.rows=[];self.after_id=None;self.search.trace_add("write",lambda *a:self.refresh());self.mode.trace_add("write",lambda *a:self.refresh())
         bind_f3(self.win,self.scan)
         self.tick()
+    def toggle_details(self):
+        self.search.set("")
+        self.mode.set("Tuning" if self.detail_open else "Diagnostics")
+
+    def load_profile(self):
+        session=self.app.session
+        if session.snapshot()["phase"] in ("live","connecting","stopping"):return
+        if session.channel_profile:
+            if ask_dark(self.win,"Channel profile","Remove this session's local definition?","Remove","No ECU changes."):
+                session.channel_profile=None
+                self.refresh()
+            return
+        file=filedialog.askopenfilename(parent=self.win,title="Reviewed Honda channel definition",filetypes=[("Channel profile","*.json")])
+        if not file:return
+        try:
+            path=Path(file)
+            if path.stat().st_size>65536:raise ValueError("Definition is too large.")
+            definition=json.loads(path.read_text(encoding="utf-8-sig"))
+            validate_profile(definition)
+        except (OSError,ValueError,TypeError,OverflowError,RecursionError) as exc:
+            return self.warning(str(exc))
+        prompt=f'{definition["software_id"]}  /  {definition["tx"]}  /  {len(definition["signals"])} signals'
+        if ask_dark(self.win,"Use reviewed channel profile?",prompt,"Load for session","Uses enabled REF responses only. Verify units with HDS."):
+            session.channel_profile=definition
+            self.refresh()
+
     def scan(self):
         app=self.app
         if app.phase=="stopping":return
@@ -132,15 +171,58 @@ class CanParameterWindow(Designer):
                 if status in ("Received","Reference / received") and live and val is None:status="No current value"
                 disp="—" if val is None else val if isinstance(val,str) else f"{val:.{f.dp}f}"
                 entries.append((f.key,qid,f.label,f.unit,disp,f"{rates.get(f.key,0):.1f}" if f.key in rates else "—",status,info.get("raw",""),q.service==0x22))
+        # Preserve raw inventory exports and show one value per signal by default.
+        for qid,info in inventory.items():
+            for key in info["fields"]:
+                if key not in EXTRA:continue
+                _,title,unit,dp=METRIC_BY_KEY[key]
+                value=values.get(key)
+                entries.append((key,qid,title,unit,"—" if value is None else f"{value:.{dp}f}",
+                                f"{rates[key]:.1f}" if key in rates else "—",
+                                "Profile / received" if value is not None else "Profile / no value",info.get("raw",""),True))
         self.rows=entries
         term=self.search.get().lower().strip();mode=self.mode.get()
+        raw=mode in ("OBD2 PIDs","Honda REF","Diagnostics","Honda core","Honda reference")
+        if self.detail_open!=raw:
+            self.detail_open=raw
+            if raw:
+                self.controls.pack(fill="x",padx=12,pady=(0,7),before=self.bar)
+                self.profile_btn.pack(side="left",padx=(0,7),before=self.note)
+            else:
+                self.controls.pack_forget()
+                self.profile_btn.pack_forget()
+            self.advanced.config(text="Back to tuning" if raw else "Diagnostics")
+            self.tree.configure(displaycolumns=("request","parameter","unit","value","hz","status","raw") if raw else ("parameter","value","unit","hz","status"))
+            self.tree.column("parameter",width=250 if raw else 320,stretch=True)
+            self.tree.column("status",width=155 if raw else 230,stretch=not raw)
+        self.profile_btn.config(state="disabled" if busy else "normal",text="Remove profile" if app.session.channel_profile else "Channel profile…")
+        profile=app.session.channel_profile
+        note=s.get("channel_status","") if live else (profile["software_id"] if profile else "")
+        self.note.configure(text=note or ("REF requires HDS comparison" if raw else "REF = verify with HDS   /   est. = calculated"))
         visible=[]
-        for row in entries:
-            key,req,name,unit,value,hz,status,raw,ref=row
-            if mode=="Received" and value=="—" and not raw:continue
-            if mode=="Honda core" and ref or mode=="Honda reference" and not ref:continue
-            if term and not all(x in " ".join(map(str,row)).lower() for x in term.split()):continue
-            visible.append(row)
+        if raw:
+            for row in entries:
+                if mode in ("Honda core","OBD2 PIDs") and row[-1] or mode in ("Honda reference","Honda REF") and not row[-1]:continue
+                visible.append(row)
+        else:
+            signals=display_sample(values)
+            by_key={row[0]:row for row in entries}
+            keys=GROUPS[mode] if mode in GROUPS and not term else TUNING_KEYS
+            for k in keys:
+                value=signals.get(k)
+                if mode=="Received" and value is None:continue
+                _,name,unit,dp=METRIC_BY_KEY[k]
+                candidates=[by_key[src] for src in (k,*SOURCES.get(k,())) if src in by_key]
+                row=next((r for r in candidates if r[0] in values),None)
+                if not row:row=next((r for r in candidates if r[1] in inventory),None)
+                if not row and k not in SOURCES and candidates:row=candidates[0]
+                display="—" if value is None else value if isinstance(value,str) else f"{value:.{dp}f}"
+                source=source_hint(k)
+                state=source
+                if row and live:state=("REF" if row[-1] else "OBD2")+"  /  "+("Received" if value is not None else row[6])
+                if k=="injector_duty_est":state="Calculated  /  1 pulse per 720°"
+                visible.append((k,row[1] if row else "",name,unit,display,row[5] if row else "—",state,"",bool(row and row[-1])))
+        if term:visible=[row for row in visible if all(t in " ".join((*row[:6],SEARCH_NAMES.get(row[0],""))).lower() for t in term.split())]
         desired=[r[0] for r in visible]
         if list(self.tree.get_children())!=desired:
             existing=self.tree.get_children();self.tree.delete(*existing)
@@ -149,7 +231,7 @@ class CanParameterWindow(Designer):
             v=(req,name,unit,value,hz,status,raw)
             tag="ref" if ref else "received" if value!="—" else "unknown"
             if tuple(self.tree.item(k,"values"))!=tuple(map(str,v)):self.tree.item(k,values=v,tags=(tag,))
-        self.summary.config(text=f"{sum(v!='—' for _,_,_,_,v,*_ in entries)} live / {len(entries)} catalog")
+        self.summary.config(text=f"{sum(v!='—' for _,_,_,_,v,*_ in visible)} live / {len(visible)} shown")
         self.save_btn.config(state="disabled" if app.phase in ("live","connecting","stopping") else "normal")
     def export_scan(self):
         s=self.app.session.snapshot()

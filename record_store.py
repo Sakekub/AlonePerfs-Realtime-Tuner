@@ -14,6 +14,7 @@ def rows(records):
     keys=["stamp","source","rpm","map","map_raw","tps","ign","stft","ltft","ect","iat","maf","speed","load","loop"]
     observed={k for row in records for k in row}
     keys.extend(k for k,_,_,_ in METRICS if k not in keys and k in observed)
+    keys.extend(k for k in ("lambda","afr") if k in observed and k not in keys)
     keys.extend(k for k in ("sample_request","sample_fields","response_raw") if k in observed)
     origin=records[0]["_t"]
     yield keys+["elapsed_s"]

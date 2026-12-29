@@ -58,13 +58,16 @@ def run(reopen=False):
         pump()
         assert len({w.winfo_x() for w in switches()})==1
         assert panel.picker.canvas.yview()[1]<1
-        combo.set("Honda reference")
+        panel.picker.tab_buttons["Ignition"].invoke()
+        assert len(switches())==10
+        assert combo.get()=="By group"
         panel.picker.search.set("VTEC")
         pump()
         assert switches() and all("VTEC" in w.title for w in switches())
         panel.picker.search.set("")
         win.geometry("1120x860+0+0")
         combo.set("Selected")
+        combo.event_generate("<<ComboboxSelected>>")
         pump()
         assert len(switches())==8 and len({w.winfo_x() for w in switches()})==2
         switches()[0].event_generate("<Button-1>",x=20,y=10)

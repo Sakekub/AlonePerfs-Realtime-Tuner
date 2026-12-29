@@ -7,7 +7,8 @@ from font_style import font_spec,table_spec
 from modern_ui import FlatButton
 from settings_ui import Switch
 
-HINTS={"Tuning":"Calibration and live values","Datalog":"Graph above the map",
+HINTS={"Fuel Log":"RPM, MAP, Lambda and AFR","Ignition Log":"RPM, MAP and ignition timing",
+       "Tuning":"Calibration and live values","Datalog":"Graph above the map",
        "Fuel":"Low and high cam","Ignition":"Low and high cam","Lambda":"Target tables",
        "Logging":"Recording and CSV review","Dyno":"Graph beside the map",
        "Wide map":"Wide table with live values","Full table":"Map only","Custom":"Edited layout"}

@@ -1,23 +1,31 @@
 """Saved recorded-log layouts. All scaling affects the drawing only."""
 from log_model import CHANNELS
+from tuning_channels import TUNING_KEYS, channel_key
 
 NAMES={"rpm":"RPM","speed":"SPEED","tps":"TPS","load":"LOAD","map":"MAP","ign":"TIMING",
        "ect":"COOLANT","iat":"IAT","maf":"AIRFLOW","stft":"STFT","ltft":"LTFT","battery_v":"VOLT",
        "injector_pw":"Injector Pulse (TOUT)","injector_duty":"Injector Duty","lambda":"LAMBDA",
-       "lambda_target":"Target Lambda","maf_voltage":"MAF Voltage (AFM)","afr":"AFR"}
+       "lambda_target":"Target Lambda","maf_voltage":"MAF Voltage","afr":"AFR",
+       "app_d":"APP","gear":"Gear","knock":"Knock Retard","knock_count":"Knock Count",
+       "injector_duty_est":"Duty (est.)","map_voltage":"MAP Voltage","vtec_solenoid":"VTEC Cmd",
+       "vtc_actual":"VTC Actual","vtc_target":"VTC Target","vtec_active":"VTEC Active",
+       "trans_input":"Input RPM","trans_output":"Output RPM","lockup":"Lock-up","atf_temp":"ATF Temp"}
 COLORS={"rpm":"#ff891d","speed":"#77bded","tps":"#40f572","ign":"#ff5858","iat":"#e3df48",
         "map":"#bc91ff","injector_pw":"#65ff9a","lambda":"#ff6f9e","lambda_target":"#ff8eef",
         "maf_voltage":"#bc61ff","maf":"#b576fa","stft":"#63cde9","ect":"#ffa15e"}
-DEFAULT=(("rpm","map"),("injector_pw",),("ign",),("tps","iat"),("lambda","lambda_target"),("maf_voltage",),
+DEFAULT=(("rpm","map"),("injector_pw",),("ign","knock"),("tps","iat"),("lambda","lambda_target"),("maf_voltage",),
          ("maf",),("ect",),("stft","ltft"),("speed",),("battery_v",),("load",))
 
 def group(keys=()):
     return dict(keys=list(keys),size=1.,ranges={})
 
 def auto_layout(available):
-    chosen=[group(k for k in pair if k in available) for pair in DEFAULT]
+    available=tuple(available)
+    chosen=[group(src for k in pair if (src:=channel_key(available,k))) for pair in DEFAULT]
     chosen=[g for g in chosen if g["keys"]][:6]
-    return chosen or [group([k]) for k in list(available)[:6]]
+    if chosen:return chosen
+    clean=[src for k in TUNING_KEYS if (src:=channel_key(available,k))]
+    return [group([k]) for k in (clean or available)[:6]]
 
 def normalize_groups(rows,allowed=CHANNELS):
     result=[]

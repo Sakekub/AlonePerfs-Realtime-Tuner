@@ -71,7 +71,7 @@ def verify(restart=False):
             app.set_graph_mode(mode);pump()
             token="g0:rpm" if mode=="Groups" else "rpm"
             assert app.plot.itemcget(r.pool[token][0],"fill")==blue
-            if mode=="Stacked":assert app.plot.itemcget(r.readouts["rpm"],"fill")==blue
+            if mode=="Stacked":assert all(app.plot.itemcget(item,"fill")==blue for item in r.readouts["rpm"])
             if mode=="Overlay":assert app.plot_legend.winfo_children()[0].cget("fg")==blue
         for style in ("Parameter List","Custom","Hybrid"):
             app.configure_runtime(app.prefs["telemetry_signals"],style)
@@ -85,7 +85,7 @@ def verify(restart=False):
         v=app.log_viewer
         assert v.cards["rpm"].cget("fg")==blue
         assert v.parameter_labels["rpm"].cget("fg")==blue
-        assert v.canvas.itemcget(v.cursor_labels["rpm"],"fill")==blue
+        assert v.value_canvas.itemcget(v.cursor_labels["rpm"],"fill")==blue
         d=app.open_channel_colors("rpm");pump()
         d.reset()
         d.win.destroy()

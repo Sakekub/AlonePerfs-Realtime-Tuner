@@ -2,6 +2,7 @@
 from copy import deepcopy
 from math import isfinite
 from can_parameters import ALL_FIELDS
+from tuning_channels import EXTRA
 
 DEFAULT_CHANNEL_COLOR="#ffffff"
 TRACE_WIDTH=1
@@ -25,6 +26,9 @@ for k,f in ALL_FIELDS.items():
     if not any(m[0]==k for m in METRICS):
         METRICS.append((k,f.label,f.unit,f.dp))
         SERIES.append((k,f.label,max(abs(f.low),abs(f.high)),f.color))
+for k,(title,unit,dp,low,high,color) in EXTRA.items():
+    METRICS.append((k,title,unit,dp))
+    SERIES.append((k,title,max(abs(low),abs(high)),color))
 METRIC_BY_KEY={m[0]:m for m in METRICS}
 SERIES_BY_KEY={s[0]:s for s in SERIES}
 MAX_GROUPS=24;MAX_TABS=12;MAX_GRAPH_CHANNELS=24
@@ -76,6 +80,7 @@ def tabs(value):
 def limits(key):
     """Display scales, not ECU safety limits."""
     if key not in SERIES_BY_KEY:return None
+    if key in EXTRA:return EXTRA[key][3:5]
     if key not in BASE_SERIES_KEYS:
         f=ALL_FIELDS[key];return (f.low,f.high)
     high=SERIES_BY_KEY[key][2]

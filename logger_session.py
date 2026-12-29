@@ -6,10 +6,12 @@ from datetime import datetime,timezone
 from j2534 import J2534,TRANSPORTS
 from honda_scan import GEARS,ROUTES,candidates,identify,description,HONDA_PATHS,PATH_LABELS,active_profiles
 from can_parameters import STANDARD,HONDA,discover,profile_list
+from honda_channels import apply_profile
 
 MIN_REQUEST_GAP=.012
 class Session:
     def __init__(self):
+        self.channel_profile=None
         self.lock=threading.Lock();self.stop=threading.Event();self.worker=None
         self.last_ui=time.monotonic();self.events=deque(maxlen=3000);self.dropped=0
         self.state={"probes":{},"scan":{},"phase":"idle","message":"Not connected","data":{},"raw":{},"seq":0,"transport":"","time":None,"rates":{},"sample_key":None,"received_at":{},"inventory":{},"bitmap_pages":{},"profiles":[],"dropped":0}
@@ -34,7 +36,7 @@ class Session:
         with self.lock:
             if self.worker and self.worker.is_alive():raise ValueError("Stop current connection first")
             self.stop.clear();self.last_ui=time.monotonic();self.events.clear();self.dropped=0
-            self.state.update(phase="connecting",message="Opening Openport 2.0…",data={},raw={},seq=0,time=None,rates={},sample_key=None,received_at={},scan={},probes={},driver="",transport="Honda Auto Scan" if key=="auto" else TRANSPORTS[key].label,inventory={},bitmap_pages={},profiles=profiles,dropped=0)
+            self.state.update(phase="connecting",channel_status="",message="Opening Openport 2.0…",data={},raw={},seq=0,time=None,rates={},sample_key=None,received_at={},scan={},probes={},driver="",transport="Honda Auto Scan" if key=="auto" else TRANSPORTS[key].label,inventory={},bitmap_pages={},profiles=profiles,dropped=0)
             self.worker=threading.Thread(target=self.run,args=(key,profiles,gear,match_engine,id_only),daemon=True);self.worker.start()
     def disconnect(self):
         with self.lock:
@@ -97,12 +99,16 @@ class Session:
             self.update(message="Reading supported Honda channels…")
             pids,pages=discover(port.read_pid,self.stop.is_set,max(STANDARD))
             pids.intersection_update(STANDARD)
+            # Prefer wideband current if both formats report the same sensor.
+            if 0x34 in pids:pids.discard(0x24)
             pids.add(0x0C)
             if self.stop.is_set():return
             if hasattr(port,"set_advertised"):port.set_advertised(pids)
             if profiles:port.configure_honda(profiles)
             queries=[STANDARD[0x0C]]+[STANDARD[pid] for pid in sorted(pids-{0x0C})]
             queries.extend(q for profile in profiles for q in HONDA[profile])
+            queries,channel_status=apply_profile(queries,scan,self.channel_profile)
+            self.update(channel_status=channel_status)
             byid={q.id:q for q in queries};expiry={f.key:max(3.5,2.5*q.period) for q in queries for f in q.fields};origin=time.monotonic()
             due={q.id:origin for q in queries}
             vals={};raw={};received={};raw_received={};times={f.key:deque(maxlen=120) for q in queries for f in q.fields};misses=0;seq=0

@@ -1,5 +1,6 @@
 """Native map surface geometry; no GUI or ECU dependencies."""
 import math
+from bisect import bisect_left
 
 def screen_step(yaw,dr,dc):
     """Map a screen arrow to the closest axis on the rotated RPM/MAP plane.
@@ -92,6 +93,23 @@ class SurfaceMesh:
 def project_surface(cells,rows,cols,width,height,yaw=36,elevation=32,zoom=1,xaxis=None,yaxis=None):
     """One-shot projection for callers without a retained mesh."""
     return SurfaceMesh(cells,rows,cols,xaxis,yaxis).project(width,height,yaw,elevation,zoom)
+
+
+def stationary_faces(previous, target):
+    """Longest in-order subsequence of the old depth order within the new one."""
+    positions={face:i for i,face in enumerate(previous)}
+    ends=[];chain=[];parents={}
+    for face in target:
+        old=positions[face]
+        slot=bisect_left(ends,old)
+        parents[face]=chain[slot-1] if slot else None
+        if slot==len(ends):ends.append(old);chain.append(face)
+        else:ends[slot]=old;chain[slot]=face
+    stationary=set()
+    face=chain[-1] if chain else None
+    while face is not None:
+        stationary.add(face);face=parents[face]
+    return stationary
 
 
 class SurfaceLayer:
@@ -194,7 +212,8 @@ class SurfaceLayer:
         if moved:
             order=sorted(range(len(self.faces)),key=self.depth.__getitem__)
             if self.order!=order:
-                # All other faces are still in order. Insert changed ones back-to-front.
+                # For a bulk edit, reinsert just the faces that changed depth order.
+                if len(moved)>32:moved=set(order)-stationary_faces(self.order,order)
                 previous=self.grid[-1]
                 for i in order:
                     if i in moved:call(path,"raise",self.faces[i],previous)
@@ -211,15 +230,14 @@ class SurfaceLayer:
         path=canvas._w
         for item,p in zip(self.grid,frame["grid"]):
             call(path,"coords",item,*p)
-        reorder=self.order!=frame["order"]
+        stationary=stationary_faces(self.order,frame["order"]) if self.order!=frame["order"] else None
         previous=self.grid[-1]
         for index,(p,_) in zip(frame["order"],frame["faces"]):
             item=self.faces[index]
             call(path,"coords",item,*p)
             # Keep the mesh between the grid and all overlays, even from behind.
-            if reorder:
-                call(path,"raise",item,previous)
-                previous=item
+            if stationary is not None and index not in stationary:call(path,"raise",item,previous)
+            previous=item
         for items,coords in ((self.axes,frame["axes"]),(self.labels,frame["labels"])):
             for item,p in zip(items,coords):call(path,"coords",item,*p)
         canvas.surface_points=frame["points"] if self.faces else {}

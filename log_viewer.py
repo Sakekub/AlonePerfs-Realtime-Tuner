@@ -4,6 +4,7 @@ import csv, queue, threading, time
 from copy import deepcopy
 from tkinter import simpledialog
 from zipfile import ZipFile,BadZipFile
+from tuning_channels import TUNING_KEYS,PRIMARY,channel_key,EXTRA
 from timeplot import NAMES,COLORS,normalize_groups,group,auto_layout,padded,plot_lanes
 from log_model import MAX_FILE
 from modern_ui import rounded
@@ -57,6 +58,9 @@ class LogViewer:
         self.stats_cache={}
         self.chip_font=new_font(10,self.win)
         self.chart_font=new_font(10,self.win)
+        self.value_font=new_font(21,self.win)
+        self.caption_font=new_font(9,self.win)
+        self.plot_signature=None
         self.line_height=self.chart_font.metrics("linespace")+1
         mast=frame(self.win,"#191919")
         mast.pack(fill="x")
@@ -107,6 +111,8 @@ class LogViewer:
         content.bind("<Configure>",resize)
         title=frame(sidebar,"#1e1e1e")
         title.pack(fill="x")
+        self.show_extra=False
+        self.more_channels=button(title,"More",self.toggle_extras)
         heading=text(title,"Parameter List",12,FG,"#1e1e1e")
         heading.pack(anchor="w",padx=9,pady=(8,0))
         self.cursor_time=text(title,"Cursor —",10,MUTED,"#1e1e1e");self.cursor_time.pack(anchor="w",padx=9,pady=(1,7))
@@ -140,7 +146,18 @@ class LogViewer:
         self.chart=chart=frame(center,BG);chart.pack(fill="both",expand=True)
         self.canvas=tk.Canvas(chart,bg=BG,highlightthickness=0,bd=0,cursor="crosshair",takefocus=True)
         self.scroll=ttk.Scrollbar(chart,orient="vertical",command=self.canvas.yview,style="Vertical.Modern.TScrollbar")
-        self.canvas.configure(yscrollcommand=self.scroll.set);self.canvas.pack(side="left",fill="both",expand=True)
+        # Isolate the moving readouts from the dense trace canvas. Otherwise Tk
+        # invalidates the whole rectangle from the first value to the cursor.
+        self.value_canvas=tk.Canvas(self.canvas,bg="#0c1117",bd=0,highlightthickness=0)
+        self.value_canvas.bind("<MouseWheel>",lambda e:self.canvas.yview_scroll(-int(e.delta/120),"units"))
+        self.value_canvas.bind("<Button-4>",lambda e:self.canvas.yview_scroll(-1,"units"))
+        self.value_canvas.bind("<Button-5>",lambda e:self.canvas.yview_scroll(1,"units"))
+        self.value_canvas.bind("<Button-3>",lambda e:self.show_properties())
+        self.value_canvas.bind("<Button-1>",lambda e:self.canvas.focus_set())
+        def sync_scroll(first,last):
+            self.scroll.set(first,last)
+            self.value_canvas.yview_moveto(first)
+        self.canvas.configure(yscrollcommand=sync_scroll);self.canvas.pack(side="left",fill="both",expand=True)
         self.canvas.bind("<Configure>",lambda e:self.mark_draw())
         self.canvas.bind("<Button-1>",self.begin_plot)
         self.canvas.bind("<Double-Button-1>",self.reset_plot)
@@ -160,10 +177,15 @@ class LogViewer:
         self.canvas.bind("<End>",lambda e:self.key(e,lambda:self.seek(self.data.duration)))
 
     def name(self,key):
+        base=PRIMARY.get(key)
+        if base and channel_key(self.data.columns,base)==key:
+            return NAMES.get(base,EXTRA[base][0])+(" · REF" if key.startswith("h_") else "")
         return NAMES.get(key,self.data.channels[key].label)
 
     def color(self,key):
-        return self.app.prefs["channel_colors"].get(key) or COLORS.get(key) or self.data.channels[key].color
+        base=PRIMARY.get(key,key)
+        colors=self.app.prefs["channel_colors"]
+        return colors.get(key) or colors.get(base) or COLORS.get(base) or self.data.channels[key].color
 
     def popup(self,button,entries):
         m=tk.Menu(self.win,tearoff=False,bg=CARD,fg=FG,activebackground=ACCENT,activeforeground=BG,font=font_spec(11))
@@ -198,14 +220,23 @@ class LogViewer:
         self.chips_visible=not self.chips_visible
         self.draw_chips()
 
+    def toggle_extras(self):
+        self.show_extra=not self.show_extra
+        self.sync_selection()
+    def display_keys(self):
+        preferred={actual for k in TUNING_KEYS if (actual:=channel_key(self.choices,k))}
+        preferred.update(self.selected)
+        return preferred or set(self.choices)
     def draw_chips(self):
         c=self.chips;w=c.winfo_width()
-        self.chips_btn.config(text=f"{'Hide' if self.chips_visible else 'Show'} values  {len(self.selected)}/{len(self.choices)}")
+        visible=set(self.choices) if self.show_extra else self.display_keys()
+        self.chips_btn.config(text=f"{'Hide' if self.chips_visible else 'Show'} values  {len(self.selected)}/{len(visible)}")
         if w<90 or not self.chips_visible:return
         c.delete("all");self.hit_chips=[]
         x=y=0;h=self.line_height+10
         active=set(self.selected)
         for k in self.choices:
+            if k not in visible:continue
             label=self.name(k)
             width=min(w,self.chip_font.measure(label)+32)
             if x and x+width>w:x=0;y+=h+4
@@ -284,8 +315,17 @@ class LogViewer:
 
     def sync_selection(self):
         self.selected=list(dict.fromkeys(k for g in self.groups for k in g["keys"]))
+        visible=self.display_keys()
+        if set(self.choices)-visible:
+            self.more_channels.config(text="Less" if self.show_extra else "More")
+            self.more_channels.pack(side="right",padx=4)
+        else:self.more_channels.pack_forget()
         for k,v in self.choices.items():
             v.set(k in self.selected)
+            row=self.parameter_rows[k]
+            if self.show_extra or k in visible:
+                if not row.winfo_manager():row.pack(fill="x")
+            else:row.pack_forget()
             col=self.color(k) if k in self.selected else MUTED
             self.param_names[k].config(text=("●  " if k in self.selected else "")+self.name(k),fg=col)
             self.parameter_labels[k].config(fg=self.color(k) if k in self.selected else FG)
@@ -641,72 +681,120 @@ class LogViewer:
         if self.render_job is not None:self.win.after_cancel(self.render_job)
         self.render_job=None
         if self.closed or not self.visible:return
-        c=self.canvas;self.cursor_labels={};self.cursor_items=[];self.plot_rect=None
+        c=self.canvas
         w=c.winfo_width();h=c.winfo_height()
         if w<100 or h<50:return
-        c.delete("all")
         self.source.config(text="Timeplot   ·   "+self.data.name+"   /   "+(self.data.source if self.data.count else "No samples"))
         self.range_label.config(text=f"{self.data.count:,} rows    /    {clock(self.start)[:-2]} – {clock(self.end)[:-2]}")
-        self.lanes=plot_lanes(self.groups,h-2,self.line_height)
+        left=min(w//3,154 if w>=650 else 121)
+        right=w-3
+        stride=self.value_font.metrics("linespace")+self.caption_font.metrics("linespace")+3
+        self.lanes=plot_lanes(self.groups,h-2,stride-8)
         if not self.lanes or not self.data.count:
+            self.plot_signature=None;self.plot_rect=None;self.cursor_labels={};self.cursor_items=[]
+            c.delete("all");self.value_canvas.place_forget()
             self.scroll.pack_forget()
             c.configure(scrollregion=(0,0,w,h))
             c.create_text(w/2,h/2,text="No recorded samples yet\nPress R to start recording or open a CSV file." if not self.data.count else "Click a channel above or right-click for Graph Properties.",fill=MUTED,font=font_spec(13),justify="center",width=w-35)
             self.draw_overview();self.update_cursor();return
-        left=2;right=w-3;total=self.lanes[-1][1]
+        total=self.lanes[-1][1]
+        signature=(w,h,id(self.data),tuple(self.lanes),tuple(
+            tuple((k,self.color(k),str(g["ranges"].get(k))) for k in g["keys"]) for g in self.groups))
+        if signature!=self.plot_signature:
+            self.plot_signature=signature
+            self.build_lanes(left,right,total,w,h)
+        for token,(key,mode,rect,stats_item) in self.trace_lanes.items():
+            ch=self.data.channels[key]
+            stats=self.stats(key) if self.start==0 and self.end>=self.data.duration else self.data.stats(key,self.start,self.end)
+            runs=[]
+            if stats:
+                low,high,mean=stats
+                summary=f"▼ {fmt(low,ch.dp)}    ▲ {fmt(high,ch.dp)}    AVG {fmt(mean,ch.dp)}"
+                if isinstance(mode,list):summary=f"[{mode[0]:g} – {mode[1]:g}]     "+summary
+                elif mode=="file":summary="[file]     "+summary
+                lo,hi=mode if isinstance(mode,list) else padded(self.stats(key) if mode=="file" else stats,ch.dp)
+                runs=self.data.plot_runs(key,self.start,self.end,rect,low=lo,high=hi)
+            else:summary="No samples"
+            if self.lane_stats.get(token)!=summary:
+                self.lane_stats[token]=summary
+                c.itemconfigure(stats_item,text=summary)
+            self.update_runs(token,key,runs)
+        self.draw_overview();self.update_cursor()
+
+    def build_lanes(self,left,right,total,w,h):
+        c=self.canvas;c.delete("all")
+        self.cursor_labels={};self.cursor_items=[];self.cursor_values={}
+        self.trace_lanes={};self.trace_pool={};self.lane_stats={}
         if total>h:
             if not self.scroll.winfo_manager():self.scroll.pack(side="right",fill="y",before=self.canvas)
         else:self.scroll.pack_forget()
         self.plot_rect=(left,right,total)
         c.configure(scrollregion=(0,0,w,total))
+        labels=self.value_canvas;labels.delete("all")
+        labels.configure(scrollregion=(0,0,left,total))
+        labels.place(x=0,y=0,width=left,height=h)
+        labels.yview_moveto(c.yview()[0])
         for j in range(11):
             x=left+(right-left)*j/10
-            c.create_line(x,0,x,total,fill="#282828")
+            c.create_line(x,0,x,total,fill="#262c32")
         for index,(g,(y0,y1)) in enumerate(zip(self.groups,self.lanes)):
-            keys=g["keys"]
-            yt=y0+len(keys)*self.line_height+3
-            yb=y1-5
+            keys=g["keys"];span=(y1-y0)/len(keys)
+            yt=y0+len(keys)*self.line_height+4;yb=y1-5
             c.create_line(left,y0,right,y0,fill=GRID)
-            mid=(yt+yb)/2
-            c.create_line(left,mid,right,mid,fill="#242424",dash=(2,5))
+            labels.create_line(0,y0,left,y0,fill=GRID)
+            c.create_line(left,(yt+yb)/2,right,(yt+yb)/2,fill="#242424",dash=(2,5))
             for j,k in enumerate(keys):
-                col=self.color(k);ch=self.data.channels[k]
-                stats=self.stats(k) if self.start==0 and self.end>=self.data.duration else self.data.stats(k,self.start,self.end)
-                y=y0+3+j*self.line_height
-                title=self.name(k)+(f"  ({ch.unit})" if ch.unit else "")
-                mode=g["ranges"].get(k)
-                if isinstance(mode,list):title+=f"   [{mode[0]:g} – {mode[1]:g}]"
-                elif mode=="file":title+="   [file]"
-                c.create_text(7,y,text=title,anchor="nw",fill=col,font=self.chart_font)
-                item=c.create_text(self.chart_font.measure(title)+20,y,text="",anchor="nw",fill=col,font=self.chart_font)
+                token=(index,k);ch=self.data.channels[k];col=self.color(k)
+                mid=y0+(j+.5)*span
+                title=self.name(k)+(f"  /  {ch.unit}" if ch.unit and ch.unit.lower()!=self.name(k).lower() else "")
+                if self.caption_font.measure(title)>left-19:
+                    base=self.name(k)
+                    while len(base)>2 and self.caption_font.measure(base+"…  "+ch.unit)>left-19:base=base[:-1]
+                    title=base+"…  "+ch.unit
+                cap=self.caption_font.metrics("linespace")
+                height=self.value_font.metrics("linespace")
+                y=mid-(cap+height)/2
+                labels.create_text(12,y,text=title,anchor="nw",fill="#c1cbd4",font=self.caption_font)
+                item=labels.create_text(11,y+cap,text="—",anchor="nw",fill=col,font=self.value_font,tags="log_value")
                 self.cursor_labels[k]=item;self.cursor_items.append((k,item))
-                if not stats:
-                    c.create_text(right-6,y,text="No samples",anchor="ne",fill=MUTED,font=table_spec(10))
-                    continue
-                low,high,mean=stats
-                xpos=right-6
-                for mark,v in (("AVG",mean),("▲",high),("▼",low)):
-                    label=f"{mark} {fmt(v,ch.dp)}"
-                    xpos-=self.chart_font.measure(label)+5
-                    c.create_text(xpos,y,text=label,anchor="nw",fill=col,font=self.chart_font)
-                lo,hi=mode if isinstance(mode,list) else padded(self.stats(k) if mode=="file" else stats,ch.dp)
-                for run in self.data.plot_runs(k,self.start,self.end,(left,yt,right,yb),low=lo,high=hi):
-                    if len(run)>1:c.create_line(*run,fill=col,width=TRACE_WIDTH,tags=("recorded_trace",f"lane_{index}"))
-                    else:
-                        x,y=run[0]
-                        c.create_oval(x-1.5,y-1.5,x+1.5,y+1.5,fill=col,outline="",tags="recorded_trace")
+                stats_item=c.create_text(right-7,y0+3+j*self.line_height,anchor="ne",fill=col,font=self.chart_font)
+                self.trace_lanes[token]=(k,g["ranges"].get(k),(left,yt,right,yb),stats_item)
         self.cursor_line=c.create_line(left,0,left,total,fill="#ffdd5d",width=1,tags="cursor")
-        self.draw_overview();self.update_cursor()
+
+    def update_runs(self,token,key,runs):
+        """Keep traces while panning. Recycle only matching geometry across data gaps."""
+        c=self.canvas
+        pool=self.trace_pool.setdefault(token,[])
+        for i,run in enumerate(runs):
+            line=len(run)>1
+            if line:coords=tuple(v for point in run for v in point)
+            else:
+                x,y=run[0];coords=(x-1.5,y-1.5,x+1.5,y+1.5)
+            if i<len(pool) and pool[i][0]==line:
+                c.tk.call(c._w,"coords",pool[i][1],*coords)
+                continue
+            tags=("recorded_trace",f"lane_{token[0]}")
+            if line:item=c.create_line(*coords,fill=self.color(key),width=TRACE_WIDTH,tags=tags)
+            else:item=c.create_oval(*coords,fill=self.color(key),outline="",tags=tags)
+            c.tag_lower(item,self.cursor_line)
+            if i==len(pool):pool.append((line,item))
+            else:
+                c.delete(pool[i][1]);pool[i]=(line,item)
+        while len(pool)>len(runs):c.delete(pool.pop()[1])
 
     def draw_overview(self):
-        c=self.overview;w=c.winfo_width();h=c.winfo_height();left=2;right=max(3,w-3)
+        c=self.overview;w=c.winfo_width();h=c.winfo_height()
+        left,right=self.plot_rect[:2] if self.plot_rect else (2,max(3,w-3))
         self.overview_rect=(left,right)
         total=max(.001,self.data.duration)
         key="rpm" if "rpm" in self.data.columns else next(iter(self.data.columns),None)
-        token=(id(self.data),self.data.count,key,w,h)
+        token=(id(self.data),self.data.count,key,w,h,left,right)
         if self.overview_key!=token:
             c.delete("all")
             self.overview_key=token
+            if left>90:
+                c.create_text(12,9,text="TIME",anchor="w",font=self.caption_font,fill=MUTED)
+                c.create_text(12,20+(h-20)/2,text="Navigator",anchor="w",font=self.chart_font,fill=FG)
             c.create_rectangle(left,20,right,h-2,outline="#575757",fill="#25282e")
             if key:
                 stats=self.stats(key)
@@ -740,7 +828,10 @@ class LogViewer:
             left,right,total=self.plot_rect
             x=left+(t-self.start)/max(.001,self.end-self.start)*(right-left)
             for k,item in self.cursor_items:
-                self.canvas.itemconfigure(item,text=fmt(self.data.columns[k][i],self.data.channels[k].dp) if left<=x<=right else "")
+                output=fmt(self.data.columns[k][i],self.data.channels[k].dp) if left<=x<=right else "—"
+                if self.cursor_values.get(item)!=output:
+                    self.value_canvas.itemconfigure(item,text=output)
+                    self.cursor_values[item]=output
             self.canvas.coords(self.cursor_line,x,0,x,total)
             self.canvas.itemconfigure(self.cursor_line,state="normal" if left<=x<=right else "hidden")
         if hasattr(self,"overview_cursor") and i is not None:

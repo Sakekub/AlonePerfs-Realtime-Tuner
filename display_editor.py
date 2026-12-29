@@ -6,6 +6,7 @@ from copy import deepcopy
 import display_config as dc
 from can_parameters import ALL_FIELDS, REQUEST_BY_FIELD
 from modern_ui import FlatButton,ChannelSwitch
+from tuning_channels import GROUPS,TUNING_KEYS,EXTRA,SEARCH_NAMES,source_hint
 
 class Designer:
     def __init__(self,app,title,geometry):
@@ -40,17 +41,31 @@ class ChannelPicker:
         self.vars={k:tk.BooleanVar(master=designer.win,value=k in selected) for k in self.keys}
         self.host=designer.frame(parent);self.host.pack(fill="both",expand=True)
         top=designer.frame(self.host);top.pack(fill="x",pady=(0,5))
-        self.search=tk.StringVar(master=designer.win);self.filter=tk.StringVar(master=designer.win,value="Core")
+        self.search=tk.StringVar(master=designer.win);self.filter=tk.StringVar(master=designer.win,value="Tuning")
         designer.label(top,"Search",14 if large else 9,designer.muted).pack(side="left",padx=(0,10 if large else 6))
         entry=designer.entry(top,self.search);entry.pack(side="left",fill="x",expand=True,ipady=4)
         entry.configure(highlightthickness=1,highlightbackground=designer.line,highlightcolor=designer.accent)
-        self.filterbox=ttk.Combobox(top,textvariable=self.filter,values=("Core","All","Honda core","Honda reference","Received now","Selected"),state="readonly",width=17)
+        self.last_group="Tuning"
+        self.view=tk.StringVar(master=designer.win,value="By group") if self.responsive else self.filter
+        options=("By group",) if self.responsive else tuple(GROUPS)
+        self.filterbox=ttk.Combobox(top,textvariable=self.view,values=(*options,"Received now","Selected","Advanced"),state="readonly",width=17)
+        if self.responsive:
+            self.filterbox.bind("<<ComboboxSelected>>",lambda e:self.select_group(self.last_group if self.view.get()=="By group" else self.view.get()))
         self.filterbox.pack(side="right",padx=(6,0))
         if large:
             entry.configure(font=font_spec(15),width=8)
             self.filterbox.configure(font=font_spec(14))
             self.filterbox.pack_configure(ipady=3,padx=(10,0))
             top.pack_configure(padx=6,pady=(0,9))
+        self.tab_buttons={}
+        if self.responsive:
+            nav=designer.frame(self.host);nav.pack(fill="x",pady=(1,7))
+            for i,name in enumerate(GROUPS):
+                nav.columnconfigure(i,weight=1,uniform="tab")
+                btn=FlatButton(nav,name,lambda n=name:self.select_group(n),designer.card,designer.fg,designer.line,designer.muted,
+                               size=12 if large else 10)
+                btn.grid(row=0,column=i,sticky="ew",padx=3,ipady=3)
+                self.tab_buttons[name]=btn
         mid=designer.frame(self.host);mid.pack(fill="both",expand=True)
         self.canvas=tk.Canvas(mid,bg=designer.panel,bd=0,highlightthickness=0);self.canvas.pack(side="left",fill="both",expand=True)
         sb=ttk.Scrollbar(mid,orient="vertical",command=self.canvas.yview,style="Vertical.Modern.TScrollbar");sb.pack(side="right",fill="y")
@@ -67,6 +82,9 @@ class ChannelPicker:
         self.search.trace_add("write",lambda *a:self.refresh());self.filter.trace_add("write",lambda *a:self.refresh())
         self.host.bind("<Destroy>",self.cleanup,add="+")
         self.refresh()
+    def select_group(self,name):
+        if self.search.get():self.search.set("")
+        self.filter.set(name)
     def resize(self,e):
         self.canvas.itemconfigure(self.window,width=e.width)
         if self.responsive:self.arrange()
@@ -98,16 +116,25 @@ class ChannelPicker:
     def selected(self):return [k for k in self.keys if self.vars[k].get()]
     def refresh(self):
         d=self.designer;mode=self.filter.get();query=self.search.get().strip().lower()
-        core={m[0] for m in dc.BASE_METRICS}
+        if mode in GROUPS:self.last_group=mode
+        if self.responsive:self.view.set("By group" if mode in GROUPS else mode)
+        for name,btn in self.tab_buttons.items():
+            active=name==mode and not query
+            btn.config(bg=d.accent if active else d.card,fg="#ffffff" if active else d.muted)
+        if mode in GROUPS:
+            ordered=TUNING_KEYS if query else GROUPS[mode]
+        elif mode=="Received now":ordered=TUNING_KEYS
+        elif mode=="Advanced":ordered=tuple(k for k in self.keys if k not in TUNING_KEYS)
+        else:ordered=self.keys
         received=set(d.app.data) if d.app.mode=="hardware" and d.app.phase=="live" else set()
         palette=(d.bg,d.panel,d.card,d.line,d.fg,d.muted,d.accent,d.teal,d.red)
         for widget in self.cards.winfo_children():widget.destroy()
         self.switches.clear();self.visible=[];self.columns=None
-        for k in self.keys:
-            m=dc.METRIC_BY_KEY[k];f=ALL_FIELDS.get(k);honda=k.startswith("h_")
-            if not query and mode=="Core" and k not in core:continue
-            if mode=="Honda core" and honda or mode=="Honda reference" and not honda or mode=="Received now" and k not in received or mode=="Selected" and not self.vars[k].get():continue
-            searchable=" ".join((k,m[1],m[2],f.category if f else "",f.source if f else "",REQUEST_BY_FIELD.get(k,""))).lower()
+        for k in ordered:
+            if k not in self.vars:continue
+            m=dc.METRIC_BY_KEY[k];f=ALL_FIELDS.get(k)
+            if (mode=="Received now" and k not in received) or (mode=="Selected" and not self.vars[k].get()):continue
+            searchable=" ".join((k,SEARCH_NAMES.get(k,""),m[1],m[2],f.category if f else "",f.source if f else "",REQUEST_BY_FIELD.get(k,""))).lower()
             if query and not all(term in searchable for term in query.split()):continue
             self.visible.append(k)
         for k in self.visible:
@@ -116,6 +143,10 @@ class ChannelPicker:
             if k.startswith("h_"):
                 title=title.rsplit(" · ",1)[0]
                 detail=REQUEST_BY_FIELD[k].split("_")[-1]+" · REF · "+dc.scale_label(k)
+            elif k in TUNING_KEYS:
+                unit=m[2] or "State"
+                source="Received" if k in received and k!="injector_duty_est" else source_hint(k)
+                detail=source if unit==title else f"{unit}   ·   {source}"
             else:detail=dc.scale_label(k) if series else "State"
             switch=ChannelSwitch(self.cards,self.vars[k],title,detail,dc.channel_color(d.app.prefs.get("channel_colors",{}),k),palette,d.face,large=self.large)
             self.switches[k]=switch
@@ -149,7 +180,7 @@ class RuntimeChannels(Designer):
             btn.pack(side="right",padx=(0,12),pady=12,ipadx=12,ipady=5)
         body=self.frame(self.win)
         body.pack(fill="both",expand=True,padx=12)
-        hint=self.label(body,"Honda REF channels need verification on the actual ECU.",12 if large else 9,self.muted)
+        hint=self.label(body,"Search across groups. Log / profile requires a matching source. REF needs HDS verification.",12 if large else 9,self.muted)
         hint.pack(fill="x",padx=16,pady=(0,10))
         hint.bind("<Configure>",lambda e:hint.configure(wraplength=max(1,e.width-4)))
         content=self.frame(body)
@@ -278,7 +309,15 @@ class RuntimeDesigner(Designer):
         right=self.frame(body,width=265);right.pack(side="right",fill="y",padx=(8,0));right.pack_propagate(False)
         self.label(right,"Selected widget",11).pack(anchor="w",pady=5)
         self.ch=tk.StringVar();self.kind=tk.StringVar();self.size=tk.StringVar()
-        self.channel_options={f"{m[1]}  ({m[2] or 'state'})"+(" [REF]" if m[0].startswith("h_") else ""):m[0] for m in dc.METRICS};self.channel_labels={v:k for k,v in self.channel_options.items()}
+        saved=[w["key"] for tab in self.data for w in tab["widgets"]]
+        order=dict.fromkeys([*TUNING_KEYS,*saved,*([key] if key else [])])
+        self.channel_options={}
+        for k in order:
+            if k not in dc.METRIC_BY_KEY:continue
+            _,name,unit,_=dc.METRIC_BY_KEY[k]
+            suffix="  ·  "+source_hint(k) if k in EXTRA else ""
+            self.channel_options[f"{name}  ({unit or 'state'})"+suffix]=k
+        self.channel_labels={v:k for k,v in self.channel_options.items()}
         find=tk.StringVar(master=self.win);self.label(right,"Find channel").pack(anchor="w",pady=(5,3));self.entry(right,find).pack(fill="x",ipady=4)
         for title,var,values in (("Channel",self.ch,list(self.channel_options)),("Display",self.kind,dc.KINDS),("Size",self.size,dc.SIZES)):
             self.label(right,title).pack(anchor="w",pady=(12,3))
@@ -338,7 +377,7 @@ class RuntimeDesigner(Designer):
     def add_widget(self):
         if not self.commit():return
         items=self.data[self.tab]["widgets"];used={w["key"] for w in items}
-        key=next((k for k in dc.METRIC_BY_KEY if k not in used),None)
+        key=next((k for k in TUNING_KEYS if k not in used),None)
         if key is None:return self.warning("All available channels are already on this tab.")
         items.append(dc.widget(key,"Status" if key=="loop" else "Digital"));self.fill(self.tab,len(items)-1)
     def remove_widget(self):

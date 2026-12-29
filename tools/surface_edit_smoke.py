@@ -107,6 +107,7 @@ with tempfile.TemporaryDirectory() as tmp,patch.dict(os.environ,{'LOCALAPPDATA':
             assert app.points.drag and ws.sel==(*key,*key) and c.find_withtag("point_tip")
             c.event_generate("<ButtonRelease-1>",x=x,y=y,time=1010)
             assert n==len(ws.undo) and not app.points.drag
+            assert c.surface_value.cget("text")==f"{m.cells[i]:.{m.dp}f} {m.unit}"
             press(c,"Prior")
             assert m.cells[i]==round(before[i]+.1,m.dp)
             if mode=="Split":snap(app.workspace_widgets["map"],"Didis_PageUp_079.png")
@@ -120,6 +121,7 @@ with tempfile.TemporaryDirectory() as tmp,patch.dict(os.environ,{'LOCALAPPDATA':
                 for step in range(1,26):c.event_generate("<B1-Motion>",x=x,y=y-step,state=256)
                 pump()
                 assert m.cells==before and app.points.drag.current>before[i]
+                assert c.surface_value.cget("text")==f"{app.points.drag.current:.{m.dp}f} {m.unit}"
                 if mode!="3D":assert float(app.canvas.itemcget(f"cell_{i}","text"))==app.points.drag.current
                 if mode=="Split":snap(app.canvasbox,"Didis_Point_079.png")
             c.event_generate("<ButtonRelease-1>",x=x,y=y-25,time=2100)

@@ -5,6 +5,11 @@ MIN={"explorer":(3,3),"map":(10,4),"telemetry":(4,2),"graph":(6,2)}
 PREVIOUS_TUNE_PRESET={"explorer":None,"map":[0,3,24,6],"telemetry":[0,0,24,3],"graph":[0,9,24,3]}
 V059_TUNE_PRESET={"explorer":None,"map":[0,2,24,8],"telemetry":[0,0,24,2],"graph":[0,10,24,2]}
 COMPACT_TUNE_PRESET={"explorer":[0,0,3,12],"map":[3,0,14,10],"telemetry":[3,10,14,2],"graph":[17,0,7,12]}
+LOG_FAMILIES={"Fuel Log":"Fuel","Ignition Log":"Ignition"}
+TABS=("Fuel","Ignition","Lambda","Logging",*LOG_FAMILIES)
+def family(page):
+    return LOG_FAMILIES.get(page,page if page in ("Fuel","Ignition","Lambda") else None)
+
 PRESETS={
     "Tuning":{"explorer":[0,0,4,12],"map":[4,0,15,8],"telemetry":[19,0,5,12],"graph":[4,8,15,4]},
     "Datalog":{"explorer":[0,0,4,12],"map":[4,5,15,7],"telemetry":[19,0,5,12],"graph":[4,0,15,5]},
@@ -12,6 +17,7 @@ PRESETS={
     "Ignition":{k:(v[:] if v else None) for k,v in COMPACT_TUNE_PRESET.items()},
     "Lambda":{k:(v[:] if v else None) for k,v in COMPACT_TUNE_PRESET.items()},
     "Logging":{"explorer":None,"map":[0,0,24,12],"telemetry":None,"graph":None},
+    **{name:{"explorer":None,"map":[0,0,24,8],"telemetry":None,"graph":[0,8,24,4]} for name in LOG_FAMILIES},
     "Dyno":{"explorer":None,"map":[0,3,14,9],"telemetry":[0,0,24,3],"graph":[14,3,10,9]},
     "Wide map":{"explorer":None,"map":[0,0,19,9],"telemetry":[19,0,5,12],"graph":[0,9,19,3]},
     "Full table":{"explorer":None,"map":[0,0,24,12],"telemetry":None,"graph":None},

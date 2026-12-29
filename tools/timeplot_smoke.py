@@ -89,11 +89,14 @@ with tempfile.TemporaryDirectory() as tmp,patch.dict(os.environ,{'LOCALAPPDATA':
         assert v.lanes[0][1]>v.lanes[1][1]-v.lanes[1][0]
         v.toggle_chips();v.toggle_files();pump();v.toggle_chips();v.toggle_files();pump()
         v.pick_layout("Auto");pump()
-        v.begin_plot(E(x=80,y=20,state=0,num=1))
-        v.motion_plot(E(x=480,y=20));v.end_plot(E(x=480,y=20));pump()
+        left,right,total=v.plot_rect
+        assert v.value_canvas.winfo_width()==left
+        assert abs(v.value_canvas.canvasy(0)-v.canvas.canvasy(0))<=1
+        v.begin_plot(E(x=left+80,y=20,state=0,num=1))
+        v.motion_plot(E(x=left+480,y=20));v.end_plot(E(x=left+480,y=20));pump()
         assert 0<v.start<v.end<v.data.duration
         at=v.start
-        v.begin_plot(E(x=80,y=20,state=0,num=3));v.motion_plot(E(x=60,y=20));v.end_plot(E(x=60,y=20));pump()
+        v.begin_plot(E(x=left+80,y=20,state=0,num=3));v.motion_plot(E(x=left+60,y=20));v.end_plot(E(x=left+60,y=20));pump()
         assert v.start>at and not v.properties
         v.reset_plot(None);pump()
         assert v.end==v.data.duration

@@ -1,8 +1,77 @@
 """Small native drawing and navigation helpers shared by the desktop workbench."""
 import tkinter as tk
 from app_brand import mark
-from font_style import font_spec, table_spec
-from modern_ui import blend_color, rounded
+from build_info import PRODUCT_NAME
+from font_style import font_spec, table_spec, new_font
+from modern_ui import FlatButton, blend_color, rounded
+
+
+class ConnectPrompt(FlatButton):
+    """The empty workspace offers a connection, never a disconnect."""
+    def __init__(self,parent,connect,fg,muted,accent):
+        bg=parent.cget("bg")
+        self.accent=accent
+        self.key_font=new_font(11,parent)
+        super().__init__(parent,"Connect ECU to start",connect,blend_color(bg,accent,.07),
+                         fg,blend_color(bg,accent,.15),muted,size=15)
+        unit=self._font.metrics("linespace")
+        self.config(width=self._font.measure(self._text)+round(4.3*unit),height=round(2.05*unit))
+
+    def set_phase(self,phase,enabled):
+        caption={"live":"ECU connected","connecting":"Connecting to ECU…",
+                 "stopping":"Disconnecting…","error":"Reconnect ECU"}.get(phase,"Connect ECU to start")
+        state="normal" if enabled and phase in ("idle","error") else "disabled"
+        if (caption,state)==(self._text,self._state):return
+        # Keep the control centred at the same width through connection changes.
+        self.config(text=caption,state=state,width=int(self.cget("width")))
+
+    def paint(self):
+        self.delete("all")
+        w,h=self.winfo_width(),self.winfo_height()
+        if w<5 or h<5:return
+        y=h/2
+        if self._state=="disabled":
+            self.create_text(w/2,y,text=self._text,font=self._font,fill=self._disabled)
+            return
+        a=self.accent
+        edge=a if self._inside or self._focus else blend_color(self.cget("bg"),a,.38)
+        rounded(self,1,1,w-2,h-2,h*.22,fill=self._hover if self._inside else self._color,outline=edge)
+        # Plug and separate shortcut key.
+        x=h*.54
+        for offset in (-.068,.068):
+            self.create_line(x+h*offset,y-h*.21,x+h*offset,y-h*.095,fill=a,width=2)
+        self.create_line(x-h*.15,y-h*.095,x+h*.15,y-h*.095,fill=a,width=2)
+        self.create_line(x-h*.12,y-h*.095,x-h*.12,y+h*.04,x-h*.06,y+h*.11,
+                         x+h*.06,y+h*.11,x+h*.12,y+h*.04,x+h*.12,y-h*.095,fill=a,width=2)
+        self.create_line(x,y+h*.11,x,y+h*.225,fill=a,width=2)
+        self.create_text(h*.92,y,text=self._text,anchor="w",fill=self._fg,font=self._font)
+        x=w-h*.6
+        rounded(self,x-h*.33,y-h*.25,x+h*.33,y+h*.25,h*.1,fill=blend_color(self._color,a,.13),outline="")
+        self.create_text(x,y,text="F3",fill=a,font=self.key_font)
+
+
+class EmptyWorkspace(tk.Frame):
+    """Static identity shown only in a tuning workspace with no open calibration."""
+    def __init__(self,parent,connect,fg,muted,accent):
+        bg=parent.cget("bg")
+        super().__init__(parent,bg=bg)
+        self.logo=mark(self,96)
+        title=new_font(40,self)
+        name,tail=PRODUCT_NAME.removesuffix("Suite"),"Suite" if PRODUCT_NAME.endswith("Suite") else ""
+        width=title.measure(name)+title.measure(tail)
+        cx=width//2+8
+        c=tk.Canvas(self,bg=bg,width=cx*2,height=112+title.metrics("linespace"),bd=0,highlightthickness=0)
+        c.pack()
+        c.create_image(cx,50,image=self.logo)
+        for side in (-1,1):
+            for i,t in enumerate((.8,.5,.25)):
+                x=cx+side*(64+10*i)
+                c.create_polygon(x-5,56,x,44,x+5,44,x,56,fill=blend_color(bg,accent,t))
+            c.create_line(cx+side*97,50,cx+side*(cx-10),50,fill=blend_color(bg,accent,.28))
+        c.create_text(8,108,text=name,font=title,anchor="nw",fill=fg)
+        c.create_text(8+title.measure(name),108,text=tail,font=title,anchor="nw",fill=accent)
+        self.prompt=ConnectPrompt(self,connect,fg,muted,accent)
+        self.prompt.pack(pady=(18,0))
 
 def brand_mark(parent,accent,ink):
     size=40 if parent.winfo_fpixels("1i")>=115 else 32

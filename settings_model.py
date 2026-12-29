@@ -25,7 +25,7 @@ def staged_preferences(base, edits):
         if base.get("active_page")=="Custom" and current:
             out["custom_workspace"]=current
             out["active_page"]="Tuning"
-        elif base.get("active_page")=="Logging":
+        elif base.get("active_page") in ("Logging",*workspace_layout.LOG_FAMILIES):
             # Layout is for tuning only; logging page is unchanged.
             out["active_page"]="Tuning"
         # Width/position controls are for the flexible tuning dock.
