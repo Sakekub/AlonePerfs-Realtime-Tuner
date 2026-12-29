@@ -1,4 +1,4 @@
-# DidisTuningSuite 0.7.2
+# DidisTuningSuite 0.7.3
 
 Native Windows x86 Honda calibration workbench and read-only Tactrix Openport 2.0 logger. This is an unsigned bench prerelease. The application and shortcuts use DidisTuningSuite. Legacy executable names, installation directory, settings location and updater contract are retained. See [Thai instructions](README_TH.txt).
 
@@ -19,6 +19,14 @@ The workshop maps the following 29-bit diagnostic paths to controller variants. 
 * The session follows Mode 01 capability pages through 40 hex at most, polls only 16 curated service IDs (17 decoded channels) when supported and keeps the verified RPM probe. Generic and unmapped PID polling has been removed. Previously configured channels outside this set are filtered out.
 * When Mode 09 advertises InfoType 04, the scan reads the CALID list. Unknown, malformed or conflicting IDs give no software hint. Exact RNA-Y330 (MT) and RNA-Y730 (AT) associations are workshop reports. RB7-Z530 is recognized without a transmission claim. The 5AA-A07 and 5AA-A58 examples are from [Honda's US Civic software table, page 5](https://static.nhtsa.gov/odi/tsbs/2019/MC-10154474-0001.pdf).
 * The 37 Honda reference channels remain optional. **Engine REF** follows the responding path. Previous model-based selections are retired. Use **Save REF** to enable optional reads after comparing with HDS. DA1D requires explicit selection of the AT path. Reference scaling has not been checked on physical RNA/RB7 vehicles.
+
+## Workspaces
+
+Use **Settings → Workspaces** to choose the pages in the workspace menu, **Settings → Layout** and the **[** / **]** shortcut cycle. Switch off **Show workspace button on toolbar** to make room on the toolbar. The keyboard shortcuts still work. **Apply & save** remembers both choices. If you hide the active page, the dialog names the next available page before you save.
+
+Keep at least one page visible. **Show all** restores the page list. Hidden layouts stay editable in Workspace Editor. Direct actions such as **Datalog → Log Analysis** remain available.
+
+![Workspace visibility controls with two hidden pages](docs/workspaces.png)
 
 ## Desktop
 

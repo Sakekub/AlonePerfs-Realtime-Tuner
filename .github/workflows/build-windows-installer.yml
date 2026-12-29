@@ -61,6 +61,9 @@ jobs:
       - name: Divider, keyboard and edge scroll regression
         timeout-minutes: 2
         run: python -u tools/divider_smoke.py
+      - name: Workspace visibility and navigation regression
+        timeout-minutes: 2
+        run: python -u tools/workspaces_smoke.py
       - name: Log context-menu regression
         timeout-minutes: 2
         run: python -u tools/log_context_smoke.py
@@ -82,7 +85,7 @@ jobs:
           python -m pip install --disable-pip-version-check "pyinstaller==6.16.0"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           @"
-          VERSION = "0.7.2"
+          VERSION = "0.7.3"
           BUILD = $env:GITHUB_RUN_NUMBER
           ATTEMPT = $env:GITHUB_RUN_ATTEMPT
           DRAFT = False
@@ -134,10 +137,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = "v0.7.2-build.$env:GITHUB_RUN_NUMBER.$env:GITHUB_RUN_ATTEMPT"
+          $tag = "v0.7.3-build.$env:GITHUB_RUN_NUMBER.$env:GITHUB_RUN_ATTEMPT"
           $installer = "release/AlonePerfs_Realtime_Tuner_v0.7_Setup_x86.exe"
-          $notes = "DidisTuningSuite Windows x86. One-key F3 read-only connect/disconnect and ECU status, resizable Datalog, edge scrolling and Ctrl+A/C/V table editing. Unsigned test build. Mock adapter tests only. No RAM writes, ECU flashing or recovery."
-          gh release create $tag $installer "release/SHA256SUMS.txt" --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --title "DidisTuningSuite v0.7.2 x86 (Build $env:GITHUB_RUN_NUMBER)" --notes "$notes" --prerelease --draft
+          $notes = "DidisTuningSuite Windows x86. Settings > Workspaces controls the toolbar button, visible layouts and bracket-key navigation. Hidden layouts are kept. Unsigned test build. ECU writes remain locked."
+          gh release create $tag $installer "release/SHA256SUMS.txt" --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --title "DidisTuningSuite v0.7.3 x86 (Build $env:GITHUB_RUN_NUMBER)" --notes "$notes" --prerelease --draft
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $preview = Join-Path $env:RUNNER_TEMP "AlonePerfs_Studio_Preview.png"
           if (Test-Path $preview) {

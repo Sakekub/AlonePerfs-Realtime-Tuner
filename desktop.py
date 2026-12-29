@@ -18,6 +18,7 @@ import appearance, updater, workspace_layout, settings_model
 from font_style import heading as title_font, register_private_fonts, configure_ui_fonts, new_font, SPORT
 register_private_fonts()
 from workspace_editor import WorkspaceEditor
+from workspace_visibility import WorkspaceVisibility
 from log_viewer import LogViewer
 from build_info import VERSION, BUILD, ATTEMPT, DRAFT, PRODUCT_NAME
 from settings_ui import SettingsWindow, Switch
@@ -96,6 +97,10 @@ class Desktop:
         self.root.configure(bg=BG);self.root.geometry(f"{min(1700,max(1150,root.winfo_screenwidth()-40))}x{min(950,max(690,root.winfo_screenheight()-80))}");self.root.minsize(1150,690)
         self.ws=Workspace();self.session=Session();self.mode="demo" if simulation else "offline"
         if simulation:self.ws.demo("RNA-Y330 SD PW")
+        # A directly opened tool may be hidden from the workspace cycle.
+        if self.prefs["active_page"] not in workspace_layout.page_names(self.prefs):
+            target=workspace_layout.cycle_page(self.prefs,1,self.workspace_available) or "Tuning"
+            self.prefs=appearance.normalize(workspace_layout.page_preferences(self.prefs,target))
         self.phase="idle";self.data={};self.history=deque(maxlen=6000);self.log=[];self.recording=False
         self.logsource="";self.lastseq=-1;self.starttime=time.monotonic();self.lastsample=0
         self.family_choices={};self.view=self.prefs["family_view"] if self.prefs["active_page"] in ("Fuel","Ignition","Lambda") else "2D";self.map_geom=None;self.drag=None;self.bench=None;self.closing=False
@@ -160,9 +165,10 @@ class Desktop:
         self._make_menus(strip)
         tk.Frame(strip,width=1,height=21,bg=LINE).pack(side="left",padx=8)
         self.studio_button=button(strip,"Studio",self.open_studio);self.studio_button.pack(side="left",padx=4)
-        self.workspace_button=button(strip,self.prefs["active_page"]+" ▾",self.workspace_dropdown,True);self.workspace_button.pack(side="left",padx=3)
+        self.workspace_button=button(strip,self.prefs["active_page"]+" ▾",self.workspace_dropdown,True)
         self.focus_button=button(strip,"Focus  F11",self.toggle_map_focus)
         self.focus_button.pack(side="left",padx=3)
+        self.sync_workspace_button()
         self.page_label=label(strip,"",9,MUTED);self.page_label.pack(side="left",fill="x",expand=True,padx=3)
         body=self.body=frame(self.root,BG);body.pack(fill="both",expand=True,padx=5 if dense else 10,pady=(3,5))
         side=frame(body,highlightthickness=1,highlightbackground=LINE)
@@ -364,6 +370,7 @@ class Desktop:
         for p in self.workspace_widgets.values():p.config(highlightbackground=LINE)
         if candidate and candidate!=original:
             self.prefs=appearance.normalize({**self.prefs,"workspace":candidate,"active_page":"Custom"})
+            self.sync_workspace_button()
             try:
                 if self.persist_preferences:appearance.save(self.prefs)
             except OSError:pass
@@ -405,9 +412,40 @@ class Desktop:
             if self.persist_preferences:appearance.save(self.prefs)
         except OSError:pass
         self.place_workspace();self.draw_map();self.draw_plot()
+    def workspace_available(self,name):
+        return name not in ("Fuel","Ignition","Lambda") or bool(self.family_indices(name))
+    def tuning_fallback(self):
+        return next((n for n in workspace_layout.page_names(self.prefs)
+                     if n!="Logging" and self.workspace_available(n)),"Tuning")
     def cycle_workspace(self,direction):
-        if self.can_switch_workspace():self.switch_workspace(workspace_layout.cycle_page(self.prefs,direction))
-    def switch_workspace(self,name):
+        if self.can_switch_workspace():
+            name=workspace_layout.cycle_page(self.prefs,direction,self.workspace_available)
+            if name and name!=self.prefs["active_page"]:self.switch_workspace(name)
+    def sync_workspace_button(self):
+        self.workspace_button.config(text=self.prefs["active_page"]+" ▾")
+        if not self.prefs["show_workspace_button"]:self.workspace_button.pack_forget()
+        elif not self.workspace_button.winfo_manager():
+            self.workspace_button.pack(side="left",padx=3,before=self.focus_button)
+    def open_workspace_visibility(self):
+        if not self.can_switch_workspace():return
+        dialog=WorkspaceVisibility(self)
+        titlebar_theme(dialog.win,self.prefs)
+        return dialog
+    def save_workspace_visibility(self,hidden,show_button):
+        prefs=appearance.normalize({**self.prefs,"hidden_workspaces":hidden,"show_workspace_button":show_button})
+        current=prefs["active_page"]
+        target=current
+        if current not in workspace_layout.page_names(prefs):
+            target=workspace_layout.cycle_page(prefs,1,self.workspace_available)
+            if not target:raise ValueError("Keep a workspace available for this profile.")
+        # Commit once before updating controls. Keep the live session, data and selected cells.
+        saved=prefs if target==current else workspace_layout.page_preferences(prefs,target)
+        if self.persist_preferences:appearance.save(saved)
+        self.prefs=prefs
+        if target!=current:self.switch_workspace(target,persist=False)
+        self.sync_workspace_button()
+        self.refresh_layout_menu()
+    def switch_workspace(self,name,persist=True):
         if not self.can_switch_workspace():return
         if name in ("Fuel","Ignition","Lambda") and not self.family_indices(name):
             messagebox.showinfo(name,"No mapped tables for this family in the selected profile.",parent=self.root);return
@@ -423,12 +461,12 @@ class Desktop:
         if name in ("Fuel","Ignition","Lambda"):self.set_view(self.prefs["family_view"])
         elif name!="Logging":self.set_view("2D")
         try:
-            if self.persist_preferences:appearance.save(self.prefs)
+            if persist and self.persist_preferences:appearance.save(self.prefs)
         except OSError:pass
         self.activate_workspace()
     def back_to_tune(self):
         page=previous=self.last_tuning_page
-        if page not in workspace_layout.page_names(self.prefs) or (page in ("Fuel","Ignition","Lambda") and not self.family_indices(page)):page="Tuning"
+        if page not in workspace_layout.page_names(self.prefs) or not self.workspace_available(page):page=self.tuning_fallback()
         active,selection,view=self.ws.active,self.ws.sel,self.view
         self.switch_workspace(page)
         if self.prefs["active_page"]!=page:return
@@ -454,7 +492,7 @@ class Desktop:
         if name in ("Fuel","Ignition","Lambda"):
             options=self.family_indices(name)
             if not options:
-                self.switch_workspace("Tuning");return
+                self.switch_workspace(self.tuning_fallback());return
             if options:
                 preferred=self.family_choices.get(name)
                 idx=next((i for i in options if self.ws.maps[i].id==preferred),None)
@@ -578,7 +616,7 @@ class Desktop:
             "ECU":[("can_parameters","Honda Auto Scan / Channels",self.open_can_parameters,""),("program_btn","ECU Programming",self.open_programming,""),("bench_btn","RAM Bench",self.open_bench,"")],
             "Datalog":[("mixture_analysis","Mixture / Knock / Dyno",self.open_studio,""),("log_analysis","Log Analysis",self.open_log_viewer,""),("ribbon_pause","Pause / Resume",self.pause_plot,"P"),("ribbon_signals","Signals",self.choose_signals,""),("ribbon_log","Export CSV",self.export_log,"")],
             "Tools":[("engineering_studio","Engineering Studio",self.open_studio,""),("ribbon_audit","Edit audit",self.export_audit,""),("program_alt","Firmware / SUM8",self.open_programming,""),("bind_axis","Bind / export BIN axes…",lambda:open_axes(self,True),""),("ribbon_map","Export map CSV",self.export_map,"")],
-            "Settings":[("appearance_btn","Appearance",self.open_settings,""),("layout_menu","Layout",None,""),("update_btn","Updates",self.open_update_settings,"")],
+            "Settings":[("appearance_btn","Appearance",self.open_settings,""),("workspace_visibility","Workspaces…",self.open_workspace_visibility,""),("layout_menu","Layout",None,""),("update_btn","Updates",self.open_update_settings,"")],
         }
         self.tabs={};self.menus={};self.menu_entries={}
         self.layout_var=tk.StringVar(master=self.root,value=self.prefs["active_page"])
@@ -615,7 +653,7 @@ class Desktop:
         busy=self.phase in ("connecting","live","stopping") or bool(self.bench) or bool(self.programming) or bool(self.studio)
         for name,(menu,index) in self.menu_entries.items():
             enable=not busy and not self.update_busy
-            if name=="layout_menu":enable=self.can_switch_workspace()
+            if name in ("layout_menu","workspace_visibility"):enable=self.can_switch_workspace()
             if name=="find_map":enable=self.can_switch_workspace() and self.prefs["active_page"]!="Logging"
             if name in ("log_analysis","can_parameters"):enable=not self.bench and not self.programming and not self.update_busy
             if name in ("save_btn","save_as_btn"):enable=enable and self.ws.raw is not None
@@ -1142,7 +1180,7 @@ class Desktop:
             p=Path(path)
             if p.stat().st_size!=1048576:raise ValueError("Expected an exact 1 MiB reference file.")
             self.ws.load(p.read_bytes());self.bin_path=p;self.ecu_notice.hide();self.mode="offline";self.phase="idle";self._clear_data();self.refresh_workspace();self.refresh_controls()
-            if self.prefs["active_page"] in ("Fuel","Ignition","Lambda"):self.switch_workspace("Tuning")
+            if self.prefs["active_page"] in ("Fuel","Ignition","Lambda"):self.switch_workspace(self.tuning_fallback())
         except (ValueError,OSError) as e:messagebox.showerror("BIN",str(e),parent=self.root)
     def save_bin(self,as_new=False):
         if self.ws.raw is None:return
@@ -1157,7 +1195,7 @@ class Desktop:
     def open_studio(self):
         if self.studio:return
         if not self.update_idle() or self.update_busy:return
-        if self.prefs["active_page"]=="Logging":self.switch_workspace("Tuning")
+        if self.prefs["active_page"]=="Logging":self.switch_workspace(self.tuning_fallback())
         self.studio=EngineeringStudio(self);self.refresh_controls()
     def open_programming(self):
         if self.studio:return

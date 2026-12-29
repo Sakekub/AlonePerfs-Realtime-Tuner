@@ -54,8 +54,8 @@ def drop(layout,key,rect,target=None):
     return move(source,key,rect)
 
 
-def page_names(prefs):
-    """Stable keyboard cycle, including a retained custom layout and named profiles."""
+def all_pages(prefs):
+    """Complete catalog including layouts hidden from normal navigation."""
     names=list(PRESETS)
     if normalize(prefs.get("custom_workspace")) or (prefs.get("active_page")=="Custom" and normalize(prefs.get("workspace"))):
         names.append("Custom")
@@ -65,15 +65,34 @@ def page_names(prefs):
     return names
 
 
-def cycle_page(prefs,direction):
-    names=page_names(prefs);current=prefs.get("active_page")
+def hidden_pages(prefs,hidden):
+    """Keep known names in stable order and recover from stale settings."""
+    names=all_pages(prefs)
+    keys={v for v in hidden if isinstance(v,str)} if isinstance(hidden,list) else set()
+    if all(name in keys for name in names):keys.discard("Tuning")
+    return [name for name in names if name in keys]
+
+
+def page_names(prefs):
+    hidden=hidden_pages(prefs,prefs.get("hidden_workspaces"))
+    return [name for name in all_pages(prefs) if name not in hidden]
+
+
+def cycle_page(prefs,direction,available=None):
+    """Walk past hidden or unavailable pages, including from a direct tool view."""
+    names=all_pages(prefs)
+    shown=page_names(prefs)
+    current=prefs.get("active_page")
     index=names.index(current) if current in names else 0
-    return names[(index+(1 if direction>0 else -1))%len(names)]
+    for step in range(1,len(names)+1):
+        name=names[(index+(step if direction>0 else -step))%len(names)]
+        if name in shown and (available is None or available(name)):return name
+    return None
 
 
 def page_preferences(prefs,name):
-    """Switch layout without dropping the most recent custom docking arrangement."""
-    if name not in page_names(prefs):return None
+    """Direct tool access is independent of shortcuts and menu visibility."""
+    if name not in all_pages(prefs):return None
     saved=normalize(prefs.get("custom_workspace"))
     if prefs.get("active_page")=="Custom":
         saved=normalize(prefs.get("workspace")) or saved
