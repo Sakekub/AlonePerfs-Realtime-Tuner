@@ -254,7 +254,10 @@ class Desktop:
         self.axis_font=new_table_font(11,self.root)
         self.canvas=tk.Canvas(canvasbox,bg=BG if black else PANEL,highlightthickness=0,bd=0,takefocus=True)
         self.canvas.grid(row=0,column=0,sticky="nsew")
-        self.xscroll=ttk.Scrollbar(canvasbox,orient="horizontal",command=self.canvas.xview,style="Horizontal.Modern.TScrollbar")
+        style.configure("Map.Horizontal.Modern.TScrollbar",arrowsize=14,width=14)
+        style.map("Map.Horizontal.Modern.TScrollbar",background=[("disabled",PANEL),("active",ACCENT),("!disabled",MUTED)])
+        self.xscroll=ttk.Scrollbar(canvasbox,orient="horizontal",command=self.canvas.xview,
+                                   style="Map.Horizontal.Modern.TScrollbar",cursor="sb_h_double_arrow")
         self.yscroll=ttk.Scrollbar(canvasbox,orient="vertical",command=self.canvas.yview,style="Vertical.Modern.TScrollbar")
         self.xscroll.grid(row=1,column=0,sticky="ew");self.yscroll.grid(row=0,column=1,sticky="ns")
         self.canvas.configure(xscrollcommand=self.xscroll.set,yscrollcommand=self.yscroll.set)
@@ -271,14 +274,22 @@ class Desktop:
         self.preview_drag=None
         self.layout_map_view()
         canvasbox.bind("<Configure>",lambda e:self.resize_stack())
-        self.canvas.bind("<MouseWheel>",self.map_wheel)
-        self.canvas.bind("<Button-4>",lambda e:self.map_wheel(e,1));self.canvas.bind("<Button-5>",lambda e:self.map_wheel(e,-1))
+        self.table_pan=None
+        self.wheel_pixels=[0.,0.]
+        for widget in (self.canvas,self.xscroll):
+            widget.bind("<MouseWheel>",self.map_wheel)
+            widget.bind("<Button-4>",lambda e:self.map_wheel(e,1))
+            widget.bind("<Button-5>",lambda e:self.map_wheel(e,-1))
+        self.canvas.bind("<ButtonPress-2>",self.start_table_pan)
+        self.canvas.bind("<B2-Motion>",self.move_table_pan)
+        self.canvas.bind("<ButtonRelease-2>",self.stop_table_pan)
+        self.canvas.bind("<FocusOut>",self.stop_table_pan,add="+")
         self.canvas.bind("<Button-3>",self.map_context)
         self._canvas_size=None
         self.canvas.bind("<Configure>",self.canvas_resized)
         self.canvas.bind("<Button-1>",self.select_cell);self.canvas.bind("<B1-Motion>",self.drag_cell)
         self.canvas.bind("<ButtonRelease-1>",self.end_map_drag)
-        self.canvas.bind("<FocusOut>",lambda e:self.end_map_drag() if self.drag else None)
+        self.canvas.bind("<FocusOut>",lambda e:self.end_map_drag() if self.drag else None,add="+")
         self.canvas.bind("<Double-Button-1>",self.double_cell)
         self.canvas.bind("<KeyPress>",self.map_key)
         for letter,fn in (("a",self.select_all_cells),("c",self.copy_cells),("v",self.paste_cells)):
@@ -820,6 +831,7 @@ class Desktop:
         return "break"
     def set_view(self,v):
         if v not in ("2D","3D","Split","Stack"):return
+        self.stop_table_pan()
         self.stop_edge_scroll();self.cancel_inline();self.view=v;self.surface_drag=None;self.preview_drag=None;self.drag=None
         for name,b in self.view_buttons.items():b.config(bg=ACCENT if name==v else CARD,fg="#ffffff" if name==v else FG)
         if self.prefs["active_page"] in ("Fuel","Ignition","Lambda"):
@@ -937,10 +949,46 @@ class Desktop:
     def map_wheel(self,e,direction=None):
         steps=direction if direction is not None else e.delta/120
         if self.view=="3D":return self.zoom_preview(steps)
-        self.canvas.yview_scroll(-int(steps),"units")
+        if not self.table_visible() or self.table_pan or self.points.drag:return "break"
+        c=self.canvas
+        _,top,cw,ch=self.map_geom
+        across=(getattr(e,"widget",None) is self.xscroll or getattr(e,"state",0)&1
+                or (c.canvasy(getattr(e,"y",top))<top and c.xview()!=(0.,1.))
+                or c.yview()==(0.,1.))
+        # Use pixels instead of truncating partial wheel detents from a touchpad.
+        axis=0 if across else 1
+        first,last=(c.xview if across else c.yview)()
+        if last-first>=1:return "break"
+        distance=self.wheel_pixels[axis]-steps*(cw if across else 2*ch)
+        pixels=round(distance)
+        self.wheel_pixels[axis]=distance-pixels
+        if pixels:
+            span=c.winfo_width() if across else c.winfo_height()
+            (c.xview_moveto if across else c.yview_moveto)(first+pixels*(last-first)/max(1,span))
         return "break"
 
+    def start_table_pan(self,e):
+        if (not self.table_visible() or self.drag or self.inline or self.points.drag
+                or self.canvas.xview()==(0.,1.)):return "break"
+        self.canvas.focus_set()
+        self.table_pan=(e.x,self.canvas.canvasx(0),self.canvas.cget("cursor"))
+        self.canvas.configure(cursor="sb_h_double_arrow")
+        return "break"
+
+    def move_table_pan(self,e):
+        if self.table_pan and self.table_visible():
+            x,origin,_=self.table_pan
+            first,last=self.canvas.xview()
+            self.canvas.xview_moveto((origin+x-e.x)*(last-first)/max(1,self.canvas.winfo_width()))
+        return "break"
+
+    def stop_table_pan(self,e=None):
+        if self.table_pan:
+            self.canvas.configure(cursor=self.table_pan[2])
+            self.table_pan=None
+
     def end_map_drag(self,e=None):
+        self.stop_table_pan()
         if self.points.drag:return self.points.finish(e)
         if self.surface_drag and self.surface_job is not None:self.flush_surface()
         self.stop_edge_scroll()
@@ -1060,6 +1108,8 @@ class Desktop:
             if not self.divider.drag:self.draw_map()
     def draw_map(self):
         if not hasattr(self,"canvas"):return
+        self.stop_table_pan()
+        self.wheel_pixels=[0.,0.]
         self.cancel_values()
         self.cancel_surface()
         self.grid_items=[]
@@ -1310,18 +1360,22 @@ class Desktop:
 
     def select_cell(self,e):
         self.stop_edge_scroll()
+        if self.table_pan:return "break"
         if self.view=="3D":
             self.surface_drag=None
             if self.points.begin(self.canvas,e):return "break"
             self.surface_drag=(e.x,e.y,self.surface_yaw,self.surface_elevation)
             self.surface_next=0.
             return "break"
+        if self.table_visible() and self.canvas.canvasy(e.y)<self.map_geom[1]:
+            return self.start_table_pan(e)
         cell=self.cell_at(e.x,e.y)
         if cell is None:return
         self.canvas.focus_set();self.drag=cell;self.drag_map=self.ws.active
         if e.state&1:self.drag=self.ws.sel[:2]
         self.selection_changed((*self.drag,*cell))
     def drag_cell(self,e):
+        if self.table_pan:return self.move_table_pan(e)
         if self.points.drag:return self.points.motion(e)
         if self.view=="3D":
             if self.surface_drag:

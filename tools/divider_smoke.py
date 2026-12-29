@@ -67,6 +67,56 @@ try:
     app.toggle_panel("graph");wait();assert panes["graph"].winfo_width()==wide
     app.toggle_map_focus();wait();assert not app.divider.winfo_ismapped()
     app.toggle_map_focus();wait()
+    # Y330 125%: the horizontal scrollbar, wheel and drag must agree.
+    app.set_cell_zoom(125)
+    for view in ("Stack","Split","2D"):
+        app.set_view(view);wait()
+        left,top,cw,ch=app.map_geom
+        original=(app.ws.sel,app.ws.active.cells[:],app.camera())
+        assert c.xview()[1]<1,(view,c.xview())
+        def wheel(w,delta,shift=False,y=100):
+            w.event_generate("<MouseWheel>",x=55,y=y,delta=delta,state=int(shift))
+            root.update()
+        wheel(c,-120,True)
+        assert abs(c.canvasx(0)-cw)<=1 and c.canvasy(0)==0,(view,c.xview(),cw)
+        wheel(c,120,True)
+        assert c.canvasx(0)==0
+        wheel(c,-30,y=4)
+        assert 0<c.canvasx(0)<cw and c.canvasy(0)==0
+        wheel(app.xscroll,120,y=3)
+        assert c.canvasx(0)==0
+        for button,y in ((1,top//2),(2,100)):
+            c.event_generate(f"<ButtonPress-{button}>",x=230,y=y)
+            assert app.table_pan
+            c.event_generate(f"<B{button}-Motion>",x=140,y=y+20)
+            c.event_generate(f"<ButtonRelease-{button}>",x=140,y=y+20)
+            root.update()
+            assert abs(c.canvasx(0)-90)<=1 and not app.table_pan,(view,c.canvasx(0))
+            c.xview_moveto(0);root.update()
+        bar=app.xscroll
+        bx,by=bar.winfo_width()//6,bar.winfo_height()//2
+        print("Horizontal bar",view,bar.winfo_geometry(),bar.get(),bar.identify(bx,by))
+        assert bar.winfo_height()>=12 and bar.identify(bx,by).endswith("thumb")
+        bar.event_generate("<ButtonPress-1>",x=bx,y=by)
+        bar.event_generate("<B1-Motion>",x=bx+64,y=by)
+        bar.event_generate("<ButtonRelease-1>",x=bx+64,y=by)
+        root.update()
+        assert c.canvasx(0)>0
+        c.xview_moveto(0);root.update()
+        vertical=c.yview()[1]<1
+        wheel(c,-120)
+        assert (c.canvasy(0)>0 and c.canvasx(0)==0) if vertical else c.canvasx(0)>0
+        for i in range(24):wheel(c,-120,True)
+        assert c.xview()[1]==1
+        for i in range(24):wheel(c,120,True)
+        assert c.xview()[0]==0
+        assert original==(app.ws.sel,app.ws.active.cells,app.camera())
+    app.set_view("3D");wait()
+    wheel(c,120)
+    assert app.surface_zoom>original[2][2]
+    app.reset_surface()
+    print("PASS Y330 125% horizontal wheel, Shift, RPM drag, middle pan, thumb, selection and 3D zoom")
+    app.set_cell_zoom(150)
     # Real mouse events, held still at viewport edges until the hidden cells arrive.
     for view in ("Stack","Split"):
         app.set_view(view);wait()

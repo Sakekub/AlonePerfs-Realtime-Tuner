@@ -1,6 +1,28 @@
 """Verify installed/packaged x86 GUI without contacting an ECU."""
 from pathlib import Path
 import json,struct,subprocess,sys,tempfile
+import pefile
+
+def check_executable_icon(exe, portrait):
+    # Check the actual RT_ICON resources in the Windows executable, including
+    # the small taskbar and desktop sizes. A bundled ICO alone is insufficient.
+    raw=portrait.read_bytes()
+    assert raw==Path("assets/branding/DidisTuningSuite.ico").read_bytes()
+    expected={}
+    for i in range(struct.unpack_from("<H",raw,4)[0]):
+        w,h,_,_,_,_,size,offset=struct.unpack_from("<BBBBHHII",raw,6+16*i)
+        assert w==h
+        expected[w or 256]=raw[offset:offset+size]
+    assert {16,24,32,48,256}<=expected.keys()
+    with pefile.PE(str(exe)) as pe:
+        group=next(r for r in pe.DIRECTORY_ENTRY_RESOURCE.entries if r.id==3)
+        embedded=set()
+        for icon in group.directory.entries:
+            for lang in icon.directory.entries:
+                data=lang.data.struct
+                embedded.add(pe.get_data(data.OffsetToData,data.Size))
+        assert set(expected.values())<=embedded,"Executable portrait icon mismatch"
+    print("PASS portrait resources",sorted(expected))
 
 exe=Path(sys.argv[1]).resolve()
 with exe.open("rb") as f:
@@ -20,7 +42,7 @@ with tempfile.TemporaryDirectory() as d:
     assert result.returncode==0 and data["pass_"] and data["native_window"] and not data["hardware_contacted"]
     assert data["splash"]
     art=exe.parent/"_internal"/"assets"/"branding"
-    assert (art/"DidisTuningSuite.ico").read_bytes()[:4]==bytes((0,0,1,0))
+    check_executable_icon(exe,art/"DidisTuningSuite.ico")
     assert all((art/f"mark-{n}.png").is_file() for n in (32,40,96))
     assert len(list((exe.parent/"_internal"/"assets"/"fonts").glob("BarlowCondensed*.ttf")))==4
     assert data["map_count"]==10 and data["canvas_items"]>400

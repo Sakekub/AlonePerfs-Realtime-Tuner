@@ -1,8 +1,14 @@
-# DidisTuningSuite 0.7.10
+# DidisTuningSuite 0.7.11
 
 Native Windows x86 Honda calibration workbench and read-only Tactrix Openport 2.0 logger. This is an unsigned bench prerelease. The application and shortcuts use DidisTuningSuite. Legacy executable names, installation directory, settings location and updater contract are retained. See [Thai instructions](README_TH.txt).
 
 Installed Windows users can choose **Settings → Updates → Check now** after saving work and disconnecting the ECU. The standalone Draft ZIP does not check for releases. Use the Windows installer for in-app updates. The installer keeps the existing application directory and user settings.
+
+## Table scrolling and Windows shortcuts
+
+Shift + wheel scrolls horizontally. The wheel over the RPM header or horizontal bar also moves left and right. Drag the RPM header with the left button or the table with the middle button. The normal wheel scrolls vertically when rows extend past the window and horizontally when all rows fit. The 3D plot retains wheel zoom.
+
+Silent upgrades refresh existing desktop and Start menu shortcuts using the bundled portrait ICO. The desktop shortcut stays optional for new installations.
 
 ## Desktop menus
 
