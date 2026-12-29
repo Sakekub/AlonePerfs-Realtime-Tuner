@@ -14,8 +14,18 @@ root.report_callback_exception=lambda *e:errors.append(str(e[1]))
 
 def event(row,col,shift=0):
     x,y,w,h=app.map_geom
-    return SimpleNamespace(x=int(x+(col+.5)*w-app.canvas.canvasx(0)),
-                           y=int(y+(row+.5)*h-app.canvas.canvasy(0)),state=shift)
+    # This benchmark targets exact cell centers. A hidden center is not a
+    # mouse position: an out-of-window drag now requests timed edge scrolling.
+    c=app.canvas
+    tx,ty=int(x+(col+.5)*w),int(y+(row+.5)*h)
+    _,_,width,height=map(int,c.cget("scrollregion").split())
+    if not 18<=tx-c.canvasx(0)<c.winfo_width()-18:
+        c.xview_moveto(max(0,tx-c.winfo_width()//2)/width)
+    if not 18<=ty-c.canvasy(0)<c.winfo_height()-18:
+        c.yview_moveto(max(0,ty-c.winfo_height()//2)/height)
+    point=SimpleNamespace(x=int(tx-c.canvasx(0)),y=int(ty-c.canvasy(0)),state=shift)
+    assert 0<=point.x<c.winfo_width() and 0<=point.y<c.winfo_height(),point
+    return point
 
 def pump():
     end=time.monotonic()+.25
@@ -43,7 +53,7 @@ try:
             root.update()
             times.append((time.perf_counter()-start)*1000)
         app.end_map_drag()
-        assert app.ws.sel==app.painted_selection==(0,0,row,col)
+        assert app.ws.sel==app.painted_selection==(0,0,row,col),(mode,app.ws.sel,app.painted_selection,row,col)
         assert app.canvas.find_withtag("map")==ids and app.preview.find_withtag("surface")==mesh
         app.select_cell(event(19,19))
         for i in range(18,-1,-1):app.drag_cell(event(i,i))

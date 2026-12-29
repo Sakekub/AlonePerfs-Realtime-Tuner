@@ -68,20 +68,26 @@ try:
     app.toggle_map_focus();wait();assert not app.divider.winfo_ismapped()
     app.toggle_map_focus();wait()
     # Real mouse events, held still at viewport edges until the hidden cells arrive.
+    for view in ("Stack","Split"):
+        app.set_view(view);wait()
+        c.xview_moveto(0);c.yview_moveto(0)
+        x,y,w,h=app.map_geom
+        assert c.xview()[1]<1 and c.yview()[1]<1,(c.xview(),c.yview())
+        select_screen(x+w//2,y+h//2)
+        ex,ey=c.winfo_width()-1,c.winfo_height()-1
+        c.event_generate("<B1-Motion>",x=ex,y=ey)
+        wait(lambda:app.ws.sel==(0,0,19,19) and app.edge_job is None,6,True)
+        c.event_generate("<ButtonRelease-1>",x=ex,y=ey)
+        assert app.painted_selection==(0,0,19,19)
+        assert c.xview()[1]==1 and c.yview()[1]==1
+        select_screen(ex-10,ey-10)
+        c.event_generate("<B1-Motion>",x=-16,y=-16)
+        wait(lambda:app.ws.sel==(19,19,0,0) and app.edge_job is None,6,True)
+        c.event_generate("<ButtonRelease-1>",x=0,y=0)
+        assert c.xview()[0]==0 and c.yview()[0]==0
+    app.set_view("Stack");wait()
     x,y,w,h=app.map_geom
-    assert c.xview()[1]<1 and c.yview()[1]<1,(c.xview(),c.yview())
-    select_screen(x+w//2,y+h//2)
     ex,ey=c.winfo_width()-1,c.winfo_height()-1
-    c.event_generate("<B1-Motion>",x=ex,y=ey)
-    wait(lambda:app.ws.sel==(0,0,19,19) and app.edge_job is None,6,True)
-    c.event_generate("<ButtonRelease-1>",x=ex,y=ey)
-    assert app.painted_selection==(0,0,19,19)
-    assert c.xview()[1]==1 and c.yview()[1]==1
-    select_screen(ex-10,ey-10)
-    c.event_generate("<B1-Motion>",x=-16,y=-16)
-    wait(lambda:app.ws.sel==(19,19,0,0) and app.edge_job is None,6,True)
-    c.event_generate("<ButtonRelease-1>",x=0,y=0)
-    assert c.xview()[0]==0 and c.yview()[0]==0
     select_screen(x+w//2,y+h//2)
     c.event_generate("<B1-Motion>",x=ex+36,y=ey+36)
     wait(lambda:c.xview()[0]>0,3,True)
