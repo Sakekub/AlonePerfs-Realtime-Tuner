@@ -34,6 +34,63 @@ with tempfile.TemporaryDirectory() as tmp,patch.dict(os.environ,{"LOCALAPPDATA":
         assert p.source=="live" and p.data.count>0 and app.view=="Split"
         assert tuple(p.items)==CHANNEL_SETS["Fuel Log"]
         assert p.winfo_rooty()>app.canvas.winfo_rooty()
+        # The table initially has focus. P pins a hover, even if the mouse leaves.
+        now=time.monotonic()
+        app.history.clear()
+        for j in range(201):
+            app.history.append({"_t":now-20+j*.1,"rpm":1000+20*j,"map":42.+j*.2})
+        p.live()
+        pump()
+        app.canvas.focus_force()
+        pump()
+        left,right=p.rect
+        c.event_generate("<Motion>",x=(left+right)//2,y=12)
+        pump()
+        assert p.hovering and p.source=="live" and p.index is not None
+        selected=p.value("rpm")
+        app.canvas.event_generate("<KeyPress-p>")
+        pump()
+        c.event_generate("<Leave>")
+        pump()
+        assert p.source=="paused" and p.pinned and root.focus_get() is c
+        assert p.value("rpm")==selected and p.start>0
+        index=p.index
+        sel=app.ws.sel
+        c.event_generate("<Left>");pump()
+        assert p.index==index-1 and app.ws.sel==sel
+        verify()
+        c.event_generate("<Right>");pump()
+        assert p.index==index
+        span=p.end-p.start
+        c.event_generate("<Down>");pump()
+        assert p.end-p.start>span
+        c.event_generate("<Up>");pump()
+        assert abs(p.end-p.start-span)<1e-5 and p.index==index
+        c.event_generate("<Shift-Left>");pump()
+        assert p.index<index-1 and p.start<=p.data.times[p.index]<=p.end
+        verify()
+        c.event_generate("<Home>");pump()
+        assert p.index==0 and p.start==0
+        c.event_generate("<End>");pump()
+        assert p.index==p.data.count-1
+        c.event_generate("<KeyPress-p>");pump()
+        assert p.source=="live" and not p.pinned
+        app.canvas.focus_force();pump()
+        app.canvas.event_generate("<KeyPress-P>");pump()
+        assert p.source=="paused" and root.focus_get() is c
+        saved=p.index
+        left,top,cw,ch=app.map_geom
+        x,y=round(left+cw*1.5),round(top+ch*1.5)
+        app.canvas.event_generate("<Button-1>",x=x,y=y)
+        app.canvas.event_generate("<ButtonRelease-1>",x=x,y=y)
+        pump()
+        assert root.focus_get() is app.canvas
+        old=app.ws.sel
+        app.canvas.event_generate("<Right>");pump()
+        assert app.ws.sel!=old and p.index==saved
+        app.canvas.event_generate("<KeyPress-p>");pump()
+        assert p.source=="live"
+        print("PASS P pins hover, arrow movement, zoom, fast seek, fit boundaries, table focus")
         path=Path(tmp)/"map.csv"
         path.write_text("time,rpm,map,ign,lambda,afr\n0,500,20,30,1,14.7\n1,1000,45,26,1,14.7\n2,4913,91.5533,23.1,0.866,12.71\n3,,45,22,,\n4,5000,140,17,,\n")
         with patch("log_viewer.filedialog.askopenfilename",return_value=str(path)):p.open_csv()
@@ -65,6 +122,20 @@ with tempfile.TemporaryDirectory() as tmp,patch.dict(os.environ,{"LOCALAPPDATA":
         assert p.index==2 and app.last_cursor==(7,14);verify()
         app.open_log_viewer();pump()
         assert app.log_viewer.cursor==2 and app.log_viewer.visible
+        viewer=app.log_viewer
+        assert viewer.canvas is root.focus_get()
+        span=viewer.end-viewer.start
+        viewer.canvas.event_generate("<Up>");pump()
+        assert viewer.end-viewer.start<span
+        viewer.canvas.event_generate("<Down>");pump()
+        assert abs(viewer.end-viewer.start-span)<1e-5
+        viewer.canvas.event_generate("<Left>");pump()
+        assert viewer.cursor==1
+        viewer.canvas.event_generate("<Right>");pump()
+        assert viewer.cursor==2
+        viewer.toggle_play()
+        viewer.canvas.event_generate("<KeyPress-p>");pump()
+        assert not viewer.playing
         app.log_viewer.seek(1)
         app.switch_workspace("Fuel Log");pump()
         assert p.index==1 and not app.log_viewer.visible;verify()
@@ -72,7 +143,16 @@ with tempfile.TemporaryDirectory() as tmp,patch.dict(os.environ,{"LOCALAPPDATA":
         p=app.map_log
         assert p.source=="file" and p.index==1;verify()
         p.live();pump(.3);assert p.source=="live"
-        app.record();pump(.3);app.stop_record();p.recorded();pump()
+        app.record();pump(.3)
+        app.canvas.focus_force();pump()
+        app.canvas.event_generate("<KeyPress-p>");pump()
+        before=len(app.log)
+        snap=p.data
+        pump(.25)
+        assert p.source=="paused" and p.data is snap and app.recording and len(app.log)>before
+        p.canvas.event_generate("<KeyPress-p>");pump()
+        assert p.source=="live" and app.recording
+        app.stop_record();p.recorded();pump()
         assert p.data.count and p.source=="recording" and p.value("lambda") is not None
         p.select(1);pump()
         app.switch_workspace("Logging");pump()

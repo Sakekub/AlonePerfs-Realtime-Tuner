@@ -75,6 +75,12 @@ jobs:
       - name: Workspace visibility and navigation regression
         timeout-minutes: 2
         run: python -u tools/workspaces_smoke.py
+      - name: Axis editor and offline export regression
+        timeout-minutes: 2
+        run: python -u tools/axis_editor_smoke.py
+      - name: Check settings after clearing temporary files and recovering the backup
+        timeout-minutes: 2
+        run: python -u tools/track_studio_smoke.py
       - name: Fuel and ignition log trace regression
         timeout-minutes: 2
         run: python -u tools/map_log_smoke.py
@@ -99,7 +105,7 @@ jobs:
           python -m pip install --disable-pip-version-check "pyinstaller==6.16.0"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           @"
-          VERSION = "0.7.13"
+          VERSION = "0.7.14"
           BUILD = $env:GITHUB_RUN_NUMBER
           ATTEMPT = $env:GITHUB_RUN_ATTEMPT
           DRAFT = False
@@ -156,10 +162,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = "v0.7.13-build.$env:GITHUB_RUN_NUMBER.$env:GITHUB_RUN_ATTEMPT"
+          $tag = "v0.7.14-build.$env:GITHUB_RUN_NUMBER.$env:GITHUB_RUN_ATTEMPT"
           $installer = "release/AlonePerfs_Realtime_Tuner_v0.7_Setup_x86.exe"
-          $notes = "DidisTuningSuite 0.7.13 for Windows x86. Scrub Fuel Log and Ignition Log to trace RPM and MAP on the table and 3D surface. Includes larger graph readouts, a new empty workspace, grouped tuning channels and support for named Honda log columns. Estimated injector duty is labelled separately. Live values depend on ECU support and matched, reviewed profiles. Stop recording and disconnect the ECU before installing. Unsigned test build. No real vehicle validation. RAM and flash writes remain locked."
-          gh release create $tag $installer "release/SHA256SUMS.txt" --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --title "DidisTuningSuite v0.7.13 x86 (Build $env:GITHUB_RUN_NUMBER)" --notes "$notes" --prerelease --draft
+          $notes = "DidisTuningSuite 0.7.14 for Windows x86. Smoother parameter lists and a visual RPM/MAP axis editor. P pauses live log inspection while recording continues. Left/Right step through samples, Shift steps faster and Up/Down zoom. Settings and a backup now live beside the app in Settings. Existing preferences are imported automatically when available. Stop recording and disconnect the ECU before updating. Unsigned test build. No vehicle validation. ECU RAM and flash writes remain locked."
+          gh release create $tag $installer "release/SHA256SUMS.txt" --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --title "DidisTuningSuite v0.7.14 x86 (Build $env:GITHUB_RUN_NUMBER)" --notes "$notes" --prerelease --draft
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $preview = Join-Path $env:RUNNER_TEMP "AlonePerfs_Studio_Preview.png"
           if (Test-Path $preview) {

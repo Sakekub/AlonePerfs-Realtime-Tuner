@@ -8,6 +8,7 @@ class DockHandle(tk.Frame):
         super().__init__(app.body,bg=base,bd=0,highlightthickness=0)
         self.app=app;self.base=base;self.accent=accent;self.muted=muted
         self.mark=tk.Frame(self,bg=muted)
+        self.guide=tk.Frame(app.body,bg=accent,bd=0,highlightthickness=0)
         self.badge=tk.Label(app.body,font=font_spec(10),padx=10,pady=4,bg="#132435",fg="#ecf8ff")
         self.drag=None;self.pending=None;self.split=None
         for widget in (self,self.mark):
@@ -37,11 +38,6 @@ class DockHandle(tk.Frame):
         else:self.place(x=split.pos,y=split.start,width=split.gap,height=split.span)
         self.mark.place(relx=.5,rely=.5,anchor="center",width=44 if horizontal else 3,height=3 if horizontal else 44)
         self.lift()
-        if self.drag:
-            a=split.axis+2
-            self.badge.config(text=f'Map   {rects["map"][a]} px     /     Datalog   {rects["graph"][a]} px')
-            self.badge.place(relx=.5,y=8,anchor="n")
-            self.badge.lift()
 
     def usable(self):
         return self.split and self.app.can_switch_workspace() and not self.app.map_focus and self.app.prefs["active_page"]!="Logging"
@@ -56,24 +52,32 @@ class DockHandle(tk.Frame):
         self.target=s.pos
         self.focus_set();self.grab_set()
         self.highlight(True)
+        self.badge.place(relx=.5,y=8,anchor="n")
+        self.guide.lift();self.badge.lift()
+        self.preview()
         return "break"
 
     def move(self,event):
         if not self.drag:return
         s,_,start,_,_=self.drag
-        self.target=s.clamp(s.pos+(event.x_root,event.y_root)[s.axis]-start)
-        if self.pending is None:self.pending=self.after(15,self.apply)
+        target=s.clamp(s.pos+(event.x_root,event.y_root)[s.axis]-start)
+        if target==self.target:return "break"
+        self.target=target
+        if self.pending is None:self.pending=self.after(8,self.preview)
         return "break"
 
-    def apply(self):
+    def preview(self):
+        # Moving the actual panes rebuilds the RPM table, 3D mesh, live
+        # instruments and graph axes. Move only the guide until mouse-up.
         self.pending=None
         if not self.drag:return
-        s,rects,_,total,original=self.drag
-        prefs=self.app.prefs
-        values=dict(original)
-        if self.target!=s.pos:values[preference_key(prefs,s.axis)]=s.ratio(rects,self.target,total)
-        prefs["graph_splits"]=values
-        self.app.place_workspace()
+        split,rects,*_=self.drag
+        size=split.resize(rects,self.target)
+        a=split.axis+2
+        self.badge.config(text=f'Map   {size["map"][a]} px     /     Datalog   {size["graph"][a]} px')
+        pos=self.target+split.gap//2-1
+        if split.axis:self.guide.place(x=split.start,y=pos,width=split.span,height=2)
+        else:self.guide.place(x=pos,y=split.start,width=2,height=split.span)
 
     def clear_pending(self):
         if self.pending is not None:
@@ -83,14 +87,16 @@ class DockHandle(tk.Frame):
         if not self.drag:return
         if event:self.move(event)
         self.clear_pending()
-        self.apply()
-        changed=self.app.prefs["graph_splits"]!=self.drag[-1]
+        split,rects,_,total,original=self.drag
         self.drag=None
-        self.grab_release();self.badge.place_forget();self.highlight(False)
+        self.grab_release();self.guide.place_forget();self.badge.place_forget();self.highlight(False)
         self.app.canvas.focus_set()
-        self.app.place_workspace()
-        self.app.redraw_after_resize()
-        if changed:self.app.save_display_preferences()
+        if self.target!=split.pos:
+            prefs=self.app.prefs
+            key=preference_key(prefs,split.axis)
+            prefs["graph_splits"]={**original,key:split.ratio(rects,self.target,total)}
+            self.app.place_workspace()
+            self.app.save_display_preferences()
         return "break"
 
     def cancel(self,event=None):

@@ -4,6 +4,7 @@ from tkinter import font as tkfont, ttk
 from font_style import SPORT, new_font
 import os, math
 from display_config import fraction,limits,channel_color
+from smooth_scroll import PixelScroll
 
 def rounded(c,x1,y1,x2,y2,r,**kw):
     r=min(r,(x2-x1)/2,(y2-y1)/2)
@@ -258,7 +259,7 @@ class RuntimeBoard(tk.Frame):
         self.canvas=tk.Canvas(self,bg=self.panel,bd=0,highlightthickness=0)
         # Reserve a narrow scroll gutter; the thumb is dark and can be used even
         # on a tall narrow dock with many channels.
-        self.scrollbar=ttk.Scrollbar(self,orient="vertical",command=self.canvas.yview,style="Vertical.Modern.TScrollbar")
+        self.scrollbar=ttk.Scrollbar(self,orient="vertical",style="Vertical.Modern.TScrollbar")
         self.canvas.configure(yscrollcommand=self.scrollbar.set)
         self.canvas.pack(fill="both",expand=True,padx=(0,9))
         self.signals=list(signals);self.views={k:_Metric(self,k,channel_color(self.colors,k)) for k,*_ in signals}
@@ -266,9 +267,9 @@ class RuntimeBoard(tk.Frame):
         self.style=style if style in self.STYLES else "Parameter List"
         self.scale=max(.85,min(2.,float(self.winfo_fpixels("1p"))/1.3333))
         self.canvas.bind("<Configure>",lambda e:self.paint())
-        self.canvas.bind("<MouseWheel>",lambda e:self.canvas.yview_scroll(-int(e.delta/120),"units"))
-        self.canvas.bind("<Button-4>",lambda e:self.canvas.yview_scroll(-1,"units"))
-        self.canvas.bind("<Button-5>",lambda e:self.canvas.yview_scroll(1,"units"))
+        self.scroller=PixelScroll(self.canvas,25*self.scale)
+        self.scrollbar.configure(command=self.scroller.command)
+        self.scroller.bind_wheel(self.canvas,self.scrollbar,self)
     def _face(self,size,bold=False):
         key=(size,bold)
         if key not in self.fonts:self.fonts[key]=new_font(size,self.canvas)
@@ -324,7 +325,7 @@ class RuntimeBoard(tk.Frame):
                 self.items[key]=(val,unit_id,unit,False,value_w-3)
             self.update_value(key)
         total=max((y+hh for x,y,ww,hh in self.rects.values()),default=h)
-        c.configure(scrollregion=(0,0,w,max(h,total)),yscrollincrement=max(12,round(25*self.scale)))
+        c.configure(scrollregion=(0,0,w,max(h,total)))
         if total>h:
             self.scrollbar.place(relx=1,x=-9,rely=0,relheight=1,width=9)
             self.scrollbar.lift()
@@ -371,7 +372,7 @@ class RuntimeBoard(tk.Frame):
             meta["max_width"]=max(12,max_width);meta["font_size"]=max(8,round(size/self.scale));self.custom_items[key]=meta
             self.update_custom(key)
         total=max((y+hh for x,y,ww,hh in self.rects.values()),default=h)
-        c.configure(scrollregion=(0,0,w,max(h,total)),yscrollincrement=max(12,round(25*self.scale)))
+        c.configure(scrollregion=(0,0,w,max(h,total)))
         if total>h:self.scrollbar.place(relx=1,x=-9,rely=0,relheight=1,width=9);self.scrollbar.lift()
         else:self.scrollbar.place_forget();c.yview_moveto(0)
     def update_custom(self,key):
@@ -417,7 +418,7 @@ class RuntimeBoard(tk.Frame):
         if style not in self.STYLES:raise ValueError("Invalid Runtime style")
         self.style=style;self.signals=list(signals);self.custom_widgets=list(custom_widgets or [])
         self.views={k:self.views.get(k,_Metric(self,k,channel_color(self.colors,k))) for k,*_ in signals}
-        self.canvas.yview_moveto(0);self.paint()
+        self.scroller.command("moveto",0);self.paint()
     def geometry_ok(self):
         """Bounds and pairwise text non-overlap, including narrow scroll docks."""
         for key,(x,y,w,h) in self.rects.items():

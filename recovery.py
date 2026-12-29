@@ -12,7 +12,7 @@ from desktop_model import Workspace
 
 
 def folder():
-    return appearance.settings_path().parent / "Recovery"
+    return appearance.user_data_dir() / "Recovery"
 
 
 def backup(ws):

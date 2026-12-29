@@ -32,7 +32,7 @@ KIND=dict(demo_btn="stack",open_btn="open",close_bin="close",draft_load="audit",
           ori_compare="compare",program_btn="chip",bench_btn="tune",mixture_analysis="studio",log_analysis="audit",
           ribbon_pause="pause",ribbon_signals="signal",ribbon_log="export",engineering_studio="studio",
           ribbon_audit="audit",program_alt="chip",bind_axis="axes",ribbon_map="export",appearance_btn="tune",
-          workspace_visibility="stack",layout_menu="panels",update_btn="export")
+          workspace_visibility="stack",layout_menu="panels",update_btn="export",settings_folder="open")
 BREAKS={"close_bin","save_btn","edit_all","map_tools","program_btn","ribbon_pause","ribbon_log","program_alt","ribbon_map","update_btn"}
 
 class MenuPanel:

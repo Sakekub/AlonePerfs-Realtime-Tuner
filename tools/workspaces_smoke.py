@@ -8,6 +8,7 @@ from desktop import Desktop
 
 temp=tempfile.TemporaryDirectory()
 os.environ["LOCALAPPDATA"]=temp.name
+appearance.program_directory=lambda:Path(temp.name)/"Installed"
 root=tk.Tk()
 root.tk.call("tk","scaling",96/72)
 errors=[]

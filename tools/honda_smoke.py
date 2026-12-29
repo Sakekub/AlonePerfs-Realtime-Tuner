@@ -20,7 +20,7 @@ class Adapter:
     def read_calids(self,stop):return ("37805-RNA-Y330",)
     def close(self):pass
 
-with tempfile.TemporaryDirectory() as d,patch.dict(os.environ,{"LOCALAPPDATA":d}),patch("logger_session.J2534",Adapter),patch("desktop.messagebox.askyesno",side_effect=AssertionError("Unexpected confirmation")):
+with tempfile.TemporaryDirectory() as d,patch.dict(os.environ,{"LOCALAPPDATA":d}),patch("appearance.program_directory",return_value=Path(d)/"Installed"),patch("logger_session.J2534",Adapter),patch("desktop.messagebox.askyesno",side_effect=AssertionError("Unexpected confirmation")):
     root=tk.Tk()
     root.tk.call("tk","scaling",96/72)
     errors=[]

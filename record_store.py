@@ -4,11 +4,11 @@ import os
 from datetime import datetime
 from tempfile import NamedTemporaryFile
 from pathlib import Path
-from appearance import settings_path
+from appearance import user_data_dir
 from display_config import METRICS
 
 def log_dir():
-    return settings_path().parent / "Logs"
+    return user_data_dir() / "Logs"
 
 def rows(records):
     keys=["stamp","source","rpm","map","map_raw","tps","ign","stft","ltft","ect","iat","maf","speed","load","loop"]

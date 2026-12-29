@@ -8,7 +8,7 @@ from tkinter import filedialog, messagebox
 from axis_model import Binding
 from display_config import TRACE_WIDTH
 from font_style import font_spec, table_spec
-from log_model import CHANNELS, LogData, numeric, view_range
+from log_model import CHANNELS, LogData, numeric, view_range, reveal_time, time_jump
 from log_viewer import LogViewer, clock
 from modern_ui import FlatButton
 from timeplot import padded
@@ -69,6 +69,23 @@ def live_window(history,end,seconds):
     return data
 
 
+def review_window(history, visible):
+    """Prepend retained history once, preserving exactly the frozen frame and timestamp."""
+    if not visible.count or visible.origin is None or not history or history[0]["_t"]>=visible.origin:
+        return visible
+    older=[row for row in history if row["_t"]<visible.origin]
+    delta=visible.origin-older[0]["_t"]
+    data=live_window(older,visible.origin,delta)
+    if not data.count:return visible
+    offset=visible.origin-data.origin
+    for name in data.columns.keys() | visible.columns.keys():
+        values=data.columns.setdefault(name,[None]*data.count)
+        values.extend(visible.columns[name] if name in visible.columns else [None]*visible.count)
+    data.times.extend(t+offset for t in visible.times)
+    data.channels.update(visible.channels)
+    return data
+
+
 class MapLog(tk.Frame):
     """One shared playhead for the Fuel Log and Ignition Log workspaces."""
     def __init__(self,parent,app,palette):
@@ -116,6 +133,10 @@ class MapLog(tk.Frame):
             c.bind("<"+key+">",lambda e,d=delta:self.step(d))
         for n,d in ((4,-1),(5,1)):
             c.bind(f"<Button-{n}>",lambda e,d=d:self.step(d))
+        for key,d in (("Left",-1),("Right",1)):
+            c.bind("<Shift-"+key+">",lambda e,d=d:self.jump(d))
+        c.bind("<Up>",lambda e:self.zoom(.8))
+        c.bind("<Down>",lambda e:self.zoom(1.25))
         c.bind("<space>",lambda e:self.pause())
         c.bind("<Button-3>",self.color_menu)
         self.dragging=False;self.hovering=False;self.pinned=False
@@ -126,6 +147,7 @@ class MapLog(tk.Frame):
         self.page=page
         self.cancel_scrub()
         if not page:
+            if self.focus_get() is self.canvas:self.app.canvas.focus_set()
             self.place_forget();self.dragging=False
             self.from_logging=self.app.prefs["active_page"]=="Logging"
             return
@@ -144,12 +166,14 @@ class MapLog(tk.Frame):
 
     def reset_live(self):
         if self.source in ("live","paused"):
+            self.cancel_scrub()
+            self.pinned=False;self.dragging=False
             self.live_sample=None;self.data=LogData();self.index=None
             self.source="live";self.next_frame=0.;self.schedule()
 
     def live(self):
         self.cancel_scrub()
-        self.pinned=False
+        self.pinned=False;self.dragging=False
         self.source="live";self.live_sample=None;self.next_frame=0.;self.signature=None
         self.tick(time.monotonic())
 
@@ -198,7 +222,7 @@ class MapLog(tk.Frame):
             previous=self.pending_import;self.pending_import=None
             if v.data is not previous:self.use_viewer(v)
             else:self.schedule()
-        if self.source!="live" or now<self.next_frame:return
+        if self.source!="live" or self.hovering or now<self.next_frame:return
         self.next_frame=now+1/30
         rows=self.app.history
         last=rows[-1]["_t"] if rows else None
@@ -301,7 +325,7 @@ class MapLog(tk.Frame):
         self.paint_cursor()
 
     def sync_header(self):
-        label={"live":"Live","paused":"Paused","recording":"Recorded","file":self.data.name[:30]}[self.source]
+        label={"live":"Inspect" if self.hovering else "Live","paused":"Paused  [P]","recording":"Recorded","file":self.data.name[:30]}[self.source]
         if self.pending_import is not None:label="Reading CSV…"
         if self.source_label.cget("text")!=label:self.source_label.configure(text=label)
         self.has_log=bool(self.app.log)
@@ -336,25 +360,51 @@ class MapLog(tk.Frame):
     def set_status(self,caption):
         if self.trace_label.cget("text")!=caption:self.trace_label.configure(text=caption)
 
+    def pin(self):
+        """Lock an inspection to this snapshot without stopping the logger."""
+        self.canvas.focus_set()
+        pending=self.pending_x if self.scrub_job is not None else None
+        self.cancel_scrub()
+        self.dragging=False
+        self.pinned=True
+        if pending is not None:self.at(pending)
+        if self.source=="live":
+            frame=self.data
+            self.data=review_window(self.app.history,frame)
+            if self.data is not frame:
+                shift=frame.origin-self.data.origin
+                self.start+=shift
+                self.end+=shift
+                if self.index is not None:self.index+=self.data.count-frame.count
+                self.schedule()
+            self.source="paused"
+            self.sync_header()
+
     def pause(self):
-        if self.source=="paused":self.live()
-        elif self.source=="live":
-            self.source="paused";self.sync_header()
+        if self.source=="paused":
+            self.live()
+        elif self.source in ("file","recording") and self.pinned and self.focus_get() is self.canvas:
+            self.pinned=False
+        else:
+            self.pin()
         return "break"
 
     def fit(self):
         if self.source=="live":return
         self.pinned=False
-        self.start=0.;self.end=max(.001,self.data.duration);self.schedule()
+        self.start=0.;self.end=max(.001,self.data.duration)
+        self.sync_viewer()
+        self.schedule()
         return "break"
 
     def zoom(self,factor):
-        if not self.data.count:return
-        if self.source=="live":self.pause()
+        if not self.data.count:return "break"
+        self.pin()
         i=self.index if self.index is not None else self.data.count-1
         self.index=i
         t=self.data.times[i];span=(self.end-self.start)*factor
         self.start,self.end=view_range(self.data.duration,t-span/2,span)
+        self.sync_viewer()
         self.schedule()
         return "break"
 
@@ -374,22 +424,28 @@ class MapLog(tk.Frame):
         t=self.data.times[i]
         self.index=i
         if not self.start<=t<=self.end:
-            span=self.end-self.start
-            self.start,self.end=view_range(self.data.duration,t-span/2,span)
+            self.start,self.end=reveal_time(self.data.duration,self.start,self.end,t)
             self.schedule()
         else:self.paint_cursor()
+        self.sync_viewer()
+
+    def sync_viewer(self):
         v=self.app.log_viewer
         if v and v.data is self.data and not v.visible:
             if v.follow.get():v.follow.set(False)
-            v.cursor=t
+            if self.index is not None:v.cursor=self.data.times[self.index]
             v.start,v.end=self.start,self.end
 
     def step(self,delta):
         if self.data.count:
-            self.cancel_scrub()
-            self.pinned=True
-            if self.source=="live":self.pause()
+            self.pin()
             self.select((self.index if self.index is not None else self.data.count-1)+delta)
+        return "break"
+
+    def jump(self,direction):
+        if self.data.count:
+            self.pin()
+            self.select(time_jump(self.data,self.index,self.end-self.start,direction))
         return "break"
 
     def wheel(self,e):
@@ -398,15 +454,15 @@ class MapLog(tk.Frame):
 
     def press(self,e):
         if not self.rect or e.x<self.rect[0]:return
-        self.canvas.focus_set()
-        if self.source=="live":self.pause()
-        self.dragging=True;self.pinned=True
-        self.cancel_scrub();self.at(e.x)
+        self.pin()
+        self.dragging=True
+        self.at(e.x)
 
     def hover(self,e):
         if not self.rect or e.x<self.rect[0] or not self.data.count:return
-        if self.source=="live":
-            self.pause();self.hovering=True
+        if self.source=="live" and not self.hovering:
+            self.hovering=True
+            self.sync_header()
         if not self.pinned and (self.hovering or self.source in ("file","recording")):self.drag(e)
 
     def drag(self,e):

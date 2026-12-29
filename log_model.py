@@ -262,6 +262,23 @@ def view_range(duration,start,span):
     start=max(0.,min(total-span,start))
     return start,start+span
 
+def reveal_time(duration,start,end,t):
+    """Keep the cursor visible when stepping, without jumping half a screen."""
+    span=end-start
+    if t<start:return view_range(duration,t,span)
+    if t>end:return view_range(duration,t-span,span)
+    return start,end
+
+
+def time_jump(data,index,span,direction):
+    """Move about a tenth of the visible range, at least one recorded sample."""
+    if not data.count:return None
+    if index is None:index=data.count-1
+    target=data.nearest(data.times[index]+direction*span*.1)
+    if direction<0:return max(0,min(index-1,target))
+    return min(data.count-1,max(index+1,target))
+
+
 def time_bins(times,start,end,width):
     """All channels in a viewport share these chronological pixel boundaries."""
     i=bisect_left(times,start);j=bisect_right(times,end)

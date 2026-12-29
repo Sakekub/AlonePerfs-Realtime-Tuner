@@ -1,5 +1,5 @@
 """Real Tk UI, isolated preferences and demo signals only."""
-import os,sys,tempfile,time,tkinter as tk
+import os,sys,shutil,tempfile,time,tkinter as tk
 from pathlib import Path
 from tkinter import ttk
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
@@ -32,7 +32,8 @@ def run(reopen=False):
             assert len(app.metric)==7 and "rpm" not in app.metric
             assert app.workspace_widgets["explorer"].winfo_ismapped()
             assert app.prefs["workspace_profiles"]["Saved"]==workspace_layout.PRESETS["Wide map"]
-            print("PASS restored display, channels, explorer and saved workspace")
+            assert app.plot_keys=={"map","tps"}
+            print("PASS restored display, graph signals, channels, explorer and saved workspace")
             return
         assert app.prefs["active_page"]=="Ignition" and app.view=="Stack"
         assert app.prefs["graph_mode"]=="Groups" and len(app.metric)==8
@@ -75,6 +76,13 @@ def run(reopen=False):
         next(w for w in children(win) if isinstance(w,FlatButton) and w.cget("text")=="Apply & save").invoke()
         pump()
         assert "rpm" not in app.metric and len(app.metric)==7
+        app.choose_signals()
+        pump()
+        win=root.grab_current()
+        switches()[0].event_generate("<Button-1>",x=20,y=10)
+        next(w for w in children(win) if isinstance(w,FlatButton) and w.cget("text")=="Apply & save").invoke()
+        pump()
+        assert app.plot_keys=={"map","tps"}
         app.prefs["workspace_profiles"]={"Saved":workspace_layout.PRESETS["Wide map"]}
         app.switch_workspace("Lambda")
         pump()
@@ -90,5 +98,17 @@ def run(reopen=False):
 if __name__=="__main__":
     with tempfile.TemporaryDirectory() as directory:
         os.environ["LOCALAPPDATA"]=directory
+        appearance.program_directory=lambda:Path(directory)/"Installed"
+        scratch=Path(directory)/"Temp"
+        scratch.mkdir()
+        os.environ["TEMP"]=os.environ["TMP"]=str(scratch)
         run()
+        config=Path(directory)/"Installed"/"Settings"/"settings.json"
+        backup=config.with_name("settings.backup.json")
+        assert config.read_bytes()==backup.read_bytes()
+        shutil.rmtree(scratch)
         run(reopen=True)
+        config.write_bytes(b"truncated")
+        run(reopen=True)
+        assert config.read_bytes()==backup.read_bytes()
+        print("PASS Temp removal and restoring a broken local settings file")

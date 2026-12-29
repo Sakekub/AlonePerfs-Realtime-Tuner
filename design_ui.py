@@ -88,7 +88,7 @@ class Instruments(RuntimeBoard):
                 limit-=1
             self.strips[key]=(val,uid,unit,line,a,b,z,limit)
             self.update_value(key)
-        c.configure(scrollregion=(0,0,w,total),yscrollincrement=25)
+        c.configure(scrollregion=(0,0,w,total))
         if total>h:self.scrollbar.place(relx=1,x=-9,rely=0,relheight=1,width=9)
         else:self.scrollbar.place_forget();c.yview_moveto(0)
 

@@ -6,6 +6,7 @@ from copy import deepcopy
 import display_config as dc
 from can_parameters import ALL_FIELDS, REQUEST_BY_FIELD
 from modern_ui import FlatButton,ChannelSwitch
+from smooth_scroll import PixelScroll
 from tuning_channels import GROUPS,TUNING_KEYS,EXTRA,SEARCH_NAMES,source_hint
 
 class Designer:
@@ -68,12 +69,14 @@ class ChannelPicker:
                 self.tab_buttons[name]=btn
         mid=designer.frame(self.host);mid.pack(fill="both",expand=True)
         self.canvas=tk.Canvas(mid,bg=designer.panel,bd=0,highlightthickness=0);self.canvas.pack(side="left",fill="both",expand=True)
-        sb=ttk.Scrollbar(mid,orient="vertical",command=self.canvas.yview,style="Vertical.Modern.TScrollbar");sb.pack(side="right",fill="y")
+        sb=ttk.Scrollbar(mid,orient="vertical",style="Vertical.Modern.TScrollbar");sb.pack(side="right",fill="y")
         self.canvas.configure(yscrollcommand=sb.set)
         self.cards=designer.frame(self.canvas);self.window=self.canvas.create_window(0,0,anchor="nw",window=self.cards)
         self.cards.bind("<Configure>",lambda e:self.canvas.configure(scrollregion=self.canvas.bbox("all")))
         self.canvas.bind("<Configure>",self.resize)
-        self.canvas.bind("<MouseWheel>",self.wheel)
+        self.scroller=PixelScroll(self.canvas,60*designer.win.winfo_fpixels("1p")/(96/72))
+        sb.configure(command=self.scroller.command)
+        self.scroller.bind_wheel(self.canvas,self.cards,sb)
         self.switches={}
         for i in range(2):self.cards.columnconfigure(i,weight=1,uniform="channels")
         if large:
@@ -109,8 +112,6 @@ class ChannelPicker:
             for k,t in self.traces.items():
                 try:self.vars[k].trace_remove("write",t)
                 except tk.TclError:pass
-    def wheel(self,e):
-        self.canvas.yview_scroll(-1 if e.delta>0 else 1,"units");return "break"
     def on_change(self,k):
         if self.changed:self.changed()
     def selected(self):return [k for k in self.keys if self.vars[k].get()]
@@ -150,11 +151,10 @@ class ChannelPicker:
             else:detail=dc.scale_label(k) if series else "State"
             switch=ChannelSwitch(self.cards,self.vars[k],title,detail,dc.channel_color(d.app.prefs.get("channel_colors",{}),k),palette,d.face,large=self.large)
             self.switches[k]=switch
-            switch.bind("<MouseWheel>",self.wheel,add="+")
-            switch.bind("<Button-4>",lambda e:self.canvas.yview_scroll(-1,"units"));switch.bind("<Button-5>",lambda e:self.canvas.yview_scroll(1,"units"))
+            self.scroller.bind_wheel(switch)
         if not self.visible:d.label(self.cards,"No matching channels",14 if self.large else 10,d.muted).grid(row=0,column=0,columnspan=2,pady=20)
         self.arrange()
-        self.canvas.yview_moveto(0)
+        self.scroller.command("moveto",0)
 
 class RuntimeChannels(Designer):
     """Keep the original selector size at compact desktop density."""

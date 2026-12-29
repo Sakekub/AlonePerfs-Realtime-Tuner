@@ -25,6 +25,7 @@ from build_info import VERSION, BUILD, ATTEMPT, DRAFT, PRODUCT_NAME
 from settings_ui import SettingsWindow, Switch
 import record_store, recovery
 from dock_handle import DockHandle
+from smooth_scroll import PixelScroll
 from runtime_options import RuntimeButton,RuntimeOptions
 from design_ui import PageStrip, Instruments, map_ramp, sections
 
@@ -103,15 +104,20 @@ def fmt(v,dp=0):return "—" if v is None else v if isinstance(v,str) else f"{v:
 class Desktop:
     def __init__(self,root,simulation=True,preferences=None,auto_updates=True,boot=None):
         if boot:boot.stage(38,"Reading local preferences")
-        self.root=root;self.persist_preferences=preferences is None;self.prefs=appearance.load() if preferences is None else appearance.normalize(preferences)
-        if preferences is None and simulation and not appearance.settings_path().exists():
-            self.prefs=appearance.track_studio()
+        self.root=root
+        self.persist_preferences=preferences is None
+        self.settings_error=False
+        if self.persist_preferences:
+            self.prefs=appearance.load(first_run=appearance.track_studio if simulation else None,
+                                       warn=lambda msg:root.after_idle(self.settings_warning,msg))
+        else:
+            self.prefs=appearance.normalize(preferences)
         set_palette(self.prefs)
         set_icon(self.root)
         self.root.title(f"{PRODUCT_NAME}  ·  {VERSION}")
         self.root.configure(bg=BG);self.root.geometry(f"{min(1700,max(1150,root.winfo_screenwidth()-40))}x{min(950,max(690,root.winfo_screenheight()-80))}");self.root.minsize(1150,690)
         self.ws=Workspace();self.session=Session();self.mode="demo" if simulation else "offline"
-        self.ori_root=appearance.settings_path().parent/"workshop"
+        self.ori_root=appearance.user_data_dir()/"workshop"
         self.ori=Review()
         self.tune_review=None
         self.ori_queue=None
@@ -130,7 +136,7 @@ class Desktop:
         self.value_job=None
         self.value_tip=None
         self.grid_items=[]
-        self.inline=None;self.bin_path=None;self.plot_frozen=False;self.review=[];self.plot_keys=set(METRIC_DEFAULT)
+        self.inline=None;self.bin_path=None;self.plot_frozen=False;self.review=[];self.plot_keys=set(self.prefs["plot_signals"])
         self.plot_dirty=True;self.next_plot=0.;self.next_demo=0.;self.last_metric=0;self.last_rate=0;self.last_log_label=0;self.last_cursor=None;self.trace_cells={};self.trace_key=None;self.last_trace_time=0
         self.ui_frames=deque(maxlen=360);self.demo_samples=deque(maxlen=180);self.plot_frames=deque(maxlen=180)
         self.update_busy=False;self.updates=queue.Queue();self.settings=None;self.settings_controller=None;self.programming=None;self.log_viewer=None;self.studio=None
@@ -267,7 +273,7 @@ class Desktop:
         self.preview=tk.Canvas(canvasbox,bg=BG if black else PANEL,highlightthickness=1,highlightbackground=LINE,bd=0,cursor="fleur",height=140)
         self.preview.grid(row=0,column=2,sticky="nsew",padx=(6,0));self.preview.grid_remove()
         canvasbox.columnconfigure(0,weight=3);canvasbox.columnconfigure(2,weight=0)
-        self.preview.bind("<Configure>",lambda e:None if self.divider.drag else self.draw_preview())
+        self.preview.bind("<Configure>",lambda e:self.draw_preview())
         self.preview.bind("<Button-1>",self.begin_preview_drag)
         self.preview.bind("<ButtonRelease-1>",self.end_preview_drag)
         self.preview.bind("<B1-Motion>",self.drag_preview)
@@ -356,7 +362,7 @@ class Desktop:
         plotbox=frame(bottom);plotbox.pack(fill="both",expand=True,padx=8)
         self.plot=tk.Canvas(plotbox,bg=signal_palette[0] if black else signal_palette[2],highlightthickness=0,bd=0,height=80)
         self.plot_scroll=ttk.Scrollbar(plotbox,orient="vertical",style="Vertical.Modern.TScrollbar",command=self.plot_scroll_event)
-        self.plot.configure(yscrollcommand=self.plot_scroll.set,yscrollincrement=24)
+        self.plot.configure(yscrollcommand=self.plot_scroll.set)
         self.group_scroll_shown=False;self.plot_extent=None
         self.plot_renderer=RetainedPlot(self.plot,signal_palette[3],signal_palette[5],table_spec(11),self.prefs["channel_colors"]);self.banner_state=None
         self.plot_hover=None
@@ -364,8 +370,8 @@ class Desktop:
         self.plot.bind("<Leave>",self.leave_plot)
         self.plot.configure(cursor="crosshair")
         self.plot.pack(side="left",fill="both",expand=True);self.plot.bind("<Configure>",lambda e:self.mark_plot())
-        self.plot.bind("<MouseWheel>",lambda e:self.plot_wheel(-int(e.delta/120)))
-        self.plot.bind("<Button-4>",lambda e:self.plot_wheel(-1));self.plot.bind("<Button-5>",lambda e:self.plot_wheel(1))
+        self.plot_scroller=PixelScroll(self.plot,24,changed=self.mark_plot)
+        self.plot_scroller.bind_wheel(self.plot,self.plot_scroll)
         self.plot.bind("<Button-3>",self.graph_context)
         self.review_pos=tk.DoubleVar(value=0)
         self.timeline=FlatTimeline(bottom,self.review_pos,lambda _:self.mark_plot(),LINE,ACCENT,FG)
@@ -432,9 +438,7 @@ class Desktop:
         if candidate and candidate!=original:
             self.prefs=appearance.normalize({**self.prefs,"workspace":candidate,"active_page":"Custom"})
             self.sync_workspace_button()
-            try:
-                if self.persist_preferences:appearance.save(self.prefs)
-            except OSError:pass
+            self.save_display_preferences()
         self.place_workspace()
     def place_workspace(self):
         if not hasattr(self,"workspace_widgets"):return
@@ -476,9 +480,7 @@ class Desktop:
         self.prefs["explorer_collapsed"]=not self.prefs.get("explorer_collapsed",False)
         if self.prefs["active_page"] in ("Fuel","Ignition","Lambda"):
             self.prefs["family_explorer_collapsed"]=self.prefs["explorer_collapsed"]
-        try:
-            if self.persist_preferences:appearance.save(self.prefs)
-        except OSError:pass
+        self.save_display_preferences()
         self.place_workspace();self.draw_map();self.draw_plot()
     def workspace_available(self,name):
         return self.ws.empty or not workspace_layout.family(name) or bool(self.family_indices(name))
@@ -533,9 +535,7 @@ class Desktop:
         if name in workspace_layout.LOG_FAMILIES:self.set_view("Split")
         elif name in ("Fuel","Ignition","Lambda"):self.set_view(self.prefs["family_view"])
         elif name!="Logging":self.set_view("2D")
-        try:
-            if persist and self.persist_preferences:appearance.save(self.prefs)
-        except OSError:pass
+        if persist:self.save_display_preferences()
         self.activate_workspace()
     def back_to_tune(self):
         page=previous=self.last_tuning_page
@@ -546,9 +546,7 @@ class Desktop:
         if page==previous and self.return_layout:
             self.prefs=appearance.normalize({**self.prefs,**self.return_layout})
             self.place_workspace()
-            if self.persist_preferences:
-                try:appearance.save(self.prefs)
-                except OSError:pass
+            self.save_display_preferences()
         if self.ws.active is active and active is not None:
             self.ws.select(*selection)
             if self.view!=view:self.set_view(view)
@@ -563,6 +561,7 @@ class Desktop:
             self.map_log.from_logging=True
             if self.log_viewer:self.log_viewer.show()
             else:self.log_viewer=LogViewer(self)
+            self.log_viewer.canvas.focus_set()
             return
         if self.log_viewer:self.log_viewer.hide()
         if not self.ws.empty and workspace_layout.family(name):
@@ -599,7 +598,7 @@ class Desktop:
         if not self.can_switch_workspace():return
         flag={"telemetry":"runtime_collapsed","graph":"datalog_collapsed"}[key]
         self.prefs[flag]=not self.prefs[flag]
-        if self.persist_preferences:appearance.save(self.prefs)
+        self.save_display_preferences()
         self.place_workspace();self.draw_map();self.draw_plot()
     def active_runtime_tab(self):
         return self.prefs["runtime_tabs"][self.prefs["runtime_tab"]]
@@ -634,10 +633,18 @@ class Desktop:
         self.resize_runtime_header(self.runtime_options.master.winfo_width())
         self.runtime_board.configure_signals(self.runtime_signals(),self.prefs["runtime_style"],self.active_runtime_tab()["widgets"])
         self.metric=self.runtime_board.views;self.update_metrics(self.data)
+    def settings_warning(self,detail):
+        if not self.settings_error:
+            self.settings_error=True
+            messagebox.showwarning("Settings",detail,parent=self.root)
     def save_display_preferences(self):
-        if self.persist_preferences:
-            try:appearance.save(self.prefs)
-            except OSError as e:messagebox.showerror("Display settings",f"Applied for this session only: {e}",parent=self.root)
+        if not self.persist_preferences:return
+        try:
+            appearance.save(self.prefs)
+            self.settings_error=False
+        except OSError as exc:
+            self.settings_warning(f"Could not save all settings in {appearance.settings_path().parent}. "
+                                  f"Check folder permissions and free space.\n{exc}")
     def channel_color(self,key):
         return channel_color(self.prefs["channel_colors"],key)
     def open_channel_colors(self,key=None):
@@ -683,9 +690,7 @@ class Desktop:
             # These three pages have the same layout. Retain collapsed panels and the active view.
             self.prefs["active_page"]=self.last_tuning_page=family
             self.sync_workspace_button()
-            if self.persist_preferences:
-                try:appearance.save(self.prefs)
-                except OSError:pass
+            self.save_display_preferences()
         self.cancel_inline();self.ws.choose(i)
         self.step.set(str(10**(-m.dp)) if m.dp else "1")
         if not self.nav.exists(f"m{i}"):self.finder.query.set("")
@@ -701,7 +706,7 @@ class Desktop:
             "ECU":[("can_parameters","Honda Auto Scan / Channels",self.open_can_parameters,""),("ori_compare","ORI / Compare",self.open_ori,""),("program_btn","ECU Programming",self.open_programming,""),("bench_btn","RAM Bench",self.open_bench,"")],
             "Datalog":[("mixture_analysis","Mixture / Knock / Dyno",self.open_studio,""),("log_analysis","Log Analysis",self.open_log_viewer,""),("ribbon_pause","Pause / Resume",self.pause_plot,"P"),("ribbon_signals","Signals",self.choose_signals,""),("ribbon_log","Export CSV",self.export_log,"")],
             "Tools":[("engineering_studio","Engineering Studio",self.open_studio,""),("ribbon_audit","Edit audit",self.export_audit,""),("program_alt","Firmware / SUM8",self.open_programming,""),("bind_axis","Bind / export BIN axes…",lambda:open_axes(self,True),""),("ribbon_map","Export map CSV",self.export_map,"")],
-            "Settings":[("appearance_btn","Appearance",self.open_settings,""),("workspace_visibility","Workspaces…",self.open_workspace_visibility,""),("layout_menu","Layout",None,""),("update_btn","Updates",self.open_update_settings,"")],
+            "Settings":[("appearance_btn","Appearance",self.open_settings,""),("workspace_visibility","Workspaces…",self.open_workspace_visibility,""),("layout_menu","Layout",None,""),("update_btn","Updates",self.open_update_settings,""),("settings_folder","Open settings folder",self.open_settings_folder,"")],
         }
         self.tabs={};self.menus={};self.menu_entries={}
         self.layout_var=tk.StringVar(master=self.root,value=self.prefs["active_page"])
@@ -864,9 +869,7 @@ class Desktop:
         for name,b in self.view_buttons.items():b.config(bg=ACCENT if name==v else CARD,fg="#ffffff" if name==v else FG)
         if self.prefs["active_page"] in ("Fuel","Ignition","Lambda"):
             self.prefs["family_view"]=v
-            if self.persist_preferences:
-                try:appearance.save(self.prefs)
-                except OSError:pass
+            self.save_display_preferences()
         self.layout_map_view()
         self.canvas.xview_moveto(0);self.canvas.yview_moveto(0);self.draw_map()
     def layout_map_view(self):
@@ -898,9 +901,7 @@ class Desktop:
     def set_cell_zoom(self,zoom):
         self.prefs["cell_zoom"]=zoom;self.cell_zoom_btn.config(text=f"Cells {zoom}% ▾")
         self.draw_map()
-        if self.persist_preferences:
-            try:appearance.save(self.prefs)
-            except OSError:pass
+        self.save_display_preferences()
     def draw_preview(self):
         if self.view not in ("Split","Stack") or not self.ws.active or self.preview.winfo_width()<80:return
         c=self.preview;m=self.ws.active;w,h=c.winfo_width(),c.winfo_height()
@@ -1173,16 +1174,11 @@ class Desktop:
         items=c.find_all()
         c.legend_items=items[items.index(start)+1:]
 
-    def redraw_after_resize(self):
-        if self.view=="3D" or not self.ws.active:self.draw_map()
-        elif self.view in ("Stack","Split"):self.draw_preview()
-        self.mark_plot()
-
     def canvas_resized(self,e):
         size=(e.width,e.height)
         if size!=self._canvas_size:
             self._canvas_size=size
-            if not self.divider.drag:self.draw_map()
+            self.draw_map()
     def draw_map(self):
         if not hasattr(self,"canvas"):return
         self.stop_table_pan()
@@ -1616,14 +1612,12 @@ class Desktop:
         try:ms=max(0,min(2000,int(self.trace_delay_var.get())))
         except ValueError:ms=self.prefs["trace_delay_ms"]
         self.trace_delay_var.set(str(ms));self.prefs["trace_delay_ms"]=ms;self.trace_cells.clear();self.last_cursor=None;self.last_trace_time=0
-        try:appearance.save(self.prefs)
-        except OSError:pass
+        self.save_display_preferences()
         self.update_map_cursor()
         return "break"
     def toggle_trace(self):
         self.prefs["trace_enabled"]=not self.prefs["trace_enabled"];self.trace_toggle_btn.config(text="Trace ON" if self.prefs["trace_enabled"] else "Trace OFF")
-        try:appearance.save(self.prefs)
-        except OSError:pass
+        self.save_display_preferences()
         self.trace_cells.clear();self.last_cursor=None;self.last_trace_time=0;self.canvas.delete("cursor");self.update_map_cursor()
     def trace_log(self):
         panel=self.map_log;m=self.ws.active
@@ -1945,6 +1939,14 @@ class Desktop:
         if self.phase=="stopping":return
         if self.phase in ("live","connecting"):self.disconnect()
         else:self.connect()
+    def open_settings_folder(self):
+        folder=appearance.settings_path().parent
+        try:
+            folder.mkdir(parents=True,exist_ok=True)
+            if os.name=="nt":os.startfile(str(folder))
+            else:messagebox.showinfo("Settings folder",str(folder),parent=self.root)
+        except OSError as exc:
+            messagebox.showerror("Settings folder",str(exc),parent=self.root)
     def open_settings(self):
         if self.settings and self.settings.winfo_exists():self.settings.lift();return
         if self.bench or self.programming or self.studio or self.update_busy:return
@@ -1977,7 +1979,8 @@ class Desktop:
         if not self.update_idle() or self.update_busy:return
         def apply(data):
             data={**data,"active_page":"Custom"}
-            try:appearance.save(data)
+            try:
+                if self.persist_preferences:appearance.save(data)
             except OSError as e:messagebox.showerror("Workspace",str(e),parent=self.root);return
             self.apply_preferences(data)
         WorkspaceEditor(self.root,self.prefs,appearance.PALETTES[self.prefs["theme"]],apply)
@@ -2011,7 +2014,8 @@ class Desktop:
         label(win,"Check & install closes this app automatically, then reopens it. Edits are saved in Recovery. Stop recording and disconnect the ECU first. Unsigned installer with SHA-256 verification.",10,MUTED,BG,wraplength=430,justify="left").pack(anchor="w",padx=18,pady=8)
         def save(check=False):
             data={**self.prefs,"auto_update":auto.get(),"auto_install":install.get()}
-            try:appearance.save(data)
+            try:
+                if self.persist_preferences:appearance.save(data)
             except OSError as e:messagebox.showerror("Updates",str(e),parent=win);return
             self.prefs=data;win.destroy()
             if check:self.check_updates()
@@ -2159,7 +2163,7 @@ class Desktop:
     def open_graph_groups(self):GraphGroupEditor(self)
     def configure_graph_groups(self,groups):
         self.prefs=appearance.normalize({**self.prefs,"graph_groups":groups,"graph_mode":"Groups"})
-        self.save_display_preferences();self.plot.yview_moveto(0);self.plot_dirty=True;self.draw_plot()
+        self.save_display_preferences();self.plot_scroller.command("moveto",0);self.draw_plot()
     def graph_context(self,e):
         key=self.plot_renderer.channel_at(self.plot.canvasx(e.x),self.plot.canvasy(e.y))
         menu=self._menu(self.root)
@@ -2172,12 +2176,9 @@ class Desktop:
         menu.tk_popup(e.x_root,e.y_root)
     def set_graph_mode(self,mode):
         self.prefs=appearance.normalize({**self.prefs,"graph_mode":mode});self.save_display_preferences()
-        self.plot.yview_moveto(0);self.plot_dirty=True;self.draw_plot()
+        self.plot_scroller.command("moveto",0);self.draw_plot()
     def plot_scroll_event(self,*args):
-        self.plot.yview(*args);self.mark_plot();self.draw_plot()
-    def plot_wheel(self,d):
-        if self.prefs["graph_mode"]=="Groups":self.plot_scroll_event("scroll",d,"units")
-        return "break"
+        self.plot_scroller.command(*args)
     def choose_signals(self):
         d=Designer(self,"Datalog · Graph signals","790x680")
         title=d.frame(d.win);title.pack(fill="x",padx=12,pady=10)
@@ -2190,8 +2191,8 @@ class Desktop:
         def done():
             keys=picker.selected()
             if len(keys)>MAX_GRAPH_CHANNELS:return d.warning(f"Choose up to {MAX_GRAPH_CHANNELS} overlay signals. Use Graph Groups for more.")
-            self.plot_keys=set(keys);self.prefs.update(plot_fps=refresh.get(),plot_window_s=window.get(),graph_mode=graph_mode.get())
-            self.save_display_preferences();self.next_plot=0.;self.plot.yview_moveto(0);self.plot_dirty=True;self.draw_plot();d.win.destroy()
+            self.plot_keys=set(keys);self.prefs.update(plot_signals=list(keys),plot_fps=refresh.get(),plot_window_s=window.get(),graph_mode=graph_mode.get())
+            self.save_display_preferences();self.next_plot=0.;self.plot_scroller.command("moveto",0);self.draw_plot();d.win.destroy()
         d.btn(settings,"Apply & save",done,True).pack(side="right",pady=(6,0))
         d.btn(settings,"Cancel",d.win.destroy).pack(side="right",padx=6,pady=(6,0))
         body=d.frame(d.win);body.pack(fill="both",expand=True,padx=12)
@@ -2202,6 +2203,7 @@ class Desktop:
             return
         if self.log_viewer and self.log_viewer.visible:
             viewer=self.log_viewer
+            viewer.canvas.focus_set()
             if viewer.playing:viewer.stop_play()
             elif viewer.current:
                 viewer.follow.set(not viewer.follow.get());viewer.change_follow()

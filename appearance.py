@@ -1,5 +1,5 @@
 """Desktop preferences, no credentials or firmware stored here."""
-import json, os, re, tempfile
+import json, os, re, sys, tempfile
 import workspace_layout
 import display_config
 from timeplot import normalize_layouts
@@ -8,7 +8,7 @@ from font_style import SPORT
 from can_parameters import profile_list
 from build_info import DRAFT
 from pathlib import Path
-DEFAULT = {"log_layouts":{},"log_layout":"Auto","channel_colors":{},"family_explorer_collapsed":False,"hidden_workspaces":[],"show_workspace_button":True,"graph_splits":{},"theme":"Track Black","accent":"#187db5","font":9,"face":SPORT,"heatmap":"Spectrum","sidebar":True,"telemetry":True,"plot":True,"plot_position":"Bottom","sidebar_width":208,"telemetry_width":300,"cell_font":11,"modern_chrome":True,"trace_color":"#F7FF36","trace_delay_ms":0,"trace_hold_ms":650,"trace_enabled":True,"workspace":None,"custom_workspace":None,"explorer_collapsed":False,"workspace_profiles":{},"telemetry_signals":["rpm","map","tps","ign","stft","ect","ltft","maf","iat","load","speed","loop"],"auto_update":True,"auto_install":False,"layout_revision":2,"runtime_style":"Hybrid","density":"Compact FHD","runtime_collapsed":False,"datalog_collapsed":False,"active_page":"Tuning","plot_fps":60,"plot_window_s":10,"cell_zoom":100,"graph_mode":"Auto","family_view":"Stack","graph_groups":display_config.DEFAULT_GROUPS,"runtime_tabs":display_config.DEFAULT_TABS,"runtime_tab":0,"engine_ref_auto":False,"honda_profiles":[]}
+DEFAULT = {"plot_signals":["rpm","map","tps"],"log_layouts":{},"log_layout":"Auto","channel_colors":{},"family_explorer_collapsed":False,"hidden_workspaces":[],"show_workspace_button":True,"graph_splits":{},"theme":"Track Black","accent":"#187db5","font":9,"face":SPORT,"heatmap":"Spectrum","sidebar":True,"telemetry":True,"plot":True,"plot_position":"Bottom","sidebar_width":208,"telemetry_width":300,"cell_font":11,"modern_chrome":True,"trace_color":"#F7FF36","trace_delay_ms":0,"trace_hold_ms":650,"trace_enabled":True,"workspace":None,"custom_workspace":None,"explorer_collapsed":False,"workspace_profiles":{},"telemetry_signals":["rpm","map","tps","ign","stft","ect","ltft","maf","iat","load","speed","loop"],"auto_update":True,"auto_install":False,"layout_revision":2,"runtime_style":"Hybrid","density":"Compact FHD","runtime_collapsed":False,"datalog_collapsed":False,"active_page":"Tuning","plot_fps":60,"plot_window_s":10,"cell_zoom":100,"graph_mode":"Auto","family_view":"Stack","graph_groups":display_config.DEFAULT_GROUPS,"runtime_tabs":display_config.DEFAULT_TABS,"runtime_tab":0,"engine_ref_auto":False,"honda_profiles":[]}
 PALETTES={
  "Track Black":("#000000","#0c1117","#17222d","#273341","#edf5fd","#9fb1c4","#187db5","#43e1c0","#ff9985"),
  "Track Hybrid":("#0b1119","#141e29","#202f3d","#304354","#f2f6fa","#a0b3c3","#187db5","#54dab4","#ffa38f"),
@@ -17,8 +17,19 @@ PALETTES={
  "Dark":("#101720","#1b2634","#233244","#3a4b60","#edf4fb","#a1b2c6","#f5ab57","#5bd1bf","#ff967f"),
 }
 
+def program_directory():
+    # A bundled module can live in _internal or a temporary extraction folder.
+    # The executable stays in the install directory, even when the updater launches it.
+    entry = sys.executable if getattr(sys, "frozen", False) else __file__
+    return Path(entry).resolve().parent
+
 def settings_path():
-    return Path(os.environ.get("LOCALAPPDATA",str(Path.home()/".config")))/"AlonePerfs"/("Realtime Studio Draft" if DRAFT else "Realtime Tuner")/"settings.json"
+    return program_directory() / "Settings" / "settings.json"
+
+def user_data_dir():
+    """Keep the existing log, workshop and recovery locations independent of settings."""
+    local = Path(os.environ.get("LOCALAPPDATA", str(Path.home()/".config")))
+    return local / "AlonePerfs" / ("Realtime Studio Draft" if DRAFT else "Realtime Tuner")
 
 def normalize(data):
     out=dict(DEFAULT)
@@ -75,6 +86,10 @@ def normalize(data):
         if out["workspace"]:out["custom_workspace"]=workspace_layout.normalize(out["workspace"])
         else:out["active_page"]="Tuning"
     out["hidden_workspaces"]=workspace_layout.hidden_pages(out,data.get("hidden_workspaces"))
+    plots=data.get("plot_signals")
+    if isinstance(plots,list):
+        keys=list(dict.fromkeys(k for k in plots if isinstance(k,str) and k in display_config.SERIES_BY_KEY))
+        if keys or not plots:out["plot_signals"]=keys[:display_config.MAX_GRAPH_CHANNELS]
     signals=data.get("telemetry_signals")
     if isinstance(signals,list):
         selected=list(dict.fromkeys(k for k in signals if isinstance(k,str) and k in display_config.METRIC_BY_KEY))
@@ -102,14 +117,77 @@ def track_studio():
                {"name":"Air flow","channels":["maf"]}]}
     return normalize(workspace_layout.page_preferences(prefs,"Ignition"))
 
-def load(path=None):
-    try:return normalize(json.loads((path or settings_path()).read_text(encoding="utf-8")))
-    except (OSError,ValueError,TypeError,AttributeError):return normalize({})
 
-def save(data,path=None):
-    path=path or settings_path();path.parent.mkdir(parents=True,exist_ok=True)
-    with tempfile.NamedTemporaryFile(mode="w",encoding="utf-8",dir=path.parent,delete=False) as f:
-        temp=Path(f.name);json.dump(normalize(data),f,indent=2)
-    try:os.replace(temp,path)
+def _read_preferences(path):
+    data = json.loads(path.read_text(encoding="utf-8-sig"))
+    if not isinstance(data, dict) or not data.keys() & DEFAULT.keys():
+        raise ValueError("No recognizable preferences")
+    return normalize(data)
+
+
+def _replace(path, payload):
+    # Stage next to the destination. A failed save cannot truncate a working file.
+    try:
+        if path.stat().st_size == len(payload) and path.read_bytes() == payload:
+            return
+    except FileNotFoundError:
+        pass
+    path.parent.mkdir(parents=True, exist_ok=True)
+    staged = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".settings-", suffix=".tmp",
+                                         delete=False) as stream:
+            staged = Path(stream.name)
+            stream.write(payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(staged, path)
     finally:
-        if temp.exists():temp.unlink()
+        if staged is not None:
+            staged.unlink(missing_ok=True)
+
+
+def save(data, path=None):
+    target = settings_path() if path is None else Path(path)
+    payload = json.dumps(normalize(data), indent=2, allow_nan=False).encode("utf-8")
+    _replace(target, payload)
+    if path is None:
+        _replace(target.with_name("settings.backup.json"), payload)
+
+
+def load(path=None, *, first_run=None, warn=None):
+    """Prefer this installation, restore its mirror, then import an older profile.
+
+    Explicit paths are independent. They never import or modify program settings.
+    """
+    target = settings_path() if path is None else Path(path)
+    backup = target.with_name("settings.backup.json")
+    candidates = [target] if path is not None else [target, backup, user_data_dir()/"settings.json"]
+    failures = []
+    for source in candidates:
+        try:
+            prefs = _read_preferences(source)
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError, TypeError, AttributeError, OverflowError, RecursionError) as exc:
+            failures.append(f"{source} — {exc}")
+            continue
+        if path is None and source != target:
+            try:
+                if source == backup:
+                    _replace(target, json.dumps(prefs, indent=2, allow_nan=False).encode("utf-8"))
+                else:
+                    save(prefs)
+            except OSError as exc:
+                if warn:warn(f"Loaded settings from {source}. Could not restore {target}. {exc}")
+        return prefs
+
+    if failures and warn:
+        warn("Cannot read saved settings. Using defaults.\n" + "\n".join(failures))
+    prefs = first_run() if first_run else normalize({})
+    if path is None and first_run and not failures:
+        try:
+            save(prefs)
+        except OSError as exc:
+            if warn:warn(f"Could not create settings in {target.parent}. {exc}")
+    return prefs

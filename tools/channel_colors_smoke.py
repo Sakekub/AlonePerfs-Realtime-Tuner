@@ -105,5 +105,6 @@ def verify(restart=False):
 if __name__=="__main__":
     with tempfile.TemporaryDirectory() as temp:
         os.environ["LOCALAPPDATA"]=temp
+        appearance.program_directory=lambda:Path(temp)/"Installed"
         verify()
         verify(True)

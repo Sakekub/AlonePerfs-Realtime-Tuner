@@ -9,6 +9,7 @@ from desktop import Desktop
 errors=[]
 temp=tempfile.TemporaryDirectory()
 os.environ["LOCALAPPDATA"]=temp.name
+appearance.program_directory=lambda:Path(temp.name)/"Installed"
 root=tk.Tk()
 root.tk.call("tk","scaling",96/72)
 root.report_callback_exception=lambda *e:errors.append(str(e[1]))
@@ -32,16 +33,18 @@ def hot(letter):
 def drag_divider(dx=0,dy=0,cancel=False):
     d=app.divider
     x,y=d.winfo_rootx()+2,d.winfo_rooty()+2
+    before=app.workspace_widgets["graph"].winfo_geometry()
     d.begin(SimpleNamespace(x_root=x,y_root=y))
     assert d.drag
     endpoint=SimpleNamespace(x_root=x+dx,y_root=y+dy)
     d.move(endpoint)
     wait(seconds=.09)
-    assert d.badge.winfo_ismapped()
+    assert d.badge.winfo_ismapped() and d.guide.winfo_ismapped()
+    assert app.workspace_widgets["graph"].winfo_geometry()==before
     if cancel:d.cancel()
     else:d.finish(endpoint)
     wait()
-    assert not d.drag and not d.badge.winfo_ismapped()
+    assert not d.drag and not d.badge.winfo_ismapped() and not d.guide.winfo_ismapped()
 
 def select_screen(x,y):
     c.event_generate("<ButtonPress-1>",x=x,y=y)

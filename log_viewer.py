@@ -1,5 +1,6 @@
 """Non-modal desktop log analysis. Reads only captured data and CSV files."""
 from display_config import TRACE_WIDTH
+from smooth_scroll import PixelScroll
 import csv, queue, threading, time
 from copy import deepcopy
 from tkinter import simpledialog
@@ -14,7 +15,7 @@ from record_store import log_dir
 import tkinter as tk
 from tkinter import ttk,filedialog,messagebox
 from pathlib import Path
-from log_model import LogData,PREFERRED,view_range
+from log_model import LogData,PREFERRED,view_range,reveal_time,time_jump
 from modern_ui import FlatButton
 from font_style import SPORT
 
@@ -116,13 +117,22 @@ class LogViewer:
         heading=text(title,"Parameter List",12,FG,"#1e1e1e")
         heading.pack(anchor="w",padx=9,pady=(8,0))
         self.cursor_time=text(title,"Cursor —",10,MUTED,"#1e1e1e");self.cursor_time.pack(anchor="w",padx=9,pady=(1,7))
-        for widget in (title,heading,self.cursor_time):self.bind_parameter_context(widget)
-        self.choice_canvas=tk.Canvas(sidebar,bg=PANEL,bd=0,highlightthickness=0,width=150,yscrollincrement=self.line_height+4)
+        self.choice_canvas=tk.Canvas(sidebar,bg=PANEL,bd=0,highlightthickness=0,width=150)
         self.choice_canvas.pack(side="left",fill="both",expand=True,padx=(3,0))
         self.choice_body=frame(self.choice_canvas);self.choice_inner=self.choice_canvas.create_window(0,0,anchor="nw",window=self.choice_body)
         self.choice_body.bind("<Configure>",lambda e:self.choice_canvas.configure(scrollregion=self.choice_canvas.bbox("all")))
         self.choice_canvas.bind("<Configure>",lambda e:self.choice_canvas.itemconfigure(self.choice_inner,width=e.width))
-        for widget in (sidebar,self.choice_canvas,self.choice_body):self.bind_parameter_context(widget)
+        self.parameter_scroller=PixelScroll(self.choice_canvas,self.line_height+4)
+        self.parameter_bar=ttk.Scrollbar(sidebar,orient="vertical",command=self.parameter_scroller.command,style="Vertical.Modern.TScrollbar")
+        def parameter_thumb(first,last):
+            bar=self.parameter_bar
+            if float(first)>0 or float(last)<1:
+                if not bar.winfo_manager():bar.pack(side="right",fill="y",before=self.choice_canvas)
+                bar.set(first,last)
+            elif bar.winfo_manager():bar.pack_forget()
+        self.choice_canvas.configure(yscrollcommand=parameter_thumb)
+        self.parameter_scroller.bind_wheel(self.parameter_bar)
+        for widget in (sidebar,title,heading,self.cursor_time,self.choice_canvas,self.choice_body):self.bind_parameter_context(widget)
         self.center=center=frame(content,BG);center.pack(side="left",fill="both",expand=True,padx=7)
         bar=frame(center,BG);bar.pack(fill="x",pady=6)
         text(bar,"Logger Layout",10,MUTED,BG).pack(side="left",padx=(1,6))
@@ -173,8 +183,12 @@ class LogViewer:
         self.canvas.bind("<space>",lambda e:self.key(e,self.toggle_play))
         self.canvas.bind("<Left>",lambda e:self.key(e,lambda:self.step(-self.index_step)))
         self.canvas.bind("<Right>",lambda e:self.key(e,lambda:self.step(self.index_step)))
-        self.canvas.bind("<Home>",lambda e:self.key(e,lambda:self.seek(0)))
-        self.canvas.bind("<End>",lambda e:self.key(e,lambda:self.seek(self.data.duration)))
+        self.canvas.bind("<Shift-Left>",lambda e:self.key(e,lambda:self.jump(-1)))
+        self.canvas.bind("<Shift-Right>",lambda e:self.key(e,lambda:self.jump(1)))
+        self.canvas.bind("<Up>",lambda e:self.key(e,lambda:self.key_zoom(.8)))
+        self.canvas.bind("<Down>",lambda e:self.key(e,lambda:self.key_zoom(1.25)))
+        self.canvas.bind("<Home>",lambda e:self.key(e,lambda:self.step(-self.data.count)))
+        self.canvas.bind("<End>",lambda e:self.key(e,lambda:self.step(self.data.count)))
 
     def name(self,key):
         base=PRIMARY.get(key)
@@ -476,15 +490,9 @@ class LogViewer:
     def change_follow(self):
         if self.follow.get():
             self.stop_play();self.refresh_current()
-    def parameter_scroll(self,e):
-        delta=getattr(e,"delta",0)
-        self.choice_canvas.yview_scroll(-1 if delta>0 or getattr(e,"num",0)==4 else 1,"units")
-        return "break"
     def bind_parameter_context(self,w,key=None):
         w.bind("<Button-3>",lambda e,k=key:self.post_parameter_menu(e,k))
-        w.bind("<MouseWheel>",self.parameter_scroll)
-        w.bind("<Button-4>",self.parameter_scroll)
-        w.bind("<Button-5>",self.parameter_scroll)
+        self.parameter_scroller.bind_wheel(w)
     def build_parameter_menu(self,key=None):
         if self.parameter_menu is not None:
             try:self.parameter_menu.destroy()
@@ -592,6 +600,7 @@ class LogViewer:
             self.groups=normalize_groups(self.layouts[self.layout],ordered)
         elif not self.selection_explicit:self.groups=auto_layout(ordered)
         else:self.groups=normalize_groups(self.groups,ordered)
+        self.parameter_scroller.stop()
         self.choice_signature=ordered
         self.choices={};self.parameter_labels={};self.parameter_rows={};self.param_names={}
         for child in self.choice_body.winfo_children():child.destroy()
@@ -854,7 +863,15 @@ class LogViewer:
         t=self.data.times[max(0,min(self.data.count-1,i+direction))]
         self.seek(t)
         if t<self.start or t>self.end:
-            self.start,self.end=view_range(self.data.duration,t-(self.end-self.start)/2,self.end-self.start);self.draw()
+            self.start,self.end=reveal_time(self.data.duration,self.start,self.end,t)
+            self.mark_draw()
+    def jump(self,direction):
+        i=self.data.nearest(self.cursor)
+        if i is not None:
+            self.step(time_jump(self.data,i,self.end-self.start,direction)-i)
+    def key_zoom(self,factor):
+        if self.playing:self.stop_play()
+        self.zoom(factor)
     def fit(self):
         self.canvas.yview_moveto(0)
         self.start,self.end=view_range(self.data.duration,0,max(.001,self.data.duration));self.draw()
@@ -901,7 +918,7 @@ class LogViewer:
             if self.last_saved!=getattr(self.app,"last_saved_log",None):self.refresh_files()
             if not self.properties:self.refresh_current()
             status="RECORDING" if self.app.recording else "STOPPED"
-            if not self.import_busy:self.notice.config(text=f"{status}   /   Click to inspect    ·    Drag to zoom    ·    Double-click to fit    ·    Right-click for properties    ·    Ctrl + drag to pan    ·    Wheel to zoom    ·    Drag navigator to jump")
+            if not self.import_busy:self.notice.config(text=f"{status}   /   P  Pause / resume    ·    ← →  Step    ·    ↑ ↓  Zoom    ·    Drag to zoom    ·    Double-click to fit    ·    Right-click for properties    ·    Ctrl + drag to pan    ·    Wheel to zoom    ·    Drag navigator to jump")
         if self.playing:
             factor=float(self.speed.get().rstrip("×"))
             self.play_time=min(self.data.duration,self.play_time+(now-self.play_clock)*factor);self.play_clock=now;self.cursor=self.play_time

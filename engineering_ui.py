@@ -14,7 +14,7 @@ class EngineeringStudio:
     def __init__(self,app,vault_root=None):
         self.app=app;self.d=sys.modules[type(app).__module__];d=self.d
         self.base=None;self.external=None;self.result=None;self.demo=False;self.suggestions=False
-        self.vault_root=Path(vault_root) if vault_root else appearance.settings_path().parent/"workshop"
+        self.vault_root=Path(vault_root) if vault_root else appearance.user_data_dir()/"workshop"
         self.root=d.frame(app.body,d.BG);self.root.place(relx=0,rely=0,relwidth=1,relheight=1);self.root.lift()
         mast=tk.Frame(self.root,bg="#152a32");mast.pack(fill="x")
         left=tk.Frame(mast,bg="#152a32");left.pack(side="left",padx=18,pady=10)

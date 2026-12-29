@@ -1,4 +1,8 @@
-# DidisTuningSuite 0.7.13
+# DidisTuningSuite 0.7.14
+
+## Settings
+
+Open **Settings → Open settings folder** to find `Settings\settings.json` and `settings.backup.json` next to the application. The folder must be writable. The first launch imports the existing profile from `%LOCALAPPDATA%\AlonePerfs\Realtime Tuner\settings.json` without deleting it. The local profile takes priority, with the backup used for a missing or unreadable main file. The installer preserves this folder on updates. To move your setup, close the app and copy the whole Settings folder to the new install. Logs, recovery files and the workshop library retain their original locations.
 
 ## Tuning channels
 
@@ -16,11 +20,13 @@ Use schema `didis-honda-channels-v1`, exact `software_id` in the 37805-XXX-XXXX 
 
 ## Time-linked tuning views
 
+Press **P** in a live log under the tuning table to freeze or resume the display. Recording continues. Use **← / →** for samples, **Shift + ← / →** for faster movement (about 10% of the visible time span), and **↑ / ↓** to zoom in and out around the cursor. Click a table cell to give the arrow keys back to the table. The Logging chart uses the same arrows and respects its row-step setting.
+
 **Fuel Log** pairs the split table and surface with RPM, absolute MAP, Lambda and AFR. **Ignition Log** shows RPM, absolute MAP and ignition timing. Both keep the same recorded sample when changing tabs or cams. Click or drag in a plot, step with the wheel or arrow keys, zoom with Ctrl + wheel, or choose Live to resume. The trace highlights the nearest in-range RPM and MAP breakpoints. Editing still operates on the separate selection.
 
 Missing channels display a dash. A raw BIN needs reviewed axes from **Link axes** before tracing. The display binding applies to the open table only and makes no changes to the file. See [axis definition](AXIS_DEFINITION.md). Closing the BIN shows the application logo and ECU status.
 
-Native Windows x86 Honda calibration workbench and read-only Tactrix Openport 2.0 logger. This is an unsigned bench prerelease. The application and shortcuts use DidisTuningSuite. Legacy executable names, installation directory, settings location and updater contract are retained. See [Thai instructions](README_TH.txt).
+Native Windows x86 Honda calibration workbench and read-only Tactrix Openport 2.0 logger. This is an unsigned bench prerelease. The application and shortcuts use DidisTuningSuite. The executable name, installation directory and updater remain unchanged. See [Thai instructions](README_TH.txt).
 
 Installed Windows users can choose **Settings → Updates → Check & install** after saving work and disconnecting the ECU. The standalone Draft ZIP does not check for releases. Use the Windows installer for in-app updates. The installer keeps the existing application directory and user settings.
 
