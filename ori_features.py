@@ -106,6 +106,8 @@ def profile(digest):
 
 def from_workspace(ws):
     if ws.empty:return Features("")
+    if getattr(ws.active,"j040",False):
+        return Features("J040 ORI" if ws.raw else "J040 LIVE",("ignition","lambda") if ws.raw else ())
     ids={m.id for m in ws.maps}
     keys=[]
     if any(k.startswith("lambda") for k in ids):keys.append("lambda")

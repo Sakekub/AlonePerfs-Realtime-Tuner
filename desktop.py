@@ -33,6 +33,7 @@ from runtime_options import RuntimeButton,RuntimeOptions
 from design_ui import PageStrip, Instruments, map_ramp, sections
 
 from logger_session import Session
+import j040_trace as jtrace
 from scan_ui import ask_dark,PathPicker,ConnectionNotice,PHASE_TITLE,bind_f3
 from desktop_model import Workspace, RPM, LOAD, SD_DEMOS
 import rna_tout
@@ -120,6 +121,7 @@ class Desktop:
         set_icon(self.root)
         self.root.title(f"{PRODUCT_NAME}  ·  {VERSION}")
         self.root.configure(bg=BG);self.root.geometry(f"{min(1700,max(1150,root.winfo_screenwidth()-40))}x{min(950,max(690,root.winfo_screenheight()-80))}");self.root.minsize(1150,690)
+        self.jtrace=jtrace.Tracker()
         self.ws=Workspace();self.session=Session();self.mode="demo" if simulation else "offline"
         self.ori_root=appearance.user_data_dir()/"workshop"
         self.ori=Review()
@@ -1002,6 +1004,7 @@ class Desktop:
         if layer is None or c.surface_map is not self.ws.active:return
         self.surface_next=time.monotonic()+1/60
         if layer.move(c,self.camera()):
+            if getattr(self.ws.active,"observed",None):self.j040_points(c,self.ws.active)
             self.points.clear(c)
             self.move_point(c,self.ws.sel)
 
@@ -1086,13 +1089,13 @@ class Desktop:
         if self.surface_drag and self.surface_job is not None:self.flush_surface()
         self.stop_edge_scroll()
         self.flush_selection()
-        if self.drag and self.view in ("Stack","Split") and getattr(self.preview,"surface_map",None) is self.ws.active and self.ws.sha is None:
+        if self.drag and self.view in ("Stack","Split") and getattr(self.preview,"surface_map",None) is self.ws.active and self.ws.sha is None and not jtrace.tagged(self.ws.active):
             sections(self.preview,self.ws.active,self.ws.sel)
         self.drag=None;self.surface_drag=None
 
     def move_point(self,c,selection):
         point=c.surface_points.get(selection[2:])
-        if self.ws.sha is None and not self.drag:sections(c,self.ws.active,selection)
+        if self.ws.sha is None and not self.drag and not jtrace.tagged(self.ws.active):sections(c,self.ws.active,selection)
         if point!=c.last_marker:
             for marker,radius in zip(c.surface_marker,(6,5)):
                 if point:
@@ -1107,7 +1110,11 @@ class Desktop:
         m=c.surface_map
         drag=self.points.drag
         linked=self.map_log.cell() if self.map_log.page and m is self.ws.active else None
+        if not self.map_log.page and jtrace.tagged(m) and m is self.ws.active:
+            linked=self.last_cursor
         point=c.surface_points.get(linked)
+        if linked is not None and getattr(m,"observed",None):
+            point=self.j040_point(c,m,*linked)
         if point!=c.log_point:
             c.log_point=point
             if point:
@@ -1124,7 +1131,7 @@ class Desktop:
             c.readout_state=state
             c.surface_value.configure(text=f"{fmt(value,m.dp)} {m.unit}".rstrip(),fg=self.prefs["trace_color"] if trace else self.map_colors.readout)
             if not changed_axes:return
-            axes=f"{m.x[k]} rpm   /   {m.y[r]} kPa" if self.ws.sha is None else f"Row {r+1}   /   Column {k+1}"
+            axes=f"{m.x[k]} rpm   /   {m.y[r]} kPa" if self.ws.sha is None or jtrace.tagged(m) else f"Row {r+1}   /   Column {k+1}"
             if trace:
                 xs,ys=trace_axes(self.ws)
                 axes=f"TRACE    {xs[k]:g} rpm   /   {ys[r]:g} kPa"
@@ -1171,7 +1178,7 @@ class Desktop:
     def show_selection_value(self):
         a,b,r,k=self.ws.sel
         m=self.ws.active
-        if self.ws.sha is None:
+        if self.ws.sha is None and not jtrace.tagged(m):
             note=rna_tout.cell_note(m,r*m.cols+k) if self.ws.tout_cal else "Demo axes"
             inc=f"     ·     PgUp / PgDn   ±{m.page_step} {m.unit.split()[0]}" if m.page_step and self.can_edit_values() else ""
             self.map_sub.config(text=f"SELECTED      {m.x[k]} rpm     /     {m.y[r]} kPa     /     {fmt(m.cells[r*m.cols+k],m.dp)} {m.unit}       ·       {note}{inc}")
@@ -1179,12 +1186,17 @@ class Desktop:
         self.inspector.show(m,self.ws.sel,self.ws.sha is not None)
         count=(abs(a-r)+1)*(abs(b-k)+1)
         i=r*m.cols+k
+        if jtrace.tagged(m):
+            self.selection.config(text=f"Selected   {m.x[k]} rpm  /  {m.y[r]:g} kPa  ·  {fmt(m.cells[i],m.dp)} {m.unit}  ·  Read only")
+            return
         self.selection.config(text=f"{count} selected  ·  {self.change_count} changed  ·  Original {fmt(m.original[i],m.dp)} → {fmt(m.cells[i],m.dp)}  ·  {'Demo only' if self.ws.sha is None else 'Local draft' if self.ws.tune_source else 'Read-only source'}")
 
     def draw_surface(self,c,m,w,h,lo,hi,compact=False):
         c.configure(scrollregion=(0,0,w,h));c.xview_moveto(0);c.yview_moveto(0)
-        axes=trace_axes(self.ws) if self.ws.sha is None or self.map_log.page else None
-        mesh=SurfaceMesh(m.cells,m.rows,m.cols,*(axes or (None,None)))
+        axes=trace_axes(self.ws) if self.ws.sha is None or self.map_log.page or jtrace.tagged(m) else None
+        observed=getattr(m,"observed",None)
+        if observed:lo,hi=m.lo,m.hi
+        mesh=SurfaceMesh([None]*len(m.cells) if observed else m.cells,m.rows,m.cols,*(axes or (None,None)))
         names=("RPM","MAP (kPa)") if axes else ("Column","Row")
         def tint(value):return hex_color((value-lo)/(hi-lo)) if hi>lo else hex_color(.5)
         c.surface_layer=SurfaceLayer(c,mesh,w,h,self.camera(),(self.map_colors.line,self.map_colors.panel,self.map_colors.muted,self.map_colors.fg),names,font_spec(9),tint)
@@ -1211,12 +1223,14 @@ class Desktop:
         c.surface_value.configure(font=font_spec(29 if large else 20),fg=self.map_colors.readout,bg=bg)
         c.surface_axes.configure(font=font_spec(11 if large else 9),fg=self.map_colors.fg,bg=bg)
         c.create_window(13,3,anchor="nw",window=c.readout_box,tags="surface_value")
+        if observed:self.j040_points(c,m)
         self.move_point(c,self.ws.sel)
-        self.surface_legend(c,m,lo,hi,True)
+        if not observed:self.surface_legend(c,m,lo,hi,True)
         help_text="Drag point to edit   ·   Shift to browse" if self.can_edit_values() else "Inspect point"
         if w>510:help_text+="   /   Rotate   ·   Wheel zoom"
         if w>=370:c.create_text(w-12,h-7,text=help_text,anchor="se",fill=self.map_colors.muted,font=font_spec(9))
-        if not mesh.faces:c.create_text(w/2,h/2,text="No valid surface values",fill=self.map_colors.muted,font=font_spec(11))
+        if observed:c.create_text(w-10,12,text="Recorded points",anchor="ne",fill=TEAL,font=font_spec(9))
+        elif not mesh.faces:c.create_text(w/2,h/2,text="No valid surface values",fill=self.map_colors.muted,font=font_spec(11))
 
     def surface_legend(self,c,m,lo,hi,initial=False):
         w,h=c.surface_layer.size
@@ -1284,11 +1298,13 @@ class Desktop:
         name=m.name.split(" · ")[-1];self.cam_button.config(text=name+" ▾" if len(name)<16 else "Table ▾")
         self.map_size.config(text=f"{m.cols} × {m.rows} · {m.bits}")
         self.map_sub.config(text=f"{m.cols*m.rows} cells  ·  {m.unit}   /   {'DEMO — axes / scaling not validated' if self.ws.sha is None else 'READ ONLY — axes unverified'}")
+        if jtrace.tagged(m):self.map_sub.config(text="J040   /   RPM × MAP   /   Read only")
         if self.ws.tune_source:
             source="Workshop variant" if self.ws.tune_source=="Imported ECU BIN" and self.features.features.source=="FILE PROFILE" else self.ws.tune_source
             self.map_sub.config(text=f"{source}    /    {self.ws.name}    /    {self.ws.sha[:10]}    ·    Raw draft only    ·    Axes unverified")
         self.info.config(text=(f"Offset  0x{m.offset:X}\n" if m.offset is not None else "")+"No calibration transferred")
         values=[v for v in m.cells if v is not None];lo=min(values,default=0);hi=max(values,default=1)
+        if getattr(m,"observed",None):lo,hi=m.lo,m.hi
         self.map_limits=lo,hi
         self.painted_cells=m.cells[:]
         self.active_changes=sum(x!=y for x,y in zip(m.cells,m.original))
@@ -1306,7 +1322,7 @@ class Desktop:
                 return self.table_fonts[pt]
             cell_font=sized_font(size)
             scale=float(self.root.tk.call("tk","scaling"))/(96/72)
-            axes=trace_axes(self.ws) if self.ws.sha is None or self.map_log.page else None
+            axes=trace_axes(self.ws) if self.ws.sha is None or self.map_log.page or jtrace.tagged(m) else None
             xlabels=[f"{v:g}" for v in axes[0]] if axes else [str(k+1) for k in range(m.cols)]
             ylabels=[f"{v:g}" for v in axes[1]] if axes else [str(r+1) for r in range(m.rows)]
             left,top,cw,ch=compact_table_geometry(scale,zoom,max(cell_font.measure(fmt(min(values,default=0),m.dp)),cell_font.measure(fmt(max(values,default=0),m.dp))),max(map(self.axis_font.measure,xlabels)),max([self.axis_font.measure("kPa / rpm"),*map(self.axis_font.measure,ylabels)]),cell_font.metrics("linespace"),self.axis_font.metrics("linespace"))
@@ -1676,7 +1692,7 @@ class Desktop:
     def set_trace_delay(self,event=None):
         try:ms=max(0,min(2000,int(self.trace_delay_var.get())))
         except ValueError:ms=self.prefs["trace_delay_ms"]
-        self.trace_delay_var.set(str(ms));self.prefs["trace_delay_ms"]=ms;self.trace_cells.clear();self.last_cursor=None;self.last_trace_time=0
+        self.canvas.delete("cursor");self.trace_delay_var.set(str(ms));self.prefs["trace_delay_ms"]=ms;self.trace_cells.clear();self.last_cursor=None;self.last_trace_time=0
         self.save_display_preferences()
         self.update_map_cursor()
         return "break"
@@ -1684,6 +1700,63 @@ class Desktop:
         self.prefs["trace_enabled"]=not self.prefs["trace_enabled"];self.trace_toggle_btn.config(text="Trace ON" if self.prefs["trace_enabled"] else "Trace OFF")
         self.save_display_preferences()
         self.trace_cells.clear();self.last_cursor=None;self.last_trace_time=0;self.canvas.delete("cursor");self.update_map_cursor()
+    def j040_point(self,c,m,r,k):
+        x=1.5*((m.x[k]-m.x[0])/(m.x[-1]-m.x[0])-.5)
+        y=(m.y[r]-m.y[0])/(m.y[-1]-m.y[0])-.5
+        v=m.cells[r*m.cols+k]
+        z=0 if v is None else .08+.77*max(0,min(1,(v-m.lo)/(m.hi-m.lo)))
+        return c.surface_layer.project_point(x,y,z)
+
+    def j040_points(self,c,m):
+        # Sparse readings are discrete points. No surface interpolation across missing samples.
+        c.delete("j040_dot")
+        for i,v in enumerate(m.cells):
+            if v is None:continue
+            x,y,_=self.j040_point(c,m,*divmod(i,m.cols))
+            c.create_oval(x-3,y-3,x+3,y+3,fill=hex_color((v-m.lo)/(m.hi-m.lo)),
+                          outline=self.map_colors.line,tags="j040_dot")
+        c.tag_raise("log_trace")
+
+    def j040_values(self):
+        m=self.ws.active
+        if m.id not in self.jtrace.dirty or m is not getattr(self,"grid_map",None):return
+        self.jtrace.dirty.discard(m.id)
+        if self.map_geom:
+            for i,v in enumerate(m.cells):
+                if v==self.painted_cells[i]:continue
+                rect,label,_,_=self.grid_items[i]
+                fill=hex_color((v-m.lo)/(m.hi-m.lo)) if v is not None else self.map_colors.card
+                self.canvas.itemconfigure(rect,fill=fill)
+                self.canvas.itemconfigure(label,text=fmt(v,m.dp),fill=self.map_colors.fg if HEATMAP=="Cool" or v is None else "#101825")
+                self.painted_cells[i]=v
+                if divmod(i,m.cols)==self.last_cursor:self.last_cursor=None
+            self.show_selection_value()
+        c=self.points.canvas()
+        if c and getattr(c,"surface_map",None) is m and c.surface_layer:
+            self.j040_points(c,m)
+            self.surface_readout(c,self.ws.sel)
+
+    def j040_cursor(self):
+        m=self.ws.active
+        cell,status=self.jtrace.position(time.monotonic(),self.prefs["trace_delay_ms"],self.prefs["trace_enabled"])
+        caption="Last observed" if getattr(m,"observed",None) else "Local ORI · raw"
+        text=f"J040   /   {caption}   /   {status}"
+        if self.map_sub.cget("text")!=text:self.map_sub.config(text=text)
+        if self.last_cursor==cell and (cell is not None or not self.trace_cells):
+            if cell is None:
+                c=self.points.canvas()
+                if c and getattr(c,"surface_map",None) is m and c.surface_layer and c.log_point:
+                    self.surface_readout(c,self.ws.sel)
+            return
+        self.canvas.delete("cursor");self.trace_cells.clear();self.last_cursor=cell
+        if cell is not None and self.map_geom:
+            self.trace_cells[cell]=0
+            self.paint_trace(m,*cell)
+            if not (self.drag or self.inline or self.table_pan or self.points.drag):self.reveal_cell(*cell)
+        c=self.points.canvas()
+        if c and getattr(c,"surface_map",None) is m and c.surface_layer:
+            self.surface_readout(c,self.ws.sel)
+
     def trace_log(self):
         panel=self.map_log;m=self.ws.active
         cell=panel.cell()
@@ -1709,8 +1782,12 @@ class Desktop:
                 self.reveal_cell(*cell)
 
     def update_map_cursor(self):
+        if jtrace.ready(self.ws):self.j040_values()
         if self.map_log.page and self.ws.active and self.prefs["active_page"]==self.map_log.page:
             self.trace_log()
+            return
+        if jtrace.ready(self.ws):
+            self.j040_cursor()
             return
         if not self.map_geom or self.ws.sha is not None or self.mode!="demo" or not self.prefs["trace_enabled"]:
             if self.last_cursor is not None:self.canvas.delete("cursor");self.last_cursor=None
@@ -1734,7 +1811,7 @@ class Desktop:
     def paint_trace(self,m,r,k):
         a,b,cw,ch=self.map_geom;color=self.prefs["trace_color"]
         lo,hi=self.map_limits
-        if self.map_log.page:
+        if self.map_log.page or jtrace.tagged(m):
             x=a+k*cw;y=b+r*ch
             self.canvas.create_line(x+1,b-2,x+cw-1,b-2,width=3,fill=color,tags="cursor")
             self.canvas.create_line(a-2,y+1,a-2,y+ch-1,width=3,fill=color,tags="cursor")
@@ -1776,6 +1853,7 @@ class Desktop:
         self.rec_btn.config(state="normal" if (self.mode=="demo" or self.phase=="live") and not (self.bench or self.programming or self.studio or self.update_busy) else "disabled")
         self.refresh_record_button()
     def _clear_data(self):
+        self.jtrace.reset()
         self.map_log.reset_live()
         self.stop_record();self.history.clear();self.data={};self.last_cursor=None;self.plot_frozen=False;self.review=[];self.pause_btn.config(text="Pause [P]");self.timeline.config(state="disabled");self.timeline.pack_forget();self.demo_samples.clear();self.trace_cells.clear();self.trace_key=None
         self.update_metrics({});self.draw_plot();self.lastseq=-1;self.lastsample=0;self.next_demo=0.;self.next_plot=0.;self.plot_frames.clear()
@@ -2054,6 +2132,15 @@ class Desktop:
             if self.phase==state["phase"]=="live":
                 line=("Local ORI    /    "+self.ori.name+"    /    1 MiB") if self.ori.reference else "ORI    /    "+self.ori.status
                 self.ecu_notice.show("live",state["message"]+"\n"+line)
+                if self.jtrace.active and jtrace.ready(self.ws):
+                    if self.ori.reference and self.ws.raw is None and not self.drag and not self.points.drag:
+                        # Append only exact, locally verified references. Keep the live readings and selection.
+                        self.ws.maps.extend(jtrace.maps(self.ori.reference)[3:])
+                        self.ws.raw=self.ori.reference
+                        self.ws.sha=self.ws.layout_sha=jtrace.DIGEST
+                        self.ws.matching_boot=True
+                        self.refresh_workspace();self.refresh_controls()
+                    return
                 if self.ori.reference:self.offer_matched_tune(self.ori)
         self.root.after(40,finish)
     def shortcuts(self):
@@ -2269,7 +2356,17 @@ class Desktop:
 
     def connection_phase(self,phase,message):
         self.phase=phase
-        if phase=="live":self.find_ori(self.session.snapshot()["scan"])
+        if phase=="live":
+            scan=self.session.snapshot()["scan"]
+            self.jtrace.reset(scan)
+            if self.jtrace.active and not (self.inline or self.drag or self.points.drag) and jtrace.open_live(self.ws):
+                self.trace_cells.clear();self.trace_key=None;self.last_cursor=None
+                self.refresh_workspace()
+                if workspace_layout.family(self.prefs["active_page"]):self.activate_workspace()
+            self.find_ori(scan)
+        else:
+            self.jtrace.reset()
+            if jtrace.ready(self.ws):self.update_map_cursor()
         if self.session.snapshot().get("close_failed"):self.programming_hardware_fault=True
         self.refresh_controls()
         detail="ECU disconnected   ·   F3 to reconnect" if phase=="idle" else message
@@ -2278,7 +2375,9 @@ class Desktop:
 
     def update_connection_banner(self,phase,message):
         color={"live":TEAL,"error":RED,"idle":MUTED}.get(phase,ACCENT)
-        if phase=="live" and self.ws.tune_source and self.ori is not self.tune_review:
+        if phase=="live" and self.jtrace.active and not jtrace.ready(self.ws):
+            message="J040   /   Current project retained. Save and close it, then reconnect for live grids."
+        elif phase=="live" and self.ws.tune_source and self.ori is not self.tune_review:
             message="Previous local draft    /    "+self.ws.name+"    ·    Separate from this connection"
         self.set_banner(phase,PHASE_TITLE[phase],message,color)
 
@@ -2288,6 +2387,8 @@ class Desktop:
             v=data.get(k);self.metric[k].config(text=fmt(v,dp),fg=self.channel_color(k))
     def add_sample(self,data,stamp,source,raw=None,event=None):
         now=event["_t"] if event is not None else time.monotonic();self.lastsample=time.monotonic();self.data=display_sample(data)
+        if event is not None and source=="ecu_obd":
+            self.jtrace.ingest(self.ws,event,self.data)
         self.history.append({"_t":now,**self.data})
         if not self.plot_frozen:self.plot_dirty=True
         if source=="simulation":self.demo_samples.append(now)
@@ -2521,7 +2622,8 @@ class Desktop:
         m=self.ws.active
         if not m:return
         hdr=["demo_kPa_abs",*m.x] if self.ws.sha is None else ["row",*range(1,m.cols+1)]
-        rows=[hdr]+[[m.y[r] if self.ws.sha is None else r+1,*m.cells[r*m.cols:(r+1)*m.cols]] for r in range(m.rows)]
+        if jtrace.tagged(m):hdr=["J040 kPa / rpm",*m.x]
+        rows=[hdr]+[[m.y[r] if self.ws.sha is None or jtrace.tagged(m) else r+1,*m.cells[r*m.cols:(r+1)*m.cols]] for r in range(m.rows)]
         self.export_csv("DidisTuningSuite_"+m.id+".csv",rows)
     def export_log(self):
         if not self.log:messagebox.showinfo("Log","No recorded samples.",parent=self.root);return

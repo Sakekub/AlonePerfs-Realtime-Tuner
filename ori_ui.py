@@ -334,6 +334,7 @@ class OriWindow:
         self.source_note.pack(anchor="w")
         _,ign,lam=lib.DEFS[lib.CATALOG[r.name]]
         note="Raw tables only. Check layout and scaling before use." if ign or lam is not None else "No table definitions for this ID. The workspace opens for reference only."
+        if r.name=="37805-RNA-J040":note="J040 live grids and read-only ORI references. No calibration writes."
         if r.readback and r.readback[:f.APPLICATION_START]!=r.reference[:f.APPLICATION_START]:
             note="ECU boot area differs. The ECU file opens for reference only."
         label(row,note,11,MUTED,True).pack(anchor="w",pady=(2,0))
@@ -390,7 +391,7 @@ class OriWindow:
         if self.app.ws.unsaved() or self.app.inline:
             replace=ask_dark(self.win,"Replace unsaved edits?",
                 "Opening this source will discard your unsaved edits. Cancel to return and save them first.",
-                "Replace edits",workspace.name+"    /    "+workspace.tune_source,caption="TUNING    /    LOCAL DRAFT")
+                "Replace edits",workspace.name+"    /    "+(workspace.tune_source or "Local reference"),caption="TUNING    /    LOCAL DRAFT")
             self.win.grab_set()
             if not replace:return
         self.close()

@@ -34,6 +34,7 @@ def sample_at(data,t):
 def trace_axes(ws):
     m=ws.active
     if m is None:return None
+    if getattr(m,"j040",False):return m.log_axes
     if ws.sha is None:return m.x,m.y
     return getattr(m,"log_axes",None)
 
@@ -239,6 +240,9 @@ class MapLog(tk.Frame):
 
     def link_axes(self):
         a=self.app;m=a.ws.active
+        if getattr(m,"j040",False):
+            messagebox.showinfo("J040","The J040 RPM / MAP display axes are already linked.",parent=a.root)
+            return
         if not m or a.ws.raw is None:return
         path=filedialog.askopenfilename(parent=a.root,title="Reviewed RPM / MAP definition for "+m.name,filetypes=[("Axis definition","*.json")])
         if not path:return

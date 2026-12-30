@@ -1,4 +1,4 @@
-# DidisTuningSuite 0.7.20
+# DidisTuningSuite 0.7.21
 
 Windows x86 public test release. This update keeps the existing startup and in-app update process. The Thai Tips guide and DTC preview use local examples. No activation server is required by this public build.
 
@@ -24,6 +24,12 @@ Click **Tips F1** on the top bar or press **F1**. From the DTC screen or ORI com
 ## Settings
 
 Open **Settings → Open settings folder** to find `Settings\settings.json` and `settings.backup.json` next to the application. The folder must be writable. The first launch imports the existing profile from `%LOCALAPPDATA%\AlonePerfs\Realtime Tuner\settings.json` without deleting it. The local profile takes priority, with the backup used for a missing or unreadable main file. The installer preserves this folder on updates. To move your setup, close the app and copy the whole Settings folder to the new install. Logs, recovery files and the workshop library retain their original locations.
+
+## RNA-J040 live trace
+
+Press **F3** on DA10 with an exact RNA-J040 ID. With **Trace ON**, Fuel, Ignition and Lambda follow fresh RPM and absolute MAP in the same session. The 20 × 10 grid highlights the nearest breakpoint within 500–7000 rpm and 13.3–103.74 kPa. The reference pressure scale is 0.0133 kPa per count. The trace clears outside the grid, at engine stop, after signal loss or on disconnect. The delay field applies to cursor time. Selection stays independent.
+
+The three grids show last observed nominal TOUT, ignition timing and measured lambda. Empty cells have no reading. 3D displays sampled points only. No original is required. Import your exact local J040 original before connecting to add two raw ignition and six raw lambda reference views under Maps. These are read-only views. The highlight estimates position and cannot identify the ECU's internal interpolation, cam or active target table. Close any other project or edited demo after saving before reconnecting. No write or programming support is added.
 
 ## RNA-J040 automatic profile
 

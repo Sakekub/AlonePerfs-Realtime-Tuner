@@ -1,0 +1,133 @@
+"""Read-only J040 display axes, live sample grids and optional local ORI views."""
+from collections import deque
+import math
+import struct
+
+from honda_channels import j040_matches
+from map_log import trace_cell
+
+ID="37805-RNA-J040"
+DIGEST="d87f81df8002704c36f5ce7843cc7fff51ae5d56dbcf005dbf98a9522c25cde1"
+RPM=(500,650,750,1000,1250,1500,1750,2000,2250,2500,2750,3000,3250,3500,4000,4500,5000,5500,6000,7000)
+PB=(1000,1800,2300,3000,4000,5000,6000,7000,7300,7800)
+AXES=RPM,tuple(round(p*.0133,2) for p in PB)
+OBSERVED=(("fuelLive","Fuel · Injector PW","ms",3,"injector_pw",0,12),
+          ("ignLive","Ignition · Timing","°",1,"ign",-25,60),
+          ("lambdaLive","Lambda · Measured","λ",3,"lambda",.65,1.35))
+
+
+def tagged(m):
+    return getattr(m,"j040",False)
+
+
+def bind(m):
+    m.j040=True
+    m.x,m.y=map(list,AXES)
+    m.original_x,m.original_y=m.x[:],m.y[:]
+    m.log_axes=AXES
+    m.source="J040 · RPM / MAP reference"
+    return m
+
+
+def maps(raw=None):
+    from desktop_model import Map
+    result=[]
+    for key,name,unit,dp,signal,lo,hi in OBSERVED:
+        m=bind(Map(key,name,"Live",unit,lo,hi,dp,[None]*200,[None]*200))
+        m.observed=signal
+        result.append(m)
+    if raw is None:return result
+    # Called only on the exact local original. Verify both axis sets and each
+    # table descriptor before displaying raw references. Do not infer cam state.
+    import hashlib
+    if hashlib.sha256(raw).hexdigest()!=DIGEST:raise ValueError("Expected exact RNA-J040 original")
+    for i,desc in enumerate((0xc7a8,0xc7bc,0xbef8,0xbf0c,0xbf20,0xbf34,0xbf4c,0xbf60)):
+        header,x,y,start=struct.unpack_from(">8sIII",raw,desc)
+        ign=i<2
+        if (header!=bytes.fromhex("14660a6666000000" if ign else "14660a6603000000")
+            or struct.unpack_from(">20H",raw,x)!=RPM or struct.unpack_from(">10H",raw,y)!=PB):
+            raise ValueError("Unexpected J040 reference layout")
+        key="ign"+"AB"[i] if ign else "lambda"+str(i-1)
+        title="Ignition · ORI "+"AB"[i] if ign else "Lambda · ORI "+str(i-1)
+        cells=list(struct.unpack_from(">200H" if ign else ">200B",raw,start))
+        result.append(bind(Map(key,title,"16-bit BE" if ign else "8-bit","raw",0,
+                               65535 if ign else 255,0,cells,cells[:],start)))
+    return result
+
+
+def ready(ws):
+    return ws.name==ID and tagged(ws.active)
+
+
+def open_live(ws):
+    """Never replace another calibration or a modified draft."""
+    if not ready(ws):
+        if ws.raw is not None or ws.unsaved() or ws.tune_source:return False
+        ws.close_bin()
+        ws.name=ID
+        ws.maps=maps()
+    for m in ws.maps:
+        if getattr(m,"observed",None):
+            m.cells[:]=m.original[:]=[None]*200
+    return True
+
+
+def fresh(event):
+    now=event["_t"]
+    stamps=event.get("received_at",{})
+    data=event["data"]
+    for k in ("rpm","map"):
+        if k not in stamps or not 0<=now-stamps[k]<=.35 or data.get(k) is None:return None
+    return data["rpm"],data["map"]
+
+
+class Tracker:
+    def __init__(self):
+        self.reset()
+
+    def reset(self,scan=None):
+        self.active=bool(scan and j040_matches(scan))
+        self.samples=deque(maxlen=512)
+        self.dirty=set()
+
+    def ingest(self,ws,event,values):
+        if not self.active or not ready(ws):return
+        t=event["_t"]
+        pair=fresh(event)
+        self.samples.append((t,pair))
+        if not pair or pair[0]<=0:return
+        fields=event["sample_fields"]
+        # Attribute each reading once. A held value must not paint other cells.
+        for m in ws.maps:
+            key=getattr(m,"observed",None)
+            if not key:continue
+            if key not in fields and not (key=="lambda" and set(fields)&{"o2_eq_i_1","o2_eq_v_1"}):continue
+            value=values.get(key)
+            if value is None or not math.isfinite(value):continue
+            pos=pair
+            if key=="injector_pw" and event.get("sample_request")=="222610_DA10":
+                b=bytes.fromhex(event["response_raw"])
+                if len(b)<26:continue
+                pos=int.from_bytes(b[6:8],"big")/4,b[15]
+            cell=trace_cell(AXES,*pos)
+            if cell is None:continue
+            i=cell[0]*m.cols+cell[1]
+            if m.cells[i]!=value:
+                m.cells[i]=m.original[i]=value
+                self.dirty.add(m.id)
+
+    def position(self,now,delay_ms,enabled):
+        if not self.active:return None,"Disconnected"
+        if not enabled:return None,"Trace off"
+        if not self.samples or now-self.samples[-1][0]>.4 or not self.samples[-1][1]:
+            return None,"Waiting for RPM / MAP"
+        if self.samples[-1][1][0]<=0:return None,"Engine stopped"
+        target=now-delay_ms/1000
+        for t,pair in reversed(self.samples):
+            if t>target:continue
+            if not pair or target-t>.4:break
+            rpm,p=pair
+            cell=trace_cell(AXES,rpm,p)
+            state="TRACE" if cell is not None else "Outside grid"
+            return cell,f"{state}   {rpm:.0f} rpm  /  {p:g} kPa"
+        return None,"Waiting for trace"

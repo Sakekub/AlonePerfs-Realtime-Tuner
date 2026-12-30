@@ -118,6 +118,10 @@ class Workspace:
     def _load_tables(self,raw,sha,profile,source=None,matching_boot=True):
         # Only Review may select a known profile for a separate, compared image.
         name,ign,lam=DEFS[profile];maps=[]
+        if name=="37805-RNA-J040" and matching_boot and sha==profile:
+            import j040_trace
+            maps=j040_trace.maps(raw)
+            source=None
         if not matching_boot:ign,lam=(),None
         def mk(id,name,offset,bits,dp,unit,cells):
             item=Map(id,name,bits,unit,0,255 if bits=="8-bit" else 65535,dp,cells,cells[:],offset)
@@ -152,6 +156,7 @@ class Workspace:
         a,b,c,d=self.sel
         return [r*self.active.cols+k for r in range(min(a,c),max(a,c)+1) for k in range(min(b,d),max(b,d)+1)]
     def editable(self,mode,phase):
+        if getattr(self.active,"j040",False):return False
         if self.tune_source:
             return self.active is not None and ((mode=="offline" and phase=="idle") or
                                                (mode=="hardware" and phase in ("idle","live","error")))

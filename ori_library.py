@@ -229,6 +229,7 @@ class Review:
                     or self.readback[:f.APPLICATION_START]!=self.reference[:f.APPLICATION_START]):return unknown
         _,ign,lam=DEFS[reference]
         tables=[]
+        if self.name=="37805-RNA-J040" and digest==reference:tables.extend(("lambda","ignition"))
         if lam is not None:tables.append("lambda")
         if ign:tables.append("ignition")
         return ori_features.for_image(self.name,digest,reference,tables,use_ecu,

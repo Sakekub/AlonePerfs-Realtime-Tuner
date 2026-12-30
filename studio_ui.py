@@ -95,6 +95,7 @@ def panel_icon(parent, kind, color):
     return c
 
 def map_group(m):
+    if getattr(m,"j040",False) and m.id.startswith("lambda"):return "Lambda"
     return ("Speed Density · PW" if m.id.startswith("pw") else "Ignition" if m.id.startswith("ign")
             else "Fuel" if m.id.startswith("fuel") else "Lambda Target")
 
@@ -147,7 +148,7 @@ class CellInspector(tk.Canvas):
         else:
             r0,c0,r,k=selection
             v=m.cells[r*m.cols+k]
-            coords=(("Row",r+1),("Column",k+1)) if reference else (("RPM",m.x[k]),("MAP",str(m.y[r])+" kPa"))
+            coords=(("Row",r+1),("Column",k+1)) if reference and not getattr(m,"j040",False) else (("RPM",m.x[k]),("MAP",str(m.y[r])+" kPa"))
             n=(1+abs(r0-r))*(1+abs(c0-k))
             self.payload=(coords,("—" if v is None else f"{v:.{m.dp}f}"),m.unit,n)
         if self.payload==old or not self.winfo_ismapped():return
