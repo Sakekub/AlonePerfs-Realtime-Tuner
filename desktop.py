@@ -52,7 +52,7 @@ from surface_edit import SurfaceEditor
 from map_surface import SurfaceMesh,SurfaceLayer,highlight_color,screen_step
 from tkinter import font as tkfont
 from programming_ui import ProgrammingWindow
-from ori_library import Review, ERRORS as ORI_ERRORS
+from ori_library import Review, open_candidate, ERRORS as ORI_ERRORS
 import ori_features
 from feature_ui import FeatureStrip
 from ori_ui import OriWindow
@@ -820,8 +820,8 @@ class Desktop:
             if name=="save_btn":
                 menu.entryconfigure(index,label="Save tuning draft…" if self.ws.tune_source else "Save BIN copy…")
             if name=="draft_load" or (name=="save_btn" and self.ws.tune_source):
-                enable=bool(self.ws.tune_source and self.ws.active and self.can_switch_workspace())
-            elif name=="save_btn":enable=enable and self.ws.raw is not None and not self.ws.tune_source
+                enable=bool(self.ws.tune_source and self.ws.active and self.can_switch_workspace() and not (self.ws.bin_badge=="MOD BIN" and jtrace.ready(self.ws)))
+            elif name=="save_btn":enable=enable and self.ws.bin_badge=="ORI BIN" and not self.ws.tune_source
             if name=="edit_undo":enable=self.can_edit_values() and bool(self.ws.undo)
             elif name.startswith("edit_"):enable=self.can_edit()
             if name=="edit_axes" and self.ws.tune_source:enable=False
@@ -860,7 +860,7 @@ class Desktop:
         return win
     def refresh_workspace(self):
         self.project.config(text=self.ws.name)
-        self.features.show(ori_features.from_workspace(self.ws),self.canvasbox)
+        self.features.show(ori_features.from_workspace(self.ws),self.canvasbox,self.ws.bin_badge,self.ws.name)
         self.finder.query.set("")
         self.place_workspace()
         self.draw_map()
@@ -1295,7 +1295,7 @@ class Desktop:
                 return
             c.configure(scrollregion=(0,0,w,h));self.map_title.config(text=self.ws.name)
             self.map_size.config(text="No map")
-            source=self.ws.tune_source or "Reference BIN"
+            source=self.ws.bin_note or self.ws.tune_source or self.ws.bin_badge
             self.cam_button.config(text="Table ▾")
             self.map_sub.config(text=source+"    /    1 MiB    /    SHA-256    "+self.ws.sha[:16]+"…")
             c.create_text(w/2,h/2,text=self.ws.name+"    /    "+source+"\n"+self.ws.table_status,fill=self.map_colors.muted,font=font_spec(13),justify="center",width=max(100,w-20))
@@ -1308,6 +1308,7 @@ class Desktop:
         if jtrace.tagged(m):self.map_sub.config(text="J040   /   RPM × MAP   /   Read only")
         if self.ws.tune_source and not jtrace.tagged(m):
             source="Workshop variant" if self.ws.tune_source=="Imported ECU BIN" and self.features.features.source=="FILE PROFILE" else self.ws.tune_source
+            if self.ws.bin_note:source=self.ws.bin_note
             units="0.1° · Local draft" if m.indexed_ignition else "Raw draft only"
             self.map_sub.config(text=f"{source}    /    {self.ws.name}    /    {self.ws.sha[:10]}    ·    {units}    ·    Axes unverified")
         self.info.config(text=(f"Offset  0x{m.offset:X}\n" if m.offset is not None and not jtrace.tagged(m) else "")+"No calibration transferred")
@@ -1802,6 +1803,7 @@ class Desktop:
             cell,status=None,"Verified"
             if sim.replay:cell,status=sim.replay.position(time.monotonic(),self.prefs["trace_delay_ms"],self.prefs["trace_enabled"])
             if not sim.verify():cell,status=None,"MISMATCH"
+        elif self.ws.bin_badge=="MOD BIN":caption="J040 file · Read only · RAM OFF"
         elif getattr(m,"file_ignition",False):caption="BIN · 0.1° · Local draft · RAM OFF"
         elif m.id=="ignLive" and self.ws.raw is None:caption="Timing log · Import J040 ORI for Low / High"
         else:caption="Last observed" if getattr(m,"observed",None) else "Local ORI · raw"
@@ -1986,33 +1988,27 @@ class Desktop:
         self.refresh_workspace();self.choose_map_index(restored.index);self.refresh_controls()
 
     def open_bin(self):
-        if self.ws.unsaved() and not messagebox.askyesno("Open BIN","Discard current edits?",parent=self.root):return
         path=filedialog.askopenfilename(parent=self.root,filetypes=[("Firmware BIN","*.bin"),("All files","*.*")])
         if not path:return
         try:
             p=Path(path)
-            if p.stat().st_size!=1048576:raise ValueError("Expected an exact 1 MiB reference file.")
+            if p.stat().st_size!=1048576:raise ValueError("Expected a full 1 MiB BIN (1,048,576 bytes).")
             raw=p.read_bytes()
-            demo=rna_tout.identify(raw)
-            if demo:
-                # A locked example opens like the built-in demo, never as a writable image.
-                self.reset_demo(demo,confirmed=True)
+            # Inspect first. Do not replace a draft on invalid input or cancellation.
+            try:
+                review,opened=open_candidate(self.ori_root,raw,p.name)
+            except ValueError:
+                demo=rna_tout.identify(raw)
+                if not demo:raise
+                self.reset_demo(demo)
                 return
-            variant=Review.variant(self.ori_root,raw,p.name)
-            if variant is not None:
-                if not self.can_open_ori():raise ValueError("Finish the current operation first.")
-                self.ori=variant
-                self.open_ori()
-                self.programming.offer_tune()
-                return
-            self.ws.load(raw)
-            self.ori=Review(self.ws.name,self.ws.raw,status="Open reference")
-            self.tune_review=None;self.bin_path=p;self.ecu_notice.hide();self.mode="offline";self.phase="idle";self._clear_data();self.refresh_workspace();self.refresh_controls()
-            if jtrace.ready(self.ws):
-                self.tune_review=self.ori
-                self.family_choices["Ignition"]="ignA"
-                self.switch_workspace("Ignition",persist=False)
-            elif workspace_layout.family(self.prefs["active_page"]):self.switch_workspace(self.tuning_fallback())
+            if self.ws.unsaved() and not messagebox.askyesno("Open BIN","Discard current edits?",parent=self.root):return
+            self.mode="offline";self.phase="idle";self._clear_data()
+            self.ori=review or Review(status=opened.bin_note)
+            if opened.maps and opened.active.id=="ign0":self.family_choices["Ignition"]="ign0"
+            self.enter_tuning(opened,self.ori)
+            self.bin_path=p
+            if opened.maps and opened.active.id=="ign0":self.switch_workspace("Ignition",persist=False)
         except ORI_ERRORS as e:messagebox.showerror("BIN",str(e),parent=self.root)
     def enter_tuning(self,workspace,review=None):
         # The new source is a local snapshot. Keep the active logger and its recording.
@@ -2037,7 +2033,7 @@ class Desktop:
         self.canvas.focus_set()
 
     def tuning_draft(self,load=False):
-        if not (self.ws.tune_source and self.ws.active and self.can_switch_workspace()):return
+        if not (self.ws.tune_source and self.ws.active and self.can_switch_workspace()) or self.ws.bin_badge=="MOD BIN" and jtrace.ready(self.ws):return
         options=dict(parent=self.root,filetypes=[("Didis tuning draft","*.dts.json")])
         if load:
             if recovery.folder().is_dir():options["initialdir"]=str(recovery.folder())
@@ -2079,7 +2075,7 @@ class Desktop:
 
     def save_bin(self,as_new=False):
         if self.ws.tune_source:return self.tuning_draft()
-        if self.ws.raw is None:return
+        if self.ws.bin_badge!="ORI BIN":return
         # Saving a reference copy is not writing an edited calibration.
         path=filedialog.asksaveasfilename(parent=self.root,defaultextension=".bin",initialfile=self.ws.name+"_REFERENCE_COPY.bin",filetypes=[("Firmware BIN","*.bin")])
         if not path:return
@@ -2646,6 +2642,7 @@ class Desktop:
             if s["phase"]!="live" and self.recording:self.stop_record()
         elif self.ws.ram_sim:self.set_banner("SIM","OFFLINE","J040   /   RAM simulation   ·   800 bytes   ·   ECU disconnected",TEAL)
         elif self.ws.empty:self.set_banner("EMPTY","OFFLINE","No BIN open",MUTED)
+        elif self.ws.bin_note:self.set_banner("OFFLINE","OFFLINE",self.ws.name+"    /    "+self.ws.bin_note,MUTED)
         else:self.set_banner("OFFLINE","OFFLINE",self.ws.tune_source+"   /   Local draft" if self.ws.tune_source else "Reference BIN / no connection",MUTED)
         if now-self.last_metric>=.033:
             self.last_metric=now;self.update_metrics(self.data);

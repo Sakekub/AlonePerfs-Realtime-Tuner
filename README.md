@@ -1,9 +1,15 @@
-# DidisTuningSuite 0.7.24
+# DidisTuningSuite 0.7.26
 
 Windows x86 public test release. This update keeps the existing startup and in-app update process. The Thai Tips guide and DTC preview use local examples. No activation server is required by this public build.
 
 File groups map, edit audit and axis exports. ECU groups ORI comparison, firmware and RAM Bench. Engineering Studio is under Datalog. The toolbar lists secondary layouts under Workspaces.
 
+
+## BIN identification
+
+Open a full 1 MiB BIN with Ctrl+O. The application reads the SW number from the calibration area, then compares the exact local original for that SW or falls back to its catalog SHA-256. ORI BIN denotes an exact match. MOD BIN denotes any difference, including potential corruption. NO ORI appears when an application SW can be read but has no reference. Unsaved edits and saved drafts never change this file badge.
+
+Y330 and Y730 use the selected BIN for indexed edits. J040 edits and offline RAM simulation require the exact original. Modified J040 tables are read only and require the expected descriptors and axes. The file information view remains available for unsupported layouts. The badge does not establish flash readiness.
 
 ## J040 offline RAM simulation
 

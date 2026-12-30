@@ -107,7 +107,8 @@ def profile(digest):
 def from_workspace(ws):
     if ws.empty:return Features("")
     if getattr(ws.active,"j040",False):
-        return Features("J040 ORI" if ws.raw else "J040 LIVE",("ignition","lambda") if ws.raw else ())
+        if ws.raw is None:return Features("J040 LIVE")
+        return Features("J040 ORI" if ws.bin_badge=="ORI BIN" else "J040 MOD",("ignition","lambda"))
     ids={m.id for m in ws.maps}
     keys=[]
     if any(k.startswith("lambda") for k in ids):keys.append("lambda")
@@ -115,6 +116,7 @@ def from_workspace(ws):
     if ws.raw is None:
         if {"pwLow","pwHigh"}<=ids:keys.append("speed_density_direct_pw")
         return Features("DEMO",tuple(keys))
+    if getattr(ws,"indexed_sw",False):return Features("SW MATCH",tuple(keys))
     if not ws.matching_boot:return Features("UNVERIFIED")
     return for_image(ws.name,ws.sha,ws.layout_sha,keys,ws.tune_source not in (None,"Fresh ORI"),
                      f.sha(ws.raw[:f.APPLICATION_START]))

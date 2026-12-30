@@ -51,17 +51,39 @@ def maps(raw=None):
     # table descriptor before decoding. The trace does not imply cam state.
     import hashlib
     if hashlib.sha256(raw).hexdigest()!=DIGEST:raise ValueError("Expected exact RNA-J040 original")
+    return _tables(raw,result,False)
+
+
+def modified_tables(raw):
+    """Read-only J040 comparison. No live grids or simulation permissions."""
+    from ori_library import application_sw
+    if application_sw(raw)!=ID or raw[:0x8000] in (bytes(0x8000),b"\xff"*0x8000):
+        raise ValueError("Expected a full J040 application and boot area.")
+    return _tables(raw,[],True)
+
+
+def _tables(raw,result,modified):
+    from desktop_model import Map
     for i,desc in enumerate((0xc7a8,0xc7bc,0xbef8,0xbf0c,0xbf20,0xbf34,0xbf4c,0xbf60)):
         header,x,y,start=struct.unpack_from(">8sIII",raw,desc)
         ign=i<2
+        if modified:
+            expected_x=0x13d98 if i in (0,3,5,6) else 0x13f64
+            expected_start=(0x13dd4,0x13f8c)[i] if ign else 0x12a9e+200*(i-2)
+            if (x,y,start)!=(expected_x,0x13dc0,expected_start):
+                raise ValueError("J040 map layout differs. File information only.")
         if (header!=bytes.fromhex("14660a6666000000" if ign else "14660a6603000000")
             or struct.unpack_from(">20H",raw,x)!=RPM or struct.unpack_from(">10H",raw,y)!=PB):
             raise ValueError("Unexpected J040 reference layout")
         if ign:
-            result.insert(i+1,ignition(i,struct.unpack_from(">200H",raw,start),start))
+            m=ignition(i,struct.unpack_from(">200H",raw,start),start)
+            if modified:
+                m.file_ignition=False
+                result.append(m)
+            else:result.insert(i+1,m)
         else:
             cells=list(struct.unpack_from(">200B",raw,start))
-            result.append(bind(Map("lambda"+str(i-1),"Lambda · ORI "+str(i-1),
+            result.append(bind(Map("lambda"+str(i-1),("Lambda · BIN " if modified else "Lambda · ORI ")+str(i-1),
                                    "8-bit","raw",0,255,0,cells,cells[:],start)))
     return result
 

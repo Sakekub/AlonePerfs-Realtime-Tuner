@@ -4,6 +4,8 @@ from pathlib import Path
 from zipfile import ZipFile, BadZipFile
 from datetime import datetime, timezone
 import sqlite3
+import re
+import struct
 import zlib
 
 import flash_preflight as f
@@ -45,6 +47,121 @@ def check_id(name, data):
     offset = APPLICATION_IDS[name]
     if len(data) != f.ROM_SIZE or data[offset:offset+len(name)] != name.encode("ascii"):
         raise ValueError("Expected a full 1 MiB file for " + name)
+
+
+def application_sw(raw,*,allow_unknown=False):
+    """Read the application SW at a known slot. A boot ID can differ."""
+    if len(raw)!=f.ROM_SIZE:
+        raise ValueError("Expected a full 1 MiB BIN.")
+    found=[]
+    for offset in sorted(set(APPLICATION_IDS.values())):
+        field=raw[offset:offset+14]
+        if re.fullmatch(rb"37805-[A-Z0-9]{3}-[A-Z0-9]{4}",field):
+            found.append((field.decode("ascii"),offset))
+    if not found:raise ValueError("No application SW number found. Check the BIN model and file size.")
+    if len(found)!=1:raise ValueError("Conflicting application SW numbers. No layout selected.")
+    name,offset=found[0]
+    if allow_unknown and name not in APPLICATION_IDS:return name
+    if APPLICATION_IDS.get(name)!=offset or name not in CATALOG:
+        raise ValueError(f"{name} · Unknown SW or unexpected application slot. No layout selected.")
+    return name
+
+
+# Descriptor positions only. Map data and axes are read from the selected file.
+INDEXED_LAYOUTS={
+    "37805-RNA-Y330":(0xc738,0xbe88),
+    "37805-RNA-Y730":(0xc7a8,0xbef8),
+}
+
+
+def open_candidate(root,raw,label):
+    """Read application SW first, compare only its own reference, then select tables."""
+    raw=bytes(raw)
+    name=application_sw(raw,allow_unknown=True)
+    if rna_tout.identify(raw):raise ValueError("Open this locked example in the simulation workspace.")
+    profile=CATALOG.get(name)
+    if profile is None:
+        ws=Workspace.file_info(name,raw,f.sha(raw),None,"No matching ORI for this SW. No tables loaded.")
+        ws.bin_note="No reference for this SW"
+        return None,ws
+    reference=None
+    note="Catalog SHA-256"
+    try:
+        reference=lookup(root,name)
+    except MissingOriginal:
+        pass
+    except ERRORS:
+        # Never consume a damaged local copy. Keep the verified catalog fallback visible.
+        note="Library unavailable · Catalog SHA-256"
+    digest=f.sha(raw)
+    review=None
+    if reference is not None:
+        review=Review(name,reference,status="Local ORI")
+        if raw==reference:
+            note="Local ORI · Identical"
+        else:
+            try:
+                review._use_import(raw,label)
+                count=review.report["changed_bytes"]
+                note="Local ORI · 1 byte differs" if count==1 else f"Local ORI · {count:,} bytes differ"
+            except ValueError as exc:
+                review.clear_readback(str(exc))
+                note="Local ORI · Comparison incomplete"
+    if digest==profile:
+        # An exact file can serve as its own verified reference for this session.
+        review=review or Review(name,raw,status="Verified original")
+        ws=review.tune_workspace(False)
+    elif reference is not None and raw[:f.APPLICATION_START]!=reference[:f.APPLICATION_START]:
+        ws=Workspace.file_info(name,raw,digest,profile,"Boot area differs from local ORI. Tables unavailable.")
+    elif name in INDEXED_LAYOUTS or name=="37805-RNA-J040":
+        try:
+            if name in INDEXED_LAYOUTS:
+                ws=indexed_import(raw)
+            else:
+                import j040_trace
+                ws=Workspace.file_info(name,raw,digest,profile,"J040 comparison")
+                ws.maps=j040_trace.modified_tables(raw)
+                ws.tune_source="Imported ECU BIN"
+            if reference is not None:
+                ws.matching_boot=True
+                ws.indexed_sw=False
+        except ValueError as exc:
+            ws=Workspace.file_info(name,raw,digest,profile,str(exc))
+    else:
+        ws=Workspace.file_info(name,raw,digest,profile,"No table definitions for this SW. File information only.")
+    ws.bin_note=note
+    return review,ws
+
+
+def indexed_import(raw):
+    """Full-size local file, identified by SW. Never supplies an ORI or a bench profile."""
+    raw=bytes(raw)
+    digest=f.sha(raw)
+    if digest in DEFS or rna_tout.identify(raw):
+        raise ValueError("Use the reference or simulation loader for this file.")
+    name=application_sw(raw)
+    if name not in INDEXED_LAYOUTS:
+        raise ValueError(f"{name} · Edited BIN not mapped for this SW. Use ECU → ORI / Compare.")
+    if raw[:f.APPLICATION_START] in (bytes(f.APPLICATION_START),b"\xff"*f.APPLICATION_START):
+        raise ValueError(f"{name} · Incomplete or padded boot area. Select a full BIN.")
+    profile=CATALOG[name]
+    _,ign,lam=DEFS[profile]
+    timing,fuel=INDEXED_LAYOUTS[name]
+    # Cross-check both ignition and all six lambda descriptors. Editing the
+    # cell values or axis breakpoints does not change the layout pointers.
+    positions=(timing,timing+20,*(fuel+d for d in (0,20,40,60,84,104)))
+    values=(*ign,*(lam+200*i for i in range(6)))
+    x_a,x_b=ign[0]-60,ign[1]-40
+    y=ign[0]-20
+    for i,(pos,start) in enumerate(zip(positions,values)):
+        header,xp,yp,table=struct.unpack_from(">8sIII",raw,pos)
+        expected=bytes.fromhex("14660a6666000000" if i<2 else "14660a6603000000")
+        if (header!=expected or xp!=(x_a if i in (0,3,5,6) else x_b)
+                or yp!=y or table!=start):
+            raise ValueError(f"{name} · Table layout differs. Use ECU → ORI / Compare to inspect this file.")
+    ws=Workspace()
+    ws._load_tables(raw,digest,profile,"Imported ECU BIN",matching_boot=False,indexed_sw=True)
+    return ws
 
 
 def verified_name(data):
@@ -92,13 +209,16 @@ def import_originals(root, path):
     return tuple(sorted(data))
 
 
+class MissingOriginal(ValueError):pass
+
+
 def lookup(root, name):
     if not (Path(root)/"projects.sqlite3").is_file():
-        raise ValueError("Import ORI first")
+        raise MissingOriginal("Import ORI first")
     vault = Vault(root)
     version = vault.original_version(CATALOG[name], f.ROM_SIZE)
     if not version:
-        raise ValueError("ORI missing · "+name[-4:])
+        raise MissingOriginal("ORI missing · "+name[-4:])
     row, raw = vault.open_verified(version)
     if row["kind"] != "Original BIN" or verified_name(raw) != name:
         raise ValueError("ORI verification failed")

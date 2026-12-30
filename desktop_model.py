@@ -92,14 +92,14 @@ class Workspace:
     def empty(self):
         return self.raw is None and not self.maps
     def close_bin(self):
-        self.layout_sha=None;self.matching_boot=False
+        self.layout_sha=None;self.matching_boot=False;self.indexed_sw=False;self.bin_note=""
         self.raw=self.sha=self.demo_profile=self.tune_source=None
         self.maps=[];self.undo=[];self.saved_edits=[];self.ram_sim=None
         self.index=0;self.sel=(0,0,0,0)
         self.name="No BIN open";self.table_status=""
     def demo(self,profile="Stock Honda"):
         if profile!="Stock Honda" and profile not in SD_DEMOS:raise ValueError("Unknown demo profile")
-        self.layout_sha=None;self.matching_boot=False
+        self.layout_sha=None;self.matching_boot=False;self.indexed_sw=False;self.bin_note=""
         self.raw=None;self.maps=sd_demo_maps(profile) if profile in SD_DEMOS else demo_maps()
         self.name="Demo · Honda CAN" if profile=="Stock Honda" else "Demo · "+profile;self.sha=None;self.index=0 if profile in SD_DEMOS else 2;self.undo=[];self.sel=(0,0,0,0)
         self.tune_source=None;self.saved_edits=[];self.ram_sim=None
@@ -110,20 +110,37 @@ class Workspace:
         return rna_tout.PROFILES.get(self.demo_profile) if self.active and self.active.id in ("pwLow","pwHigh") else None
     @property
     def active(self):return self.maps[self.index] if self.maps else None
+    @property
+    def bin_badge(self):
+        # Identity belongs to the file snapshot, independently of unsaved edits.
+        if self.raw is None:return ""
+        if self.layout_sha not in DEFS or DEFS[self.layout_sha][0]!=self.name:return "NO ORI"
+        return "ORI BIN" if self.sha==self.layout_sha else "MOD BIN"
+
+    @classmethod
+    def file_info(cls,name,raw,digest,profile,reason):
+        obj=cls()
+        obj.close_bin()
+        obj.raw=bytes(raw);obj.name=name;obj.sha=digest;obj.layout_sha=profile
+        obj.table_status=reason
+        return obj
+
     def load(self,raw):
         sha=hashlib.sha256(raw).hexdigest()
         if len(raw)!=1048576 or sha not in DEFS:
             raise ValueError("Unknown or modified BIN. Only exact reference firmware is supported.")
         self._load_tables(raw,sha,sha)
 
-    def _load_tables(self,raw,sha,profile,source=None,matching_boot=True):
-        # Only Review may select a known profile for a separate, compared image.
+    def _load_tables(self,raw,sha,profile,source=None,matching_boot=True,*,indexed_sw=False):
+        # A local SW match does not establish ORI or boot equivalence.
+        if indexed_sw and (source!="Imported ECU BIN" or sha==profile or matching_boot):
+            raise ValueError("Invalid indexed file source")
         name,ign,lam=DEFS[profile];maps=[]
         if name=="37805-RNA-J040" and matching_boot and sha==profile:
             import j040_trace
             maps=j040_trace.maps(raw)
             source=source or "Fresh ORI"
-        if not matching_boot:ign,lam=(),None
+        if not matching_boot and not indexed_sw:ign,lam=(),None
         def mk(id,name,offset,bits,dp,unit,cells):
             item=Map(id,name,bits,unit,0,255 if bits=="8-bit" else 65535,dp,cells,cells[:],offset)
             if source:
@@ -147,11 +164,13 @@ class Workspace:
                     continue
                 cells=[round(128/x,3) if x else None for x in raw[offset:offset+200]]
                 maps.append(mk("lambda"+str(i+1),"Lambda target "+str(i+1),offset,"8-bit",3,"λ (candidate)",cells))
-        self.layout_sha=profile;self.matching_boot=matching_boot
+        self.bin_note=""
+        self.layout_sha=profile;self.matching_boot=matching_boot;self.indexed_sw=indexed_sw
         self.ram_sim=None
         self.tune_source=source
         self.saved_edits=[]
         self.table_status="No table definitions for this calibration" if matching_boot else "Boot area differs from ORI. Table layout not confirmed."
+        if indexed_sw:self.table_status="SW and map descriptors matched · Local draft only"
         self.demo_profile=None;self.raw=bytes(raw);self.maps=maps;self.name=name;self.sha=sha;self.index=0;self.undo=[];self.sel=(0,0,0,0)
         if maps and name=="37805-RNA-J040":
             self.index=next(i for i,m in enumerate(maps) if m.id=="ignA")
@@ -252,6 +271,7 @@ class Workspace:
         self._apply({(a+r)*self.active.cols+b+k:v for r,row in enumerate(vals) for k,v in enumerate(row)},mode,phase)
         self.select(a,b,a+h-1,b+w-1)
     def save_bin_copy(self,path):
+        if self.raw is not None and self.bin_badge!="ORI BIN":raise ValueError("Only a verified original can be copied as an ORI.")
         if self.tune_source:raise ValueError("Use Save tuning draft. No firmware export from this workspace.")
         if self.raw is None or self.sha is None:raise ValueError("Simulation has no firmware BIN. Export the edit audit instead.")
         if self.changes():raise ValueError("Unverified edited firmware cannot be saved as BIN")

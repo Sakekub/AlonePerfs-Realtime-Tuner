@@ -151,6 +151,46 @@ with tempfile.TemporaryDirectory() as d,patch.dict(os.environ,{"LOCALAPPDATA":d}
                 app.keyboard_undo()
                 wait_for(lambda:app.canvas.itemcget("cell_0","text")==f"{first:.1f}")
             print("Indexed ignition 0.1 degree PASS",ws.name)
+        from test_ascii_sw import example
+        for cal in ("Y330","Y730"):
+            candidate=Path(d)/"unrelated.bin"
+            candidate.write_bytes(example(cal))
+            with patch("desktop.filedialog.askopenfilename",return_value=str(candidate)),patch("desktop.messagebox.showerror",side_effect=AssertionError):
+                app.open_bin()
+            app.set_view("2D")
+            wait_for(lambda:app.can_edit() and app.canvas.itemcget("cell_0","text")=="29.3")
+            assert app.ws.name=="37805-RNA-"+cal and app.ws.indexed_sw
+            wait_for(lambda:app.features.itemcget("bin_badge","text")=="MOD BIN")
+            assert app.features.itemcget("bin_sw","text")==app.ws.name
+            assert app.ori.reference is None and app.features.features.source=="SW MATCH"
+            assert not app.sim_button.winfo_manager()
+            app.page_key("plus")
+            wait_for(lambda:app.canvas.itemcget("cell_0","text")=="29.4")
+            app.keyboard_undo()
+            wait_for(lambda:not app.ws.unsaved() and app.canvas.itemcget("cell_0","text")=="29.3")
+            print("ASCII SW Ctrl+O PASS",cal)
+        # Switch identity without changing the filename, table count or window size.
+        import ori_library as lib
+        sw="37805-RNA-Y330"
+        stock=bytes(example("Y330"))
+        digest=lib.f.sha(stock)
+        layout=lib.DEFS[lib.CATALOG[sw]]
+        changed=stock[:-1]+b"x"
+        unknown=bytearray(stock)
+        unknown[0x1ca74:0x1ca82]=b"37805-RNA-Z999"
+        with patch.dict(lib.DEFS,{digest:layout}),patch.dict(lib.CATALOG,{sw:digest}):
+            candidate.write_bytes(stock)
+            lib.import_originals(app.ori_root,candidate)
+            for data,badge in ((stock,"ORI BIN"),(changed,"MOD BIN"),(unknown,"NO ORI"),(stock,"ORI BIN")):
+                candidate.write_bytes(data)
+                with patch("desktop.filedialog.askopenfilename",return_value=str(candidate)),patch("desktop.messagebox.showerror",side_effect=AssertionError):
+                    app.open_bin()
+                wait_for(lambda:app.features.itemcget("bin_badge","text")==badge)
+                assert app.features.itemcget("bin_sw","text")==app.ws.name
+                assert app.ws.raw==data
+                if badge=="MOD BIN":assert app.ori.report["changed_bytes"]==1
+                if badge=="NO ORI":assert not app.ws.maps
+                print("Windows BIN badge PASS",badge,app.ws.name)
     finally:
         app.session.disconnect()
         if app.session.worker:app.session.worker.join(2)

@@ -64,11 +64,33 @@ def feature_list(parent,features,shared=(),on_dtc=None):
             row.bind("<space>",lambda e:on_dtc())
 
 
+# Identity of the on-disk BIN. These colors stay distinct from the blue map badges.
+BIN_COLORS={
+    "ORI BIN":("#103B30","#68EFBC"),
+    "MOD BIN":("#422D12","#FFC36C"),
+    "NO ORI":("#2B323F","#D0D8E6"),
+}
+
+
+def bin_icon(c,kind,x,y,r,color):
+    def line(*points):
+        c.create_line(*[(x if i%2==0 else y)+v*r for i,v in enumerate(points)],
+                      fill=color,width=max(1.5,r*.23),joinstyle="round",capstyle="round",tags="bin_icon")
+    if kind=="ORI BIN":
+        line(-.95,-.05,-.28,.63,.94,-.72)
+    elif kind=="MOD BIN":
+        line(-.88,.9,-.72,.29,.44,-.88,.94,-.38,-.25,.79,-.88,.9)
+        line(.12,-.55,.6,-.05)
+    else:
+        line(-.84,0,.84,0)
+
+
 class FeatureStrip(tk.Canvas):
     """Lay out once per source or width change, never during map drawing."""
     def __init__(self,parent,on_dtc=None):
         super().__init__(parent,width=1,height=1,bg=parent['bg'],highlightthickness=0,bd=0)
         self.features=Features("")
+        self.badge=self.sw=""
         self.dtc_area=None
         self.on_dtc=on_dtc
         self.bind("<Motion>",lambda e:self.config(cursor="hand2" if self.hit_dtc(e) else ""))
@@ -87,8 +109,10 @@ class FeatureStrip(tk.Canvas):
     def px(self,v):
         return round(v*self.scale)
 
-    def show(self,features,before):
+    def show(self,features,before,badge="",sw=""):
         self.features=features
+        self.badge=badge
+        self.sw=sw if badge else ""
         if not features.source:
             self.dtc_area=None
             self.pack_forget()
@@ -101,20 +125,35 @@ class FeatureStrip(tk.Canvas):
 
     def redraw(self,width):
         data=self.features
-        if not data.source or width<=1 or self.last==(data,width):return
-        self.last=(data,width)
+        if not data.source or width<=1 or self.last==(data,width,self.badge,self.sw):return
+        self.last=(data,width,self.badge,self.sw)
         self.dtc_area=None
         self.delete("all")
         px=self.px
         h=max(px(24),self.title.metrics('linespace')+px(5))
         gap=px(5)
-        source_w=self.small.measure(data.source)+px(18)
         x,y=0,0
-        rounded(self,0,0,source_w,h,px(4),fill=ui.CARD,outline="")
-        self.create_text(source_w/2,h/2,text=data.source,fill=ui.MUTED,font=self.small)
-        x=source_w+gap
+        if self.badge in BIN_COLORS:
+            bg,fg=BIN_COLORS[self.badge]
+            source_w=self.title.measure(self.badge)+px(35)
+            rounded(self,0,0,source_w,h,px(4),fill=bg,outline="")
+            bin_icon(self,self.badge,px(13),h/2,px(6),fg)
+            self.create_text(px(25),h/2,anchor="w",text=self.badge,fill=fg,font=self.title,tags="bin_badge")
+            x=source_w+gap
+            sw_w=self.small.measure(self.sw)+px(18)
+            if x+sw_w>width:x=0;y+=h+px(3)
+            rounded(self,x,y,x+sw_w,y+h,px(4),fill=ui.CARD,outline="")
+            self.create_text(x+sw_w/2,y+h/2,text=self.sw,fill=ui.WHITE,font=self.small,tags="bin_sw")
+            x+=sw_w+gap
+        else:
+            source_w=self.small.measure(data.source)+px(18)
+            rounded(self,0,0,source_w,h,px(4),fill=ui.CARD,outline="")
+            self.create_text(source_w/2,h/2,text=data.source,fill=ui.MUTED,font=self.small)
+            x=source_w+gap
         if not data.keys:
-            self.create_text(x+gap,h/2,anchor="w",text="No features confirmed",fill=ui.MUTED,font=self.title)
+            msg="File info only" if self.badge else "No features confirmed"
+            if x+gap+self.title.measure(msg)>width:x=0;y+=h+px(3)
+            self.create_text(x+gap,y+h/2,anchor="w",text=msg,fill=ui.MUTED,font=self.title)
         for key in data.keys:
             name="DTC" if key=="dtc_off" else LABELS[key]
             state=("DEMO" if data.source=="DEMO" else "REVIEW") if key=="dtc_off" else "AVAILABLE"
