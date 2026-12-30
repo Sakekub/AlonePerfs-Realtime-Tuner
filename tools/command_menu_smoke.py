@@ -77,6 +77,28 @@ with tempfile.TemporaryDirectory() as d,patch.dict(os.environ,{"LOCALAPPDATA":d}
         snap(root,"DidisStudio",(1300,799))
         press("Escape")
         assert panel.window is None and root.grab_current() is None
+        # Select an adapter without loading the vendor library or probing hardware.
+        import passthru
+        with patch.object(passthru,"_choice",None),patch.object(passthru,"load_library") as dll:
+            open_tab("ECU")
+            click_row("J2534 adapter…")
+            selector=app.programming
+            assert selector.win.winfo_viewable()
+            assert selector.buttons["sm2"].winfo_ismapped()
+            selector.buttons["sm2"].invoke()
+            selector.save_btn.invoke()
+            pump()
+            passthru._choice=None
+            assert passthru.selection()=="sm2"
+            app.open_adapter()
+            pump()
+            assert app.programming.choice=="sm2"
+            app.programming.buttons["auto"].invoke()
+            app.programming.save_btn.invoke()
+            pump()
+            assert passthru.selection()=="auto" and not app.programming
+            dll.assert_not_called()
+        print("PASS J2534 USB selection and preferences")
         # No installed profile or demo draft is touched by these actions.
         assert app.tips_btn.winfo_viewable() and root.bind("<F1>")
         app.tips_btn.invoke()

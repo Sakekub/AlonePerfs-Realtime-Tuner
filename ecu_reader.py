@@ -7,7 +7,8 @@ import struct
 import time
 import hashlib
 import threading
-from j2534 import Msg, driver_path, TIMEOUT, EMPTY
+from j2534 import Msg, TIMEOUT, EMPTY
+from passthru import driver_path, load_library
 from flash_preflight import PROFILES, ROM_SIZE, get_profile, inspect, sha
 
 ISO15765=6
@@ -61,7 +62,7 @@ def parse_cal_ids(payload):
 class IsoReadPort:
     """Physical 11-bit CAN through official x86 J2534 DLL ISO-TP channel."""
     def __init__(self):
-        self.path=driver_path();self.dll=C.WinDLL(self.path)
+        self.path=driver_path();self.dll=load_library(self.path)
         U=C.c_uint32;P=C.POINTER(U);M=C.POINTER(Msg)
         for name,args in {"PassThruOpen":[C.c_void_p,P],"PassThruClose":[U],"PassThruConnect":[U,U,U,U,P],"PassThruDisconnect":[U],"PassThruStartMsgFilter":[U,U,M,M,M,P],"PassThruReadMsgs":[U,M,P,U],"PassThruWriteMsgs":[U,M,P,U],"PassThruGetLastError":[C.c_void_p]}.items():
             f=getattr(self.dll,name);f.argtypes=args;f.restype=C.c_int32

@@ -1,9 +1,17 @@
-# DidisTuningSuite 0.7.18
+# DidisTuningSuite 0.7.19
 
 Windows x86 public test release. This update keeps the existing startup and in-app update process. The Thai Tips guide and DTC preview use local examples. No activation server is required by this public build.
 
 File groups map, edit audit and axis exports. ECU groups ORI comparison, firmware and RAM Bench. Engineering Studio is under Datalog. The toolbar lists secondary layouts under Workspaces.
 
+
+## J2534 adapter
+
+Open **ECU → J2534 adapter** while disconnected. Install the Windows x86 J2534 04.04 driver supplied by the manufacturer. Choose **Scanmatik SM2 / SM2 Pro USB** and **Save**, close any other diagnostics applications and use **F3**. The device list detects registered drivers only. Actual communication starts when you connect. SM3, Bluetooth and Wi-Fi profiles are excluded.
+
+Auto keeps Openport first when both drivers are installed. Select SM2 explicitly to use it on a PC with both drivers. A failed open never tries another device. Settings/J2534.json stores only the adapter preference. The same selection applies to existing CAN logging, identification, and read-only bench paths. Mock driver tests do not establish hardware compatibility. No new ECU profiles or write functions are added.
+
+[Scanmatik driver guide](https://scanmatik.ru/downloads/SM_J2534_RP1210_DPDU_Guide_EN.pdf)
 
 ## Tips
 
@@ -39,7 +47,7 @@ Press **P** in a live log under the tuning table to freeze or resume the display
 
 Missing channels display a dash. A raw BIN needs reviewed axes from **Link axes** before tracing. The display binding applies to the open table only and makes no changes to the file. See [axis definition](AXIS_DEFINITION.md). Closing the BIN shows the application logo and ECU status.
 
-Native Windows x86 Honda calibration workbench and read-only Tactrix Openport 2.0 logger. This is an unsigned bench prerelease. The application and shortcuts use DidisTuningSuite. The executable name, installation directory and updater remain unchanged. See [Thai instructions](README_TH.txt).
+Native Windows x86 Honda calibration workbench and read-only J2534 logger. This is an unsigned bench prerelease. The application and shortcuts use DidisTuningSuite. The executable name, installation directory and updater remain unchanged. See [Thai instructions](README_TH.txt).
 
 Installed Windows users can choose **Settings → Updates → Check & install** after saving work and disconnecting the ECU. The standalone Draft ZIP does not check for releases. Use the Windows installer for in-app updates. The installer keeps the existing application directory and user settings.
 

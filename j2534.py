@@ -1,10 +1,9 @@
 """Read-only J2534 04.04 diagnostic client. Allowlisted Mode 01, CALID and Honda Mode 22."""
 import ctypes as C
-import os
+from passthru import driver_path, load_library
 import struct
 import time
 from dataclasses import dataclass
-from pathlib import Path
 from honda_scan import parse_calids,parse_software_id,HONDA_PATHS,PATH_LABELS
 from can_parameters import STANDARD, HONDA, BITMAPS, profile_list
 
@@ -112,38 +111,6 @@ def honda_transport(module):
     if module not in {q.module for qs in HONDA.values() for q in qs}:raise ValueError("Unknown Honda reference module")
     return Transport(f"Honda DA{module:02X}",0x18DA00F1|(module<<8),0x18DAF100|module,True)
 
-def driver_path():
-    if os.name != "nt":
-        raise OSError("J2534 hardware connection requires Windows + 32-bit Python.")
-    if C.sizeof(C.c_void_p) != 4:
-        raise OSError("Install/run 32-bit Python (x86) to load op20pt32.dll.")
-    import winreg
-    paths = []
-    try:
-        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\PassThruSupport.04.04", 0,
-                            winreg.KEY_READ | winreg.KEY_WOW64_32KEY) as root:
-            i = 0
-            while True:
-                try: key = winreg.EnumKey(root, i)
-                except OSError: break
-                i += 1
-                try:
-                    with winreg.OpenKey(root,key) as sub:
-                        path = winreg.QueryValueEx(sub,"FunctionLibrary")[0]
-                        try: name = winreg.QueryValueEx(sub,"Name")[0]
-                        except OSError: name = key
-                        if any(k in (key+" "+name+" "+str(path)).lower() for k in ("tactrix","openport","op20pt32")):
-                            paths.append(os.path.expandvars(str(path)))
-                except OSError: pass
-    except OSError: pass
-    w = Path(os.environ.get("WINDIR",r"C:\Windows"))
-    paths.extend([str(w/"SysWOW64"/"op20pt32.dll"),str(w/"System32"/"op20pt32.dll")])
-    for p in paths:
-        p = Path(p)
-        if p.is_absolute() and p.is_file():
-            return str(p)
-    raise OSError("Tactrix Openport 2.0 J2534 driver not found. Install the official driver first.")
-
 class J2534:
     def __init__(self, transport):
         self.t = transport
@@ -153,7 +120,7 @@ class J2534:
         self.ch = C.c_uint32()
         self.opened = self.connected = False
         self.path = driver_path()
-        self.dll = C.WinDLL(self.path)
+        self.dll = load_library(self.path)
         U, P = C.c_uint32, C.POINTER(C.c_uint32)
         M = C.POINTER(Msg)
         for name, args in {

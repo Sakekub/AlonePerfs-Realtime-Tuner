@@ -9,7 +9,10 @@ with tempfile.TemporaryDirectory(prefix="AlonePerfs update test ") as d:
     # Seed both files only in the disposable test installation. Neither may be replaced.
     folder=appdir/"Settings"
     folder.mkdir(exist_ok=True)
-    samples={}
+    adapter=folder/"J2534.json"
+    if not adapter.exists():
+        adapter.write_text(json.dumps({"adapter":"sm2"}),encoding="utf-8")
+    samples={adapter:adapter.read_bytes()}
     for name in ("settings.json","settings.backup.json","DTC_Preview/Demo/check.json","ORI_Profiles/check.json","ORI_Profiles/DTC/check.json"):
         config=folder/name
         config.parent.mkdir(exist_ok=True,parents=True)

@@ -14,7 +14,7 @@ from display_editor import Designer
 from modern_ui import ChannelSwitch
 from honda_scan import HONDA_PATHS,PATH_LABELS,description
 from scan_ui import PathPicker,ask_dark,bind_f3,PHASE_TITLE
-from j2534 import driver_path
+import passthru
 
 class CanParameterWindow(Designer):
     def __init__(self,app):
@@ -22,8 +22,10 @@ class CanParameterWindow(Designer):
         self.win.minsize(880,560);self.win.protocol("WM_DELETE_WINDOW",self.close)
         top=self.frame(self.win);top.pack(fill="x",padx=12,pady=12)
         self.label(top,"HONDA   /   AUTO SCAN",19).pack(side="left",padx=(4,12))
-        try:driver_path();driver="Openport driver found"
-        except OSError:driver="Openport driver unavailable"
+        try:
+            family=passthru.resolve().family
+            driver="SM2 USB driver" if family=="sm2" else "Openport driver"
+        except OSError:driver="No J2534 driver"
         self.label(top,driver,10,self.muted).pack(side="left")
         self.action=self.btn(top,"Auto Scan",self.scan,True);self.action.pack(side="right",padx=6)
         self.picker=PathPicker(top,app.transport)

@@ -1,5 +1,6 @@
 """Read-only ORI comparison. Only an explicit source choice changes the open project."""
 import studio_colors as theme_ui
+import passthru
 from rna_signals import RNA_NAMES
 import json
 from pathlib import Path
@@ -443,7 +444,7 @@ class OriWindow:
             self.refresh(str(e),True)
             return
         self.running=True
-        self.refresh("Opening Openport 2.0…")
+        self.refresh("Opening "+passthru.driver_label()+"…")
 
     def poll_identity(self):
         probe=self.id_session
@@ -481,7 +482,7 @@ class OriWindow:
         self.stop.clear()
         self.running=True
         self.app.ori.clear_readback()
-        self.refresh("Opening Openport 2.0…")
+        self.refresh("Opening "+passthru.driver_label()+"…")
         threading.Thread(target=read_job,args=(self.app.ori.reference,True,self.stop,self.events),daemon=True).start()
 
     def store(self,directory):

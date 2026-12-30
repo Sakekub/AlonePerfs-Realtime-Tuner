@@ -1,5 +1,6 @@
 """Native reprogramming evidence workflow. No actual erase, write or recovery."""
 import studio_colors as theme_ui
+import passthru
 from font_style import font_spec
 import tkinter as tk
 from tkinter import filedialog,messagebox,ttk
@@ -35,7 +36,7 @@ class ProgrammingWindow:
         self.win.configure(bg=d.BG);self.win.transient(app.root);self.win.grab_set();self.win.protocol("WM_DELETE_WINDOW",self.close)
         mast=tk.Frame(self.win,bg=theme_ui.PANEL);mast.pack(fill="x")
         d.label(mast,"ECU REPROGRAMMING",17,theme_ui.WHITE,theme_ui.PANEL).pack(side="left",padx=18,pady=13)
-        d.label(mast,"OPENPORT 2.0  /  FLASH WRITE LOCKED",10,theme_ui.PALE,theme_ui.PANEL).pack(side="right",padx=16)
+        d.label(mast,passthru.driver_label().upper()+"  /  FLASH WRITE LOCKED",10,theme_ui.PALE,theme_ui.PANEL).pack(side="right",padx=16)
         self.state_label=d.label(self.win,"Select exact original RNA Y330 / RB7 Z530",10,d.MUTED,d.BG);self.state_label.pack(anchor="w",padx=18,pady=8)
         grid=d.frame(self.win,d.BG);grid.pack(fill="x",padx=14,pady=(0,7));self.buttons={}
         actions=[("ref","Open stock BIN",self.reference),("target","Open candidate BIN",self.candidate),("sum","Verify SUM8",self.verify),("fix","Save SUM8 draft",self.fix),
@@ -145,7 +146,7 @@ class ProgrammingWindow:
         if not messagebox.askyesno("Isolated bench only","Confirm isolated ECU, stable supply, no engine or actuators, RPM/speed=0, correct ECU and other J2534 tools closed. No writes. Continue?",parent=self.win):return
         self.running=True;self.stop.clear();self.pending=None;self.evidence=None
         if self.backup_provenance=="TWO_CONNECTED_READS":self.backup_provenance="PRIOR READ / NOT CURRENT SESSION"
-        self.progress.config(value=0);self.state();self.show("Opening official Openport driver / read only…")
+        self.progress.config(value=0);self.state();self.show("Opening "+passthru.driver_label()+" / read only…")
         ref=self.ref
         threading.Thread(target=read_job,args=(ref,full,self.stop,self.q),daemon=True).start();self.win.after(75,self.poll)
     def poll(self):

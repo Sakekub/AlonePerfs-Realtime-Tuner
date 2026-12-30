@@ -1,6 +1,7 @@
 """DidisTuningSuite Windows desktop tuner. Native Tk window; no browser/HTTP service."""
 import studio_colors as theme_ui
 from rna_signals import RNA_NAMES
+import passthru
 import sys
 _boot=None
 if __name__=="__main__" and sys.argv[1:] in ([],["--bench-probe"]):
@@ -740,6 +741,7 @@ class Desktop:
             ],
             "ECU":[
                 ("can_parameters","Honda Auto Scan",self.open_can_parameters,""),
+                ("adapter_select","J2534 adapter…",self.open_adapter,""),
                 ("ori_compare","ORI / Compare",self.open_ori,""),
                 ("dtc_preview","DTC…",self.open_dtc,""),
                 ("file_profiles","File profiles…",self.open_file_profiles,""),
@@ -806,6 +808,7 @@ class Desktop:
             if name in ("log_analysis","can_parameters"):enable=not self.bench and not self.programming and not self.update_busy
             if name=="dtc_preview":enable=self.can_open_dtc()
             if name=="file_profiles":enable=self.update_idle() and not self.update_busy
+            if name=="adapter_select":enable=self.adapter_idle()
             if name=="ori_compare":
                 enable=self.can_open_ori()
                 menu.entryconfigure(index,label="ORI / Compare"+("  ·  "+self.ori.name[-4:] if self.ori.reference else ""))
@@ -1938,6 +1941,16 @@ class Desktop:
         if not self.update_idle() or self.update_busy:return
         if self.prefs["active_page"]=="Logging":self.switch_workspace(self.tuning_fallback())
         self.studio=EngineeringStudio(self);self.refresh_controls()
+    def adapter_idle(self):
+        return (self.update_idle() and not self.update_busy and
+                self.session.snapshot().get("phase") not in ("connecting","live","stopping") and
+                not (self.session.worker and self.session.worker.is_alive()))
+    def open_adapter(self):
+        if not self.adapter_idle() or self.root.grab_current():return
+        from adapter_ui import AdapterWindow
+        self.programming=AdapterWindow(self)
+        titlebar_theme(self.programming.win,self.prefs)
+        self.refresh_controls()
     def open_file_profiles(self):
         if not self.update_idle() or self.update_busy or self.root.grab_current():return
         from ori_profile_setup import Setup
@@ -2246,7 +2259,7 @@ class Desktop:
             self.session.update(phase="error",message=str(exc),data={},raw={},scan={},probes={},inventory={})
             self.connection_phase("error",str(exc))
             return
-        self.connection_phase("connecting","Openport 2.0   ·   Checking CAN responses   ·   F3 to cancel")
+        self.connection_phase("connecting",passthru.driver_label()+"   ·   Checking CAN responses   ·   F3 to cancel")
 
     def disconnect(self):
         self.session.disconnect()

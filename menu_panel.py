@@ -29,7 +29,7 @@ ICONS={
 }
 KIND=dict(demo_btn="stack",open_btn="open",close_bin="close",draft_load="audit",save_btn="save",save_as_btn="save",
           find_map="search",edit_set="edit",edit_interp="studio",edit_undo="undo",edit_all="panels",
-          edit_copy="copy",edit_paste="audit",map_tools="tune",edit_axes="axes",can_parameters="signal",
+          edit_copy="copy",edit_paste="audit",map_tools="tune",edit_axes="axes",can_parameters="signal",adapter_select="chip",
           ori_compare="compare",dtc_preview="tune",file_profiles="stack",program_btn="chip",bench_btn="tune",mixture_analysis="studio",log_analysis="audit",
           ribbon_pause="pause",ribbon_signals="signal",ribbon_log="export",engineering_studio="studio",
           ribbon_audit="audit",program_alt="chip",bind_axis="axes",ribbon_map="export",appearance_btn="tune",
@@ -38,8 +38,8 @@ GROUPS={"open_btn":"CALIBRATION","ribbon_map":"EXPORT","find_map":"TABLE","edit_
         "can_parameters":"CONNECTION","program_btn":"FIRMWARE","ribbon_signals":"LIVE DATA",
         "log_analysis":"LOG FILES","engineering_studio":"ANALYSIS","appearance_btn":"WORKSPACE",
         "settings_folder":"SYSTEM"}
-DETAILS={"can_parameters":"CAN address & channels","ori_compare":"Match software ID and compare files",
-         "dtc_preview":"Per-code draft for ORI and SD",
+DETAILS={"adapter_select":"Scanmatik SM2 USB or Tactrix Openport","can_parameters":"CAN address & channels","ori_compare":"Match software ID and compare files",
+         "dtc_preview":"Secondary O2, EVAP, EGR and Immo",
          "program_btn":"Firmware, SUM8 & readback","bench_btn":"Read-only RAM probe",
          "engineering_studio":"Mixture, knock, dyno & map comparison",
          "file_profiles":"ORI and SD feature availability"}

@@ -36,7 +36,7 @@ class Session:
         with self.lock:
             if self.worker and self.worker.is_alive():raise ValueError("Stop current connection first")
             self.stop.clear();self.last_ui=time.monotonic();self.events.clear();self.dropped=0
-            self.state.update(phase="connecting",channel_status="",message="Opening Openport 2.0…",data={},raw={},seq=0,time=None,rates={},sample_key=None,received_at={},scan={},probes={},driver="",transport="Honda Auto Scan" if key=="auto" else TRANSPORTS[key].label,inventory={},bitmap_pages={},profiles=profiles,dropped=0)
+            self.state.update(phase="connecting",channel_status="",message="Opening J2534 adapter…",data={},raw={},seq=0,time=None,rates={},sample_key=None,received_at={},scan={},probes={},driver="",transport="Honda Auto Scan" if key=="auto" else TRANSPORTS[key].label,inventory={},bitmap_pages={},profiles=profiles,dropped=0)
             self.worker=threading.Thread(target=self.run,args=(key,profiles,gear,match_engine,id_only),daemon=True);self.worker.start()
     def disconnect(self):
         with self.lock:
