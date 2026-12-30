@@ -1,4 +1,4 @@
-# DidisTuningSuite 0.7.21
+# DidisTuningSuite 0.7.22
 
 Windows x86 public test release. This update keeps the existing startup and in-app update process. The Thai Tips guide and DTC preview use local examples. No activation server is required by this public build.
 
@@ -29,13 +29,15 @@ Open **Settings → Open settings folder** to find `Settings\settings.json` and 
 
 Press **F3** on DA10 with an exact RNA-J040 ID. With **Trace ON**, Fuel, Ignition and Lambda follow fresh RPM and absolute MAP in the same session. The 20 × 10 grid highlights the nearest breakpoint within 500–7000 rpm and 13.3–103.74 kPa. The reference pressure scale is 0.0133 kPa per count. The trace clears outside the grid, at engine stop, after signal loss or on disconnect. The delay field applies to cursor time. Selection stays independent.
 
-The three grids show last observed nominal TOUT, ignition timing and measured lambda. Empty cells have no reading. 3D displays sampled points only. No original is required. Import your exact local J040 original before connecting to add two raw ignition and six raw lambda reference views under Maps. These are read-only views. The highlight estimates position and cannot identify the ECU's internal interpolation, cam or active target table. Close any other project or edited demo after saving before reconnecting. No write or programming support is added.
+Open the exact original J040 BIN or import it in ORI / Compare before F3. Ignition defaults to **Ignition Low** (formerly ORI A). Choose **Ignition High** (formerly ORI B) manually. Both file tables use 0.1° per count. PgUp and PgDn adjust by 0.1°. Save a local .dts.json draft with Ctrl+S and restore it via File → Open tuning draft. No edits are sent to RAM, flash or the source BIN. The trace cannot identify the active cam.
+
+Injector PW, Timing log and measured Lambda are separate read-only observations and work without a file. The original also provides six read-only raw Lambda views. Fuel loop displays OFF when RPM is zero and the status is 0x00. Logs retain the raw status.
 
 ## RNA-J040 automatic profile
 
 F3 activates **J040 Auto** only on an exact 37805-RNA-J040 Software ID at 18DA10F1 / 18DAF110. With no manual channel file, it reads the three recorded Honda groups 2610, 2611 and 2612. No JSON or engine-wide REF setting is needed. The ID-only command remains separate. To turn off this profile, disconnect and use **Diagnostics → J040 Auto → Save REF**. The broader Engine REF setting remains independent. A manual profile takes precedence and requires its matching REF setting.
 
-TOUT is nominal. MAP and MAF voltages assume a 5 V ADC reference. Cross-check on a stationary vehicle with HDS. Testing used recorded SM2 responses. J040 ORI comparison requires your own exact reference via **Import ORI**. No firmware, customer recordings, table definitions or write access are added for J040.
+TOUT is nominal. MAP and MAF voltages assume a 5 V ADC reference. Cross-check on a stationary vehicle with HDS. Testing used recorded SM2 responses. J040 ORI comparison requires your own exact reference via **Import ORI**. No firmware, customer recordings or write access are added for J040.
 
 ## Tuning channels
 
@@ -83,7 +85,7 @@ The six main menus use larger text, spaced command rows, line icons and shortcut
 
 Click the graph and use the arrow keys to step along the nearest displayed RPM and MAP axes. The keys follow camera rotation in 3D, Split and Stack. Click the table to use the original row and column directions. Steep changes in height do not reverse an arrow key.
 
-Page Up and Page Down adjust the selected range by 0.100 ms for Direct PW and 0.5° for degree-scaled ignition. Raw values and lambda retain their own step. Click a mesh vertex to select it, drag vertically to preview, then release for one undoable edit. Shift-drag inspects vertices. Escape cancels the gesture. Both live and recorded traces use 1 px lines.
+Page Up and Page Down adjust the selected range by 0.100 ms for Direct PW and 0.5° for demo ignition and 0.1° for J040 file ignition. Raw values and lambda retain their own step. Click a mesh vertex to select it, drag vertically to preview, then release for one undoable edit. Shift-drag inspects vertices. Escape cancels the gesture. Both live and recorded traces use 1 px lines.
 
 Rotation and wheel zoom now share one camera update queue in 3D, Stack and Split. Projected faces, color assignments and canvas items are reused during a gesture. Value edits update the current grid and affected mesh faces in place. Each key changes the model immediately, and pending paints share a Tk idle callback. Changes to the table, axes, display settings or geometry rebuild the mesh. Double-click resets the camera.
 

@@ -4,6 +4,7 @@ import os,sys,tempfile,time,tkinter as tk,traceback
 from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import appearance
+import j040_trace as j
 from desktop import Desktop
 
 class Fake:
@@ -67,6 +68,29 @@ with tempfile.TemporaryDirectory() as d,patch.dict(os.environ,{"LOCALAPPDATA":d}
         wait_for(lambda:app.last_cursor is None and not app.canvas.find_withtag("trace_fill"))
         app.toggle_trace()
         wait_for(lambda:app.last_cursor==(3,3))
+        app.switch_workspace("Ignition",persist=False)
+        app.set_view("Split")
+        live=j.maps()
+        tables=[live[0],j.ignition(0,list(range(100,300)),0),j.ignition(1,list(range(200,400)),400),*live[1:]]
+        with patch.object(j,"maps",return_value=tables):
+            app.attach_j040_original(b"fixture")
+        wait_for(lambda:app.last_cursor==(3,3) and app.can_edit())
+        assert app.ws.active.name=="Ignition Low" and float(app.step.get())==.1
+        for i in (1,2):
+            app.choose_map_index(i)
+            wait_for(lambda:app.last_cursor==(3,3))
+            app.selection_changed((3,3,3,3))
+            before=app.ws.active.cells[63]
+            app.page_key("plus")
+            wait_for(lambda:app.ws.active.cells[63]==round(before+.1,1) and app.value_job is None)
+            Fake.rpm,Fake.pressure=3000,80
+            wait_for(lambda:app.last_cursor==(6,11))
+            Fake.rpm,Fake.pressure=1000,40
+            wait_for(lambda:app.last_cursor==(3,3))
+            assert app.ws.active.cells[63]==round(before+.1,1) and "RAM OFF" in app.map_sub.cget("text")
+            app.page_key("minus")
+            wait_for(lambda:app.ws.active.cells[63]==before and app.value_job is None)
+            print("J040 ignition draft PASS",app.ws.active.name)
         app.toggle_connection()
         wait_for(lambda:app.phase=="idle" and app.last_cursor is None)
         assert not app.ws.unsaved()

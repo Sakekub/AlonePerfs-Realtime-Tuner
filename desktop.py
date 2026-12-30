@@ -1121,7 +1121,8 @@ class Desktop:
                 x,y,_=point
                 c.coords(c.log_marker,x-7,y-7,x+7,y+7)
             c.itemconfigure(c.log_marker,state="normal" if point else "hidden")
-        trace=linked is not None and not drag and not self.drag and not self.inline
+        # The moving marker follows telemetry. Keep the editable cell readout on the selection.
+        trace=linked is not None and not drag and not self.drag and not self.inline and not getattr(m,"file_ignition",False)
         r,k=linked if trace else selection[2:]
         preview=drag and not drag.browse and drag.canvas is c and drag.key==(r,k) and drag.table is m
         value=drag.current if preview else m.cells[r*m.cols+k]
@@ -1186,6 +1187,9 @@ class Desktop:
         self.inspector.show(m,self.ws.sel,self.ws.sha is not None)
         count=(abs(a-r)+1)*(abs(b-k)+1)
         i=r*m.cols+k
+        if getattr(m,"file_ignition",False):
+            self.selection.config(text=f"{count} selected  ·  {self.change_count} changed  ·  BIN {m.original[i]:.1f}° → Draft {m.cells[i]:.1f}°  ·  RAM OFF")
+            return
         if jtrace.tagged(m):
             self.selection.config(text=f"Selected   {m.x[k]} rpm  /  {m.y[r]:g} kPa  ·  {fmt(m.cells[i],m.dp)} {m.unit}  ·  Read only")
             return
@@ -1299,10 +1303,10 @@ class Desktop:
         self.map_size.config(text=f"{m.cols} × {m.rows} · {m.bits}")
         self.map_sub.config(text=f"{m.cols*m.rows} cells  ·  {m.unit}   /   {'DEMO — axes / scaling not validated' if self.ws.sha is None else 'READ ONLY — axes unverified'}")
         if jtrace.tagged(m):self.map_sub.config(text="J040   /   RPM × MAP   /   Read only")
-        if self.ws.tune_source:
+        if self.ws.tune_source and not jtrace.tagged(m):
             source="Workshop variant" if self.ws.tune_source=="Imported ECU BIN" and self.features.features.source=="FILE PROFILE" else self.ws.tune_source
             self.map_sub.config(text=f"{source}    /    {self.ws.name}    /    {self.ws.sha[:10]}    ·    Raw draft only    ·    Axes unverified")
-        self.info.config(text=(f"Offset  0x{m.offset:X}\n" if m.offset is not None else "")+"No calibration transferred")
+        self.info.config(text=(f"Offset  0x{m.offset:X}\n" if m.offset is not None and not jtrace.tagged(m) else "")+"No calibration transferred")
         values=[v for v in m.cells if v is not None];lo=min(values,default=0);hi=max(values,default=1)
         if getattr(m,"observed",None):lo,hi=m.lo,m.hi
         self.map_limits=lo,hi
@@ -1739,7 +1743,9 @@ class Desktop:
     def j040_cursor(self):
         m=self.ws.active
         cell,status=self.jtrace.position(time.monotonic(),self.prefs["trace_delay_ms"],self.prefs["trace_enabled"])
-        caption="Last observed" if getattr(m,"observed",None) else "Local ORI · raw"
+        if getattr(m,"file_ignition",False):caption="BIN · 0.1° · Local draft · RAM OFF"
+        elif m.id=="ignLive" and self.ws.raw is None:caption="Timing log · Import J040 ORI for Low / High"
+        else:caption="Last observed" if getattr(m,"observed",None) else "Local ORI · raw"
         text=f"J040   /   {caption}   /   {status}"
         if self.map_sub.cget("text")!=text:self.map_sub.config(text=text)
         if self.last_cursor==cell and (cell is not None or not self.trace_cells):
@@ -1939,7 +1945,11 @@ class Desktop:
             self.ws.load(raw)
             self.ori=Review(self.ws.name,self.ws.raw,status="Open reference")
             self.tune_review=None;self.bin_path=p;self.ecu_notice.hide();self.mode="offline";self.phase="idle";self._clear_data();self.refresh_workspace();self.refresh_controls()
-            if workspace_layout.family(self.prefs["active_page"]):self.switch_workspace(self.tuning_fallback())
+            if jtrace.ready(self.ws):
+                self.tune_review=self.ori
+                self.family_choices["Ignition"]="ignA"
+                self.switch_workspace("Ignition",persist=False)
+            elif workspace_layout.family(self.prefs["active_page"]):self.switch_workspace(self.tuning_fallback())
         except ORI_ERRORS as e:messagebox.showerror("BIN",str(e),parent=self.root)
     def enter_tuning(self,workspace,review=None):
         # The new source is a local snapshot. Keep the active logger and its recording.
@@ -1952,13 +1962,14 @@ class Desktop:
         self.ws=workspace
         self.tune_review=review or self.ori
         self.bin_path=None
-        self.step.set("1")
+        if jtrace.ready(self.ws):self.family_choices["Ignition"]="ignA"
+        self.step.set("0.1" if jtrace.ready(self.ws) else "1")
         self.trace_cells.clear()
         self.trace_key=None
         self.canvas.xview_moveto(0)
         self.canvas.yview_moveto(0)
-        self.switch_workspace("Tuning",persist=False)
         self.refresh_workspace()
+        self.switch_workspace("Ignition" if jtrace.ready(self.ws) else "Tuning",persist=False)
         self.refresh_controls()
         self.canvas.focus_set()
 
@@ -2114,6 +2125,14 @@ class Desktop:
             self.open_ori()
             self.programming.offer_tune()
 
+    def attach_j040_original(self,raw):
+        if not jtrace.attach_original(self.ws,raw):return
+        self.tune_review=self.ori
+        self.family_choices["Ignition"]="ignA"
+        if getattr(self.ws.active,"file_ignition",False):self.step.set("0.1")
+        self.trace_cells.clear();self.last_cursor=None
+        self.refresh_workspace();self.refresh_controls()
+
     def find_ori(self,scan):
         # A fresh queue per scan isolates late disk reads after F3 reconnects.
         result=self.ori_queue=queue.Queue()
@@ -2134,12 +2153,7 @@ class Desktop:
                 self.ecu_notice.show("live",state["message"]+"\n"+line)
                 if self.jtrace.active and jtrace.ready(self.ws):
                     if self.ori.reference and self.ws.raw is None and not self.drag and not self.points.drag:
-                        # Append only exact, locally verified references. Keep the live readings and selection.
-                        self.ws.maps.extend(jtrace.maps(self.ori.reference)[3:])
-                        self.ws.raw=self.ori.reference
-                        self.ws.sha=self.ws.layout_sha=jtrace.DIGEST
-                        self.ws.matching_boot=True
-                        self.refresh_workspace();self.refresh_controls()
+                        self.attach_j040_original(self.ori.reference)
                     return
                 if self.ori.reference:self.offer_matched_tune(self.ori)
         self.root.after(40,finish)
@@ -2360,6 +2374,7 @@ class Desktop:
             scan=self.session.snapshot()["scan"]
             self.jtrace.reset(scan)
             if self.jtrace.active and not (self.inline or self.drag or self.points.drag) and jtrace.open_live(self.ws):
+                if self.ws.raw is not None:self.tune_review=self.ori
                 self.trace_cells.clear();self.trace_key=None;self.last_cursor=None
                 self.refresh_workspace()
                 if workspace_layout.family(self.prefs["active_page"]):self.activate_workspace()

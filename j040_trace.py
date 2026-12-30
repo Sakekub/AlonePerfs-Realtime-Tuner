@@ -1,4 +1,4 @@
-"""Read-only J040 display axes, live sample grids and optional local ORI views."""
+"""J040 live sample grids and separate, local file-based ignition drafts."""
 from collections import deque
 import math
 import struct
@@ -12,7 +12,7 @@ RPM=(500,650,750,1000,1250,1500,1750,2000,2250,2500,2750,3000,3250,3500,4000,450
 PB=(1000,1800,2300,3000,4000,5000,6000,7000,7300,7800)
 AXES=RPM,tuple(round(p*.0133,2) for p in PB)
 OBSERVED=(("fuelLive","Fuel · Injector PW","ms",3,"injector_pw",0,12),
-          ("ignLive","Ignition · Timing","°",1,"ign",-25,60),
+          ("ignLive","Ignition · Timing log","°",1,"ign",-25,60),
           ("lambdaLive","Lambda · Measured","λ",3,"lambda",.65,1.35))
 
 
@@ -29,6 +29,16 @@ def bind(m):
     return m
 
 
+def ignition(index,words,start):
+    from desktop_model import Map
+    # J040 Ignition Main is 16-bit BE with a scale of 0.1 and zero offset.
+    cells=[word/10 for word in words]
+    m=bind(Map(("ignA","ignB")[index],("Ignition Low","Ignition High")[index],
+               "16-bit BE","°",0,6553.5,1,cells,cells[:],start))
+    m.file_ignition=True
+    return m
+
+
 def maps(raw=None):
     from desktop_model import Map
     result=[]
@@ -38,7 +48,7 @@ def maps(raw=None):
         result.append(m)
     if raw is None:return result
     # Called only on the exact local original. Verify both axis sets and each
-    # table descriptor before displaying raw references. Do not infer cam state.
+    # table descriptor before decoding. The trace does not imply cam state.
     import hashlib
     if hashlib.sha256(raw).hexdigest()!=DIGEST:raise ValueError("Expected exact RNA-J040 original")
     for i,desc in enumerate((0xc7a8,0xc7bc,0xbef8,0xbf0c,0xbf20,0xbf34,0xbf4c,0xbf60)):
@@ -47,11 +57,12 @@ def maps(raw=None):
         if (header!=bytes.fromhex("14660a6666000000" if ign else "14660a6603000000")
             or struct.unpack_from(">20H",raw,x)!=RPM or struct.unpack_from(">10H",raw,y)!=PB):
             raise ValueError("Unexpected J040 reference layout")
-        key="ign"+"AB"[i] if ign else "lambda"+str(i-1)
-        title="Ignition · ORI "+"AB"[i] if ign else "Lambda · ORI "+str(i-1)
-        cells=list(struct.unpack_from(">200H" if ign else ">200B",raw,start))
-        result.append(bind(Map(key,title,"16-bit BE" if ign else "8-bit","raw",0,
-                               65535 if ign else 255,0,cells,cells[:],start)))
+        if ign:
+            result.insert(i+1,ignition(i,struct.unpack_from(">200H",raw,start),start))
+        else:
+            cells=list(struct.unpack_from(">200B",raw,start))
+            result.append(bind(Map("lambda"+str(i-1),"Lambda · ORI "+str(i-1),
+                                   "8-bit","raw",0,255,0,cells,cells[:],start)))
     return result
 
 
@@ -69,6 +80,22 @@ def open_live(ws):
     for m in ws.maps:
         if getattr(m,"observed",None):
             m.cells[:]=m.original[:]=[None]*200
+    return True
+
+
+def attach_original(ws,raw):
+    """Attach once after F3. Retain observations and the current RPM/MAP selection."""
+    if not ready(ws) or ws.raw is not None or ws.unsaved():return False
+    current=ws.active.id
+    live={m.id:m for m in ws.maps if getattr(m,"observed",None)}
+    loaded=[live.get(m.id,m) for m in maps(raw)]
+    target="ignA" if current=="ignLive" else current
+    index=next(i for i,m in enumerate(loaded) if m.id==target)
+    ws.maps,ws.index=loaded,index
+    ws.raw=bytes(raw)
+    ws.sha=ws.layout_sha=DIGEST
+    ws.matching_boot=True
+    ws.tune_source="Fresh ORI"
     return True
 
 

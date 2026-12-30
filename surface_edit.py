@@ -58,7 +58,7 @@ class SurfaceEditor:
         r,k=key
         if key not in c.surface_points:return
         x,y,_=c.surface_points[key]
-        title=(f"{m.x[k]} rpm   /   {m.y[r]} kPa" if a.ws.sha is None else f"Row {r+1}   /   Column {k+1}")
+        title=(f"{m.x[k]} rpm   /   {m.y[r]} kPa" if a.ws.sha is None or getattr(m,"file_ignition",False) else f"Row {r+1}   /   Column {k+1}")
         text=f"{value:.{m.dp}f} {m.unit}"
         if original is not None and original!=value:
             text=f"{original:.{m.dp}f}  →  {text}"

@@ -43,7 +43,7 @@ class Map:
         if self.id in ("pwLow","pwHigh") and self.unit.split()[0]=="ms" and self.dp>=1:
             return .1
         if self.id.startswith("ign") and self.unit=="°" and self.dp>=1:
-            return .5
+            return .1 if getattr(self,"file_ignition",False) else .5
         return None
 
     @property
@@ -121,7 +121,7 @@ class Workspace:
         if name=="37805-RNA-J040" and matching_boot and sha==profile:
             import j040_trace
             maps=j040_trace.maps(raw)
-            source=None
+            source=source or "Fresh ORI"
         if not matching_boot:ign,lam=(),None
         def mk(id,name,offset,bits,dp,unit,cells):
             item=Map(id,name,bits,unit,0,255 if bits=="8-bit" else 65535,dp,cells,cells[:],offset)
@@ -145,6 +145,8 @@ class Workspace:
         self.saved_edits=[]
         self.table_status="No table definitions for this calibration" if matching_boot else "Boot area differs from ORI. Table layout not confirmed."
         self.demo_profile=None;self.raw=bytes(raw);self.maps=maps;self.name=name;self.sha=sha;self.index=0;self.undo=[];self.sel=(0,0,0,0)
+        if maps and name=="37805-RNA-J040":
+            self.index=next(i for i,m in enumerate(maps) if m.id=="ignA")
     def choose(self,i):
         if not 0<=i<len(self.maps):raise ValueError("Map out of range")
         self.index=i;self.sel=(0,0,0,0)
@@ -156,11 +158,15 @@ class Workspace:
         a,b,c,d=self.sel
         return [r*self.active.cols+k for r in range(min(a,c),max(a,c)+1) for k in range(min(b,d),max(b,d)+1)]
     def editable(self,mode,phase):
-        if getattr(self.active,"j040",False):return False
+        return self._can_edit_map(self.active,mode,phase)
+    def _can_edit_map(self,m,mode,phase):
+        if m is None:return False
+        if getattr(m,"j040",False):
+            from j040_trace import DIGEST
+            if not (self.tune_source and self.sha==DIGEST and getattr(m,"file_ignition",False)):return False
         if self.tune_source:
-            return self.active is not None and ((mode=="offline" and phase=="idle") or
-                                               (mode=="hardware" and phase in ("idle","live","error")))
-        return self.sha is None and mode=="demo" and phase=="idle" and self.active is not None
+            return (mode=="offline" and phase=="idle") or (mode=="hardware" and phase in ("idle","live","error"))
+        return self.sha is None and mode=="demo" and phase=="idle"
     def edit(self,op,value,mode="demo",phase="idle"):
         if not self.editable(mode,phase):raise ValueError("Map editing locked")
         if op not in ("set","plus","minus","percent","reset") or not math.isfinite(value):raise ValueError("Invalid edit")
@@ -227,11 +233,12 @@ class Workspace:
         with Path(path).open("xb") as stream:stream.write(self.raw)
     def apply_many(self,updates,mode="demo",phase="idle"):
         """One atomic, undoable offline/demo transaction over multiple maps."""
-        if not self.editable(mode,phase):raise ValueError("Map editing locked")
         prepared={}
         for index,values in updates.items():
             if not 0<=index<len(self.maps):raise ValueError("Map index invalid")
-            m=self.maps[index];out=m.cells[:]
+            m=self.maps[index]
+            if not self._can_edit_map(m,mode,phase):raise ValueError("Map editing locked")
+            out=m.cells[:]
             for i,v in values.items():
                 if not 0<=i<len(out) or not isinstance(v,(float,int)) or not math.isfinite(v):
                     raise ValueError("Invalid cell")
@@ -286,8 +293,9 @@ class Workspace:
         changes=doc.get("changes")
         if not isinstance(changes,list) or len(changes)>sum(len(m.cells) for m in self.maps):
             raise ValueError("Invalid changes")
-        indexes={m.id:i for i,m in enumerate(self.maps)}
-        rows={i:dict(enumerate(m.original)) for i,m in enumerate(self.maps)}
+        indexes={m.id:i for i,m in enumerate(self.maps) if self._can_edit_map(m,mode,phase)}
+        if not indexes:raise ValueError("Map editing locked")
+        rows={i:dict(enumerate(self.maps[i].original)) for i in indexes.values()}
         seen=set()
         for record in changes:
             if not isinstance(record,dict):raise ValueError("Invalid cell record")
@@ -296,11 +304,11 @@ class Workspace:
             j=indexes[key];m=self.maps[j]
             r,c,v=(record.get(k) for k in ("row","column","value"))
             if not (type(r)==type(c)==int and 1<=r<=m.rows and 1<=c<=m.cols and
-                    type(v) in (int,float) and m.lo<=v<=m.hi and int(v)==v):
-                raise ValueError("Invalid raw cell")
+                    type(v) in (int,float) and m.lo<=v<=m.hi and round(v,m.dp)==v):
+                raise ValueError("Invalid table value")
             index=(r-1)*m.cols+c-1
             if record.get("original")!=m.original[index] or (j,index) in seen:
                 raise ValueError("Conflicting cell record")
-            seen.add((j,index));rows[j][index]=int(v)
+            seen.add((j,index));rows[j][index]=float(v) if m.dp else int(v)
         self.apply_many(rows,mode,phase)
         self.saved_edits=self.changes()

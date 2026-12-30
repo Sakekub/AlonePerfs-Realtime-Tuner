@@ -63,6 +63,8 @@ def channel_key(columns,key):
 
 def display_sample(data):
     out=dict(data)
+    # Keep the raw PID and recorded samples intact. Missing RPM is unknown.
+    if data.get("loop")=="0x00" and data.get("rpm")==0:out["loop"]="OFF"
     for dst in SOURCES:
         if dst not in data:
             src=channel_key(data,dst)

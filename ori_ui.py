@@ -334,7 +334,7 @@ class OriWindow:
         self.source_note.pack(anchor="w")
         _,ign,lam=lib.DEFS[lib.CATALOG[r.name]]
         note="Raw tables only. Check layout and scaling before use." if ign or lam is not None else "No table definitions for this ID. The workspace opens for reference only."
-        if r.name=="37805-RNA-J040":note="J040 live grids and read-only ORI references. No calibration writes."
+        if r.name=="37805-RNA-J040":note="J040 original ignition drafts in degrees. Live grids and lambda references are read only. RAM and flash off."
         if r.readback and r.readback[:f.APPLICATION_START]!=r.reference[:f.APPLICATION_START]:
             note="ECU boot area differs. The ECU file opens for reference only."
         label(row,note,11,MUTED,True).pack(anchor="w",pady=(2,0))
