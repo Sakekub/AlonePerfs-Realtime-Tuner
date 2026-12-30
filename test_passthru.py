@@ -16,10 +16,21 @@ class AdapterTests(TestCase):
     def test_registry_view(self):
         reg=Mock(HKEY_LOCAL_MACHINE=99,KEY_READ=1,KEY_WOW64_32KEY=512)
         reg.OpenKey.side_effect=lambda parent,name,zero,access:nullcontext(name)
-        reg.EnumKey.side_effect=[SM.name,OP.name,OSError()]
+        end=OSError(0,"No more data",None,259)
+        end.winerror=259
+        reg.EnumKey.side_effect=[SM.name,OP.name,end]
         reg.QueryValueEx.side_effect=lambda key,value: ((SM.path if key==SM.name else OP.path) if value=="FunctionLibrary" else key,1)
         self.assertEqual(list(pt.registered(reg)),[SM,OP])
         self.assertTrue(all(c.args[3]==513 for c in reg.OpenKey.call_args_list))
+
+    def test_registry_errors_propagate(self):
+        reg=Mock(HKEY_LOCAL_MACHINE=99,KEY_READ=1,KEY_WOW64_32KEY=512)
+        reg.OpenKey.return_value=nullcontext("root")
+        denied=PermissionError("Access denied")
+        denied.winerror=5
+        reg.EnumKey.side_effect=denied
+        with self.assertRaises(PermissionError):
+            list(pt.registered(reg))
 
     def test_recognition(self):
         for name in ["Scanmatik - SM2 USB","SM2PRO","Scanmatik 2 Pro","Scanmatik - SM 2 USB","SM2 Pro USB"]:

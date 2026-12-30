@@ -69,7 +69,7 @@ def registered(reg):
             try:
                 key=reg.EnumKey(root,i)
             except OSError as exc:
-                if getattr(exc,"winerror",259)!=259: raise
+                if getattr(exc,"winerror",None)!=259: raise
                 break
             i+=1
             try:
