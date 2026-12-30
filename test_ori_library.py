@@ -98,7 +98,7 @@ class OriginalTests(unittest.TestCase):
         with patch.object(f,"read_bin",return_value=bytes(candidate)):r.import_readback("test.bin")
         ws=r.tune_workspace(True)
         fresh=r.tune_workspace(False)
-        self.assertEqual(ws.active.cells[0],0x1234)
+        self.assertEqual(ws.active.cells[0],466.0)  # 0x1234 counts
         self.assertEqual(ws.maps[1].cells[0],99)
         self.assertEqual(fresh.raw,self.raw)
         self.assertNotEqual(fresh.active.cells[0],ws.active.cells[0])

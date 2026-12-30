@@ -1308,7 +1308,8 @@ class Desktop:
         if jtrace.tagged(m):self.map_sub.config(text="J040   /   RPM × MAP   /   Read only")
         if self.ws.tune_source and not jtrace.tagged(m):
             source="Workshop variant" if self.ws.tune_source=="Imported ECU BIN" and self.features.features.source=="FILE PROFILE" else self.ws.tune_source
-            self.map_sub.config(text=f"{source}    /    {self.ws.name}    /    {self.ws.sha[:10]}    ·    Raw draft only    ·    Axes unverified")
+            units="0.1° · Local draft" if m.indexed_ignition else "Raw draft only"
+            self.map_sub.config(text=f"{source}    /    {self.ws.name}    /    {self.ws.sha[:10]}    ·    {units}    ·    Axes unverified")
         self.info.config(text=(f"Offset  0x{m.offset:X}\n" if m.offset is not None and not jtrace.tagged(m) else "")+"No calibration transferred")
         values=[v for v in m.cells if v is not None];lo=min(values,default=0);hi=max(values,default=1)
         if getattr(m,"observed",None):lo,hi=m.lo,m.hi
@@ -2025,7 +2026,7 @@ class Desktop:
         self.tune_review=review or self.ori
         self.bin_path=None
         if jtrace.ready(self.ws):self.family_choices["Ignition"]="ignA"
-        self.step.set("0.1" if jtrace.ready(self.ws) else "1")
+        self.step.set("0.1" if jtrace.ready(self.ws) or getattr(self.ws.active,"indexed_ignition",False) else "1")
         self.trace_cells.clear()
         self.trace_key=None
         self.canvas.xview_moveto(0)
@@ -2072,7 +2073,7 @@ class Desktop:
                     temp.write_text(json.dumps(doc,indent=2),encoding="utf-8")
                     temp.replace(dest)
                 finally:temp.unlink(missing_ok=True)
-                self.ws.saved_edits=doc["changes"]
+                self.ws.saved_edits=self.ws.changes()
             self.info.config(text=("Draft opened" if load else "Draft saved")+"\n"+dest.name)
         except (OSError,ValueError,RecursionError) as e:messagebox.showerror("Tuning draft",str(e),parent=self.root)
 

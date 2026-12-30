@@ -29,7 +29,8 @@ class PointStepTests(unittest.TestCase):
         self.assertIsNone(w.maps[0].page_step)
         w._load_tables(bytes(1048576),"mock",Y730_HASH,"local draft")
         self.assertTrue(w.maps)
-        self.assertTrue(all(m.page_step is None for m in w.maps))
+        self.assertEqual([m.page_step for m in w.maps[:2]],[.1,.1])
+        self.assertTrue(all(m.page_step is None for m in w.maps[2:]))
 
     def test_drag(self):
         w=Workspace()

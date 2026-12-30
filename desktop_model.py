@@ -35,6 +35,7 @@ class Map:
     x:list=field(default_factory=lambda:RPM[:])
     y:list=field(default_factory=lambda:LOAD[:])
     source:str="Sample axes / simulation"
+    indexed_ignition:bool=False
     def __post_init__(self):
         self.original_x=self.x[:];self.original_y=self.y[:]
     @property
@@ -43,7 +44,7 @@ class Map:
         if self.id in ("pwLow","pwHigh") and self.unit.split()[0]=="ms" and self.dp>=1:
             return .1
         if self.id.startswith("ign") and self.unit=="°" and self.dp>=1:
-            return .1 if getattr(self,"file_ignition",False) else .5
+            return .1 if self.indexed_ignition or getattr(self,"file_ignition",False) else .5
         return None
 
     @property
@@ -131,7 +132,13 @@ class Workspace:
                 item.source=source+" / raw indexes"
             return item
         for i,offset in enumerate(ign):
-            maps.append(mk("ign"+str(i),"Ignition "+("A" if i==0 else "B"),offset,"16-bit BE",0,"raw",list(struct.unpack_from(">200H",raw,offset))))
+            words=struct.unpack_from(">200H",raw,offset)
+            # The indexed RNA editor shares the 0.1 degree unit with J040,
+            # but has its own map IDs, axes and draft encoding.
+            item=mk("ign"+str(i),"Ignition "+("A" if i==0 else "B"),offset,"16-bit BE",1,"°",[v/10 for v in words])
+            item.hi=6553.5
+            item.indexed_ignition=True
+            maps.append(item)
         if lam is not None:
             for i in range(6):
                 offset=lam+i*200
@@ -299,8 +306,16 @@ class Workspace:
 
     def draft(self):
         if not self.tune_source or not self.maps:raise ValueError("No tuning tables open")
+        # v1 files have always stored ign0 / ign1 as whole counts. Keep
+        # recovery and older clients compatible. J040 ignA / ignB use degrees.
+        changes=self.changes()
+        indexed={m.id for m in self.maps if m.indexed_ignition}
+        for record in changes:
+            if record["map"] in indexed:
+                for field in ("original","value"):
+                    record[field]=round(record[field]*10)
         return dict(format="DidisTuningSuite.tables.v1",calibration=self.name,source=self.tune_source,
-                    sha256=self.sha,changes=self.changes())
+                    sha256=self.sha,changes=changes)
 
     def restore_draft(self,doc,mode,phase):
         # Validate all records before replacing any cell. The unmodified bytes
@@ -325,11 +340,16 @@ class Workspace:
             if type(key)!=str or key not in indexes:raise ValueError("Unknown table")
             j=indexes[key];m=self.maps[j]
             r,c,v=(record.get(k) for k in ("row","column","value"))
+            original=record.get("original")
+            if m.indexed_ignition:
+                if not all(type(word) in (int,float) and 0<=word<=65535 and int(word)==word for word in (original,v)):
+                    raise ValueError("Invalid ignition word in draft")
+                original,v=original/10,v/10
             if not (type(r)==type(c)==int and 1<=r<=m.rows and 1<=c<=m.cols and
                     type(v) in (int,float) and m.lo<=v<=m.hi and round(v,m.dp)==v):
                 raise ValueError("Invalid table value")
             index=(r-1)*m.cols+c-1
-            if record.get("original")!=m.original[index] or (j,index) in seen:
+            if original!=m.original[index] or (j,index) in seen:
                 raise ValueError("Conflicting cell record")
             seen.add((j,index));rows[j][index]=float(v) if m.dp else int(v)
         self.apply_many(rows,mode,phase)

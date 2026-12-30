@@ -1,4 +1,4 @@
-# DidisTuningSuite 0.7.23
+# DidisTuningSuite 0.7.24
 
 Windows x86 public test release. This update keeps the existing startup and in-app update process. The Thai Tips guide and DTC preview use local examples. No activation server is required by this public build.
 
@@ -103,7 +103,7 @@ Open Logging and use Open CSV or Import ZIP for compatible CSV recordings. To re
 
 An exact match on F3 or Read Software ID automatically prompts for an explicit source. Cancel preserves the current workspace. **Start from ORI** uses the verified local reference. **Open BIN / variant** compares an independently supplied image and shows differences before **Use ECU BIN** opens it. Read / Compare returns to the separate comparison and isolated bench workflow. No automatic full read or fallback. A failed read discards any stale result. A refusal never triggers another read strategy.
 
-The Tuning workspace uses the selected bytes, labels their provenance and keeps the base file immutable. Only Y330 and Y730 have provisional Ignition A/B and Lambda 1–6 table offsets. They open as indexed raw values. Unmapped profiles or different boot areas open without editable tables. Ctrl+S saves a local .dts.json change list, independent of logging and unable to program the ECU. Open the same source first to restore from File → Open tuning draft. Validate the layout independently for modified firmware.
+The Tuning workspace uses the selected bytes, labels their provenance and keeps the base file immutable. Only Y330 and Y730 have provisional Ignition A/B and Lambda 1–6 table offsets. The indexed ignition editor uses 0.1° per count (290 displays as 29.0°). PgUp and PgDn change the selection by 0.1°. Indexed Lambda drafts retain raw counts. The v1 draft file keeps integer ignition counts for backward compatibility. Unmapped profiles or different boot areas open without editable tables. Ctrl+S saves a local .dts.json change list, independent of logging and unable to program the ECU. Open the same source first to restore from File → Open tuning draft. Validate the layout independently for modified firmware.
 
 ## File features
 

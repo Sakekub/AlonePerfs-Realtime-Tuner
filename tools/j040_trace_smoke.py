@@ -131,6 +131,26 @@ with tempfile.TemporaryDirectory() as d,patch.dict(os.environ,{"LOCALAPPDATA":d}
             assert not app.ws.ram_sim and len(app.ws.changes())==2
             wait_for(lambda:app.last_cursor is None)
         print("J040 offline RAM, CSV replay and SW header PASS")
+        from desktop_model import Workspace,DEFS,PROFILE_HASHES,Y730_HASH
+        import struct
+        for profile in (PROFILE_HASHES["RNA-Y330"],Y730_HASH):
+            raw=bytearray(1048576)
+            for offset,word in zip(DEFS[profile][1],(290,370)):
+                struct.pack_into(">H",raw,offset,word)
+            ws=Workspace()
+            ws._load_tables(bytes(raw),profile,profile,"Fresh ORI")
+            app.enter_tuning(ws)
+            app.set_view("2D")
+            for i,first in enumerate((29.0,37.0)):
+                app.choose_map_index(i)
+                wait_for(lambda:app.can_edit() and app.canvas.itemcget("cell_0","text")==f"{first:.1f}")
+                assert not app.sim_button.winfo_manager()
+                assert float(app.step.get())==.1
+                app.page_key("plus")
+                wait_for(lambda:app.canvas.itemcget("cell_0","text")==f"{first+.1:.1f}")
+                app.keyboard_undo()
+                wait_for(lambda:app.canvas.itemcget("cell_0","text")==f"{first:.1f}")
+            print("Indexed ignition 0.1 degree PASS",ws.name)
     finally:
         app.session.disconnect()
         if app.session.worker:app.session.worker.join(2)

@@ -333,7 +333,7 @@ class OriWindow:
         self.source_note=label(row,text,12,RED if r.read_error else FG,True,wraplength=round(375*float(self.win.tk.call("tk","scaling"))),justify="left")
         self.source_note.pack(anchor="w")
         _,ign,lam=lib.DEFS[lib.CATALOG[r.name]]
-        note="Raw tables only. Check layout and scaling before use." if ign or lam is not None else "No table definitions for this ID. The workspace opens for reference only."
+        note="Ignition in 0.1° steps. Lambda in raw counts. Verify indexed axes and file layout." if ign or lam is not None else "No table definitions for this ID. The workspace opens for reference only."
         if r.name=="37805-RNA-J040":note="J040 original ignition drafts in degrees. Live grids and lambda references are read only. RAM and flash off."
         if r.readback and r.readback[:f.APPLICATION_START]!=r.reference[:f.APPLICATION_START]:
             note="ECU boot area differs. The ECU file opens for reference only."
