@@ -72,3 +72,42 @@ def apply_profile(queries,scan,profile):
     count=sum(len(mapped.get(q.id,())) for q in queries)
     if not count:return queries,"Profile inactive · enable matching REF"
     return [replace(q,fields=q.fields+tuple(mapped[q.id])) if q.id in mapped else q for q in queries],f"{count} profile signals"
+
+
+def j040_matches(scan):
+    """Use a full, consistent application ID and the recorded physical route."""
+    number=scan.get("software_id","")
+    return (not scan.get("identity_error") and not scan.get("manual_conflict")
+            and not scan.get("mismatch") and scan.get("route")=="can29"
+            and scan.get("tx")=="18DA10F1" and scan.get("rx")=="18DAF110"
+            and isinstance(number,str) and number.isascii()
+            and parse_software_id(number.encode())=="37805-RNA-J040")
+
+
+def _j040_tout(data):
+    if len(data)<26 or data[24]&128:return None
+    return int.from_bytes(data[24:26],"big")*.004
+
+
+def _j040_voltage(data,index):
+    if len(data)<=index or data[index]==255:return None
+    return data[index]*(5.0/256)
+
+
+def j040_queries(queries,scan):
+    """Add only previously recorded read-only groups. Explicit Engine REF can add others."""
+    if not j040_matches(scan):return queries
+    result=list(queries)
+    existing={q.id for q in result}
+    result.extend(q for q in HONDA["da10"] if q.code in (0x2610,0x2611,0x2612) and q.id not in existing)
+    idx=next(i for i,q in enumerate(result) if q.id=="222610_DA10")
+    q=result[idx]
+    added=[]
+    for key,decode in (("injector_pw",_j040_tout),
+                       ("map_voltage",lambda b:_j040_voltage(b,14)),
+                       ("maf_voltage",lambda b:_j040_voltage(b,33))):
+        if any(f.key==key for f in q.fields):continue
+        title,unit,dp,lo,hi,_=EXTRA[key]
+        added.append(Field(key,title,unit,dp,lo,hi,"Honda profile",decode,"Honda REF"))
+    result[idx]=replace(q,period=.30,fields=q.fields+tuple(added))
+    return result

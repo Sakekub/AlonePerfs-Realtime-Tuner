@@ -2254,7 +2254,8 @@ class Desktop:
         try:
             self.mode="hardware"
             self._clear_data()
-            self.session.start(key,profiles,"AT" if key=="can29_11" else "Auto",match_engine)
+            self.session.start(key,profiles,"AT" if key=="can29_11" else "Auto",match_engine,
+                               j040_auto=self.prefs.get("j040_auto",True))
         except Exception as exc:
             self.session.update(phase="error",message=str(exc),data={},raw={},scan={},probes={},inventory={})
             self.connection_phase("error",str(exc))

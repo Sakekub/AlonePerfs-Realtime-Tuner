@@ -6,7 +6,7 @@ from datetime import datetime,timezone
 from j2534 import J2534,TRANSPORTS
 from honda_scan import GEARS,ROUTES,candidates,identify,description,HONDA_PATHS,PATH_LABELS,active_profiles
 from can_parameters import STANDARD,HONDA,discover,profile_list
-from honda_channels import apply_profile
+from honda_channels import apply_profile, j040_matches, j040_queries
 
 MIN_REQUEST_GAP=.012
 class Session:
@@ -24,7 +24,7 @@ class Session:
     def drain_samples(self):
         with self.lock:
             events=list(self.events);self.events.clear();return events
-    def start(self,key,profiles=(),gear="Auto",match_engine=False,*,id_only=False):
+    def start(self,key,profiles=(),gear="Auto",match_engine=False,*,id_only=False,j040_auto=True):
         if self.state.get("close_failed"):raise OSError("J2534 CLOSE FAILED: restart required")
         if gear not in GEARS:raise ValueError("Invalid transmission")
         if key!="auto" and key not in TRANSPORTS:raise ValueError("Unsupported transport")
@@ -37,13 +37,13 @@ class Session:
             if self.worker and self.worker.is_alive():raise ValueError("Stop current connection first")
             self.stop.clear();self.last_ui=time.monotonic();self.events.clear();self.dropped=0
             self.state.update(phase="connecting",channel_status="",message="Opening J2534 adapter…",data={},raw={},seq=0,time=None,rates={},sample_key=None,received_at={},scan={},probes={},driver="",transport="Honda Auto Scan" if key=="auto" else TRANSPORTS[key].label,inventory={},bitmap_pages={},profiles=profiles,dropped=0)
-            self.worker=threading.Thread(target=self.run,args=(key,profiles,gear,match_engine,id_only),daemon=True);self.worker.start()
+            self.worker=threading.Thread(target=self.run,args=(key,profiles,gear,match_engine,id_only,j040_auto),daemon=True);self.worker.start()
     def disconnect(self):
         with self.lock:
             if self.worker and self.worker.is_alive() and self.state["phase"] in ("connecting","live","stopping"):
                 self.stop.set();self.state.update(phase="stopping",message="Closing J2534 connection…",data={},raw={},rates={},received_at={},sample_key=None)
             else:self.state.update(phase="idle",message="Not connected",data={},raw={},rates={},received_at={},sample_key=None)
-    def run(self,key,profiles=(),gear="Auto",match_engine=False,id_only=False):
+    def run(self,key,profiles=(),gear="Auto",match_engine=False,id_only=False,j040_auto=True):
         port=None;error=None
         try:
             direct=id_only and key!="auto"
@@ -104,10 +104,18 @@ class Session:
             pids.add(0x0C)
             if self.stop.is_set():return
             if hasattr(port,"set_advertised"):port.set_advertised(pids)
-            if profiles:port.configure_honda(profiles)
+            custom=self.channel_profile
+            auto_j040=j040_auto and custom is None and j040_matches(scan)
+            enabled=list(profiles)
+            if auto_j040 and "da10" not in enabled:enabled.append("da10")
+            if enabled:port.configure_honda(enabled)
             queries=[STANDARD[0x0C]]+[STANDARD[pid] for pid in sorted(pids-{0x0C})]
             queries.extend(q for profile in profiles for q in HONDA[profile])
-            queries,channel_status=apply_profile(queries,scan,self.channel_profile)
+            if auto_j040:
+                queries=j040_queries(queries,scan)
+                channel_status="J040 auto · TOUT + MAP/MAF V (est.) · verify with HDS"
+            else:
+                queries,channel_status=apply_profile(queries,scan,custom)
             self.update(channel_status=channel_status)
             byid={q.id:q for q in queries};expiry={f.key:max(3.5,2.5*q.period) for q in queries for f in q.fields};origin=time.monotonic()
             due={q.id:origin for q in queries}

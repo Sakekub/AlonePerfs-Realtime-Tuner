@@ -17,6 +17,7 @@ from honda_scan import software_identity
 # Application identity in the supplied files. Do not use boot strings, filenames,
 # gearbox guesses or a nearest software revision. No new bench profiles here.
 APPLICATION_IDS = {
+    "37805-RNA-J040": 0x1CDAC,
     "37805-RNA-Y330": 0x1CA74, "37805-RNA-Y710": 0x1CA74,
     "37805-RNA-Y730": 0x1CDAC, "37805-RNA-Y750": 0x1BD54,
     "37805-RNA-Y820": 0x1CA74, "37805-RNA-Y830": 0x1CA74,
@@ -65,7 +66,7 @@ def import_originals(root, path):
         with ZipFile(path) as archive:
             members = [m for m in archive.infolist() if m.filename.lower().endswith(".bin")]
             if not 1 <= len(members) <= len(CATALOG):
-                raise ValueError("Expected a ZIP with one to eight original BIN files")
+                raise ValueError("Expected a ZIP with one to nine original BIN files")
             for item in members:
                 if item.file_size != f.ROM_SIZE:
                     raise ValueError("Expected complete 1 MiB files")

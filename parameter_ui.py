@@ -48,7 +48,9 @@ class CanParameterWindow(Designer):
         self.controls=controls
         self.aux={p:tk.BooleanVar(value=p in app.prefs["honda_profiles"]) for p in ("at_da1d","fuel_da60")}
         self.auto_ref=tk.BooleanVar(value=app.prefs.get("engine_ref_auto",False))
-        entries=[("Engine REF","Match detected address",self.auto_ref),
+        self.j040_auto=tk.BooleanVar(value=app.prefs.get("j040_auto",True))
+        entries=[("J040 Auto","RNA-J040 on DA10",self.j040_auto),
+                 ("Engine REF","Match detected address",self.auto_ref),
                  (PROFILES["at_da1d"],"Manual AT route only",self.aux["at_da1d"]),
                  (PROFILES["fuel_da60"],"29-bit only",self.aux["fuel_da60"])]
         for col,(title,hint,v) in enumerate(entries):
@@ -56,7 +58,7 @@ class CanParameterWindow(Designer):
             card.grid(row=0,column=col,sticky="ew",padx=4,pady=4)
             controls.columnconfigure(col,weight=1,uniform="ref")
         self.save_btn=self.btn(controls,"Save REF",self.save)
-        self.save_btn.grid(row=0,column=3,padx=6)
+        self.save_btn.grid(row=0,column=len(entries),padx=6)
         bar=self.frame(self.win);bar.pack(fill="x",padx=12,pady=(0,6))
         self.search=tk.StringVar();self.mode=tk.StringVar(value="Received" if app.phase=="live" else "Tuning")
         self.label(bar,"Search",10,self.muted).pack(side="left",padx=(0,6));self.entry(bar,self.search).pack(side="left",fill="x",expand=True,ipady=6,padx=(0,6))
@@ -125,9 +127,10 @@ class CanParameterWindow(Designer):
     def save(self):
         if self.app.phase in ("live","connecting","stopping"):return self.warning("Disconnect before changing reference profiles.")
         selected=[p for p,v in self.aux.items() if v.get()]
-        if (selected or self.auto_ref.get()) and not ask_dark(self.win,"Save reference channels?",
-                "Only use these read-only channels for stationary bench comparison. Verify values against HDS. Engine REF follows the responding address.",
+        if (selected or self.auto_ref.get() or self.j040_auto.get()) and not ask_dark(self.win,"Save reference channels?",
+                "Only use these read-only channels for stationary bench comparison. Verify values against HDS. J040 Auto reads 2610 / 2611 / 2612 on RNA-J040 at DA10.",
                 "Save REF","DA1D requires manual selection of the AT address."):return
+        self.app.prefs["j040_auto"]=self.j040_auto.get()
         self.app.prefs["engine_ref_auto"]=self.auto_ref.get()
         self.app.prefs["honda_profiles"]=profile_list(selected)
         self.app.save_display_preferences()
@@ -223,6 +226,9 @@ class CanParameterWindow(Designer):
                 source=source_hint(k)
                 state=source
                 if row and live:state=("REF" if row[-1] else "OBD2")+"  /  "+("Received" if value is not None else row[6])
+                if live and not row and k in SOURCES and source=="Honda REF":state="Enable Engine REF"
+                if live and s.get("channel_status","").startswith("J040 auto") and k in ("injector_pw","map_voltage","maf_voltage") and value is not None:
+                    state="J040 REF  /  "+("nominal" if k=="injector_pw" else "estimated V")
                 if k=="injector_duty_est":state="Calculated  /  1 pulse per 720°"
                 visible.append((k,row[1] if row else "",name,unit,display,row[5] if row else "—",state,"",bool(row and row[-1])))
         if term:visible=[row for row in visible if all(t in " ".join((*row[:6],SEARCH_NAMES.get(row[0],""))).lower() for t in term.split())]

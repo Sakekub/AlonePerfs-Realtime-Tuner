@@ -4,6 +4,7 @@ import re
 # Only literal CALIDs. RNA associations are workshop observations. 5AA references
 # are the PGM-FI program numbers in Honda bulletin MC-10154474-0001, page 5.
 SOFTWARE = {
+    "37805RNAJ040": ("RNA-J040", "", "workshop"),
     "37805RNAY330": ("RNA-Y330", "MT", "workshop"),
     "37805RNAY730": ("RNA-Y730", "AT", "workshop"),
     **{"37805RNA"+n:("RNA-"+n,"","workshop") for n in ("Y710","Y750","Y820","Y830","Y840")},

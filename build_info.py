@@ -1,4 +1,4 @@
-VERSION = "0.7.19"
+VERSION = "0.7.20"
 BUILD = 0
 ATTEMPT = 0
 DRAFT = False

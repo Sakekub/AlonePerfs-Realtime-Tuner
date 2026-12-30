@@ -1,4 +1,4 @@
-# DidisTuningSuite 0.7.19
+# DidisTuningSuite 0.7.20
 
 Windows x86 public test release. This update keeps the existing startup and in-app update process. The Thai Tips guide and DTC preview use local examples. No activation server is required by this public build.
 
@@ -25,6 +25,12 @@ Click **Tips F1** on the top bar or press **F1**. From the DTC screen or ORI com
 
 Open **Settings → Open settings folder** to find `Settings\settings.json` and `settings.backup.json` next to the application. The folder must be writable. The first launch imports the existing profile from `%LOCALAPPDATA%\AlonePerfs\Realtime Tuner\settings.json` without deleting it. The local profile takes priority, with the backup used for a missing or unreadable main file. The installer preserves this folder on updates. To move your setup, close the app and copy the whole Settings folder to the new install. Logs, recovery files and the workshop library retain their original locations.
 
+## RNA-J040 automatic profile
+
+F3 activates **J040 Auto** only on an exact 37805-RNA-J040 Software ID at 18DA10F1 / 18DAF110. With no manual channel file, it reads the three recorded Honda groups 2610, 2611 and 2612. No JSON or engine-wide REF setting is needed. The ID-only command remains separate. To turn off this profile, disconnect and use **Diagnostics → J040 Auto → Save REF**. The broader Engine REF setting remains independent. A manual profile takes precedence and requires its matching REF setting.
+
+TOUT is nominal. MAP and MAF voltages assume a 5 V ADC reference. Cross-check on a stationary vehicle with HDS. Testing used recorded SM2 responses. J040 ORI comparison requires your own exact reference via **Import ORI**. No firmware, customer recordings, table definitions or write access are added for J040.
+
 ## Tuning channels
 
 The runtime selector and Honda Auto Scan start with 12 signals. Choose Fuel, Ignition, Air & temp or Gearbox, or search all tuning groups. Received now shows only live values. Use Advanced for legacy graph channels and Diagnostics for the request inventory, raw bytes, REF controls and exports. Logging shows recorded tuning values first. More reveals other captured columns. Saving a layout does not enable extra CAN traffic.
@@ -35,7 +41,7 @@ When RPM and TOUT are available without direct duty, Duty (est.) assumes one inj
 
 ### Optional Honda channel file
 
-Under ECU > Honda Auto Scan / Channels > Diagnostics, load a reviewed local JSON definition while disconnected. It lasts for this application session. A file never enables new requests. Enable the matching REF separately. No vehicle-specific offsets are supplied for the added channels. Validate the exact software, route, decoding and units against HDS before use.
+Under ECU > Honda Auto Scan / Channels > Diagnostics, load a reviewed local JSON definition while disconnected. It lasts for this application session. A file never enables new requests. Enable the matching REF separately. A manual file overrides J040 Auto. Validate the exact software, route, decoding and units against HDS before use.
 
 Use schema `didis-honda-channels-v1`, exact `software_id` in the 37805-XXX-XXXX format, uppercase eight-digit `tx`, nonempty `evidence`, and a `signals` object keyed by a supported field in `honda_channels.PROFILE_KEYS`. Each field specifies an existing REF `request` ID, zero-based `offset` within the DID data after the service and DID, `size` (1, 2 or 4 bytes), `endian` (big or little), `factor`, `bias` and the exact `unit` in `tuning_channels.EXTRA`. Optional `signed` defaults to false. Optional `invalid` is a list of unsigned raw sentinels. Switches require a single-bit `mask`, unsigned data, unit 0/1, factor 1 and bias 0. Incomplete samples or invalid codes yield no value.
 
@@ -130,7 +136,7 @@ The workshop maps the following 29-bit diagnostic paths to controller variants. 
 * The result describes the responding controller. If swapped software also changes the diagnostic address, or the gearbox is physically converted, the observed path alone cannot establish the mechanical transmission. The displayed path is independent of CALID. A conflicting known software hint is marked **SW mismatch**.
 * The session follows Mode 01 capability pages through 40 hex at most, keeps the verified RPM probe and uses a list of 19 supported Mode 01 PIDs (at most 18 in a session). Gauge fuel pressure 010A and pedal D 0149 depend on ECU support. If both wideband formats are advertised the logger uses 0134, with 0124 for ECUs that advertise only the voltage format.
 * When Mode 09 advertises InfoType 04, the scan reads the CALID list. Unknown, malformed or conflicting IDs give no software hint. Exact RNA-Y330 (MT) and RNA-Y730 (AT) associations are workshop reports. RB7-Z530 is recognized without a transmission claim. The 5AA-A07 and 5AA-A58 examples are from [Honda's US Civic software table, page 5](https://static.nhtsa.gov/odi/tsbs/2019/MC-10154474-0001.pdf).
-* The 37 Honda reference channels remain optional. **Diagnostics > Engine REF** follows the responding path. Previous model-based selections are retired. Use **Save REF** to enable optional reads after comparing with HDS. DA1D requires explicit selection of the AT path. Reference scaling has not been checked on physical RNA/RB7 vehicles.
+* The full Honda reference catalog is optional. **Diagnostics > Engine REF** follows the responding path. Previous model-based selections are retired. Use **Save REF** to enable optional reads after comparing with HDS. DA1D requires explicit selection of the AT path. Reference scaling has not been checked on physical RNA/RB7 vehicles.
 
 ## Workspaces
 
