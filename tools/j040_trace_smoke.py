@@ -50,6 +50,8 @@ with tempfile.TemporaryDirectory() as d,patch.dict(os.environ,{"LOCALAPPDATA":d}
         app.transport.set("can29")
         app.toggle_connection()
         wait_for(lambda:app.phase=="live" and app.last_cursor==(3,3) and all(m.cells[63] is not None for m in app.ws.maps))
+        assert app.message.cget("text")=="37805-RNA-J040"
+        assert "18DA10F1" in app.session.snapshot()["message"]
         for page,signal in (("Fuel","injector_pw"),("Ignition","ign"),("Lambda","lambda")):
             app.switch_workspace(page,persist=False)
             app.set_view("2D")
@@ -94,6 +96,41 @@ with tempfile.TemporaryDirectory() as d,patch.dict(os.environ,{"LOCALAPPDATA":d}
         app.toggle_connection()
         wait_for(lambda:app.phase=="idle" and app.last_cursor is None)
         assert not app.ws.unsaved()
+        import j040_sim as sim
+        wait_for(lambda:app.adapter_idle() and not app.ori_queue)
+        raw=b"".join(sim.encode(m.original) for m in app.ws.maps if getattr(m,"file_ignition",False))
+        app.choose_map_index(1)
+        app.set_view("2D")
+        app.refresh_controls()
+        assert app.sim_button.winfo_manager()
+        with patch.object(sim.IgnitionSim,"from_workspace",return_value=sim.IgnitionSim(raw)),patch("desktop.messagebox.showerror",side_effect=AssertionError):
+            app.sim_action("start")
+            assert app.ws.ram_sim and app.mode=="offline"
+            trace=Path(d)/"fixture.csv"
+            trace.write_text("time,rpm,map\n0,1000,40\n30,3000,80\n")
+            with patch("desktop.filedialog.askopenfilename",return_value=str(trace)):
+                app.sim_action("load")
+            wait_for(lambda:app.last_cursor==(3,3))
+            app.sim_action("pause")
+            for i,counts in [(1,(1,0)),(2,(1,1))]:
+                app.choose_map_index(i)
+                wait_for(lambda:app.can_edit() and app.last_cursor==(3,3))
+                app.selection_changed((3,3,3,3))
+                app.page_key("plus")
+                wait_for(lambda:app.ws.ram_sim.edited==counts and app.value_job is None)
+            with patch("desktop.messagebox.showinfo") as notice,patch.object(app.session,"start") as blocked:
+                app.toggle_connection()
+                blocked.assert_not_called()
+                app.sim_action("verify")
+                assert notice.call_count==2
+            with patch("desktop.ask_dark",return_value=True):app.sim_action("reset")
+            assert app.ws.ram_sim.edited==(0,0)
+            app.keyboard_undo()
+            assert app.ws.ram_sim.edited==(1,1)
+            app.sim_action("stop")
+            assert not app.ws.ram_sim and len(app.ws.changes())==2
+            wait_for(lambda:app.last_cursor is None)
+        print("J040 offline RAM, CSV replay and SW header PASS")
     finally:
         app.session.disconnect()
         if app.session.worker:app.session.worker.join(2)

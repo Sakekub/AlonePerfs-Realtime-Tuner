@@ -1,9 +1,17 @@
-# DidisTuningSuite 0.7.22
+# DidisTuningSuite 0.7.23
 
 Windows x86 public test release. This update keeps the existing startup and in-app update process. The Thai Tips guide and DTC preview use local examples. No activation server is required by this public build.
 
 File groups map, edit audit and axis exports. ECU groups ORI comparison, firmware and RAM Bench. Engineering Studio is under Datalog. The toolbar lists secondary layouts under Workspaces.
 
+
+## J040 offline RAM simulation
+
+Disconnect, open the exact supported J040 original using File → Open BIN, then choose Ignition Low or High → Sim RAM → Start offline RAM simulation. The simulator copies both draft tables into a local 800-byte buffer. Edits in 0.1° steps and Undo update the simulated readback. SIM ON → Verify both tables checks all 400 cells. Reset both to BIN also changes the draft and can be undone. Stop simulation keeps the draft and enables F3 again. Save the draft with Ctrl+S.
+
+Use SIM ON → Replay RPM / MAP CSV to trace a local recording with time or elapsed_s in seconds, rpm and map in absolute kPa. Enable Trace to see the cursor. Playback follows the selected table and does not infer cam state or actual ignition timing. No customer recordings or firmware are bundled. There is no ECU RAM or flash write path in the simulator.
+
+The connected banner beside Tips shows only the ECU software number, or an em dash when unavailable.
 
 ## J2534 adapter
 

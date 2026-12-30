@@ -93,7 +93,7 @@ class Workspace:
     def close_bin(self):
         self.layout_sha=None;self.matching_boot=False
         self.raw=self.sha=self.demo_profile=self.tune_source=None
-        self.maps=[];self.undo=[];self.saved_edits=[]
+        self.maps=[];self.undo=[];self.saved_edits=[];self.ram_sim=None
         self.index=0;self.sel=(0,0,0,0)
         self.name="No BIN open";self.table_status=""
     def demo(self,profile="Stock Honda"):
@@ -101,7 +101,7 @@ class Workspace:
         self.layout_sha=None;self.matching_boot=False
         self.raw=None;self.maps=sd_demo_maps(profile) if profile in SD_DEMOS else demo_maps()
         self.name="Demo · Honda CAN" if profile=="Stock Honda" else "Demo · "+profile;self.sha=None;self.index=0 if profile in SD_DEMOS else 2;self.undo=[];self.sel=(0,0,0,0)
-        self.tune_source=None;self.saved_edits=[]
+        self.tune_source=None;self.saved_edits=[];self.ram_sim=None
         self.demo_profile=profile
         if profile in rna_tout.PROFILES:self.name+=" · TOUT"
     @property
@@ -141,6 +141,7 @@ class Workspace:
                 cells=[round(128/x,3) if x else None for x in raw[offset:offset+200]]
                 maps.append(mk("lambda"+str(i+1),"Lambda target "+str(i+1),offset,"8-bit",3,"λ (candidate)",cells))
         self.layout_sha=profile;self.matching_boot=matching_boot
+        self.ram_sim=None
         self.tune_source=source
         self.saved_edits=[]
         self.table_status="No table definitions for this calibration" if matching_boot else "Boot area differs from ORI. Table layout not confirmed."
@@ -157,10 +158,23 @@ class Workspace:
         if not self.active:return []
         a,b,c,d=self.sel
         return [r*self.active.cols+k for r in range(min(a,c),max(a,c)+1) for k in range(min(b,d),max(b,d)+1)]
+    def start_ram_sim(self,mode,phase):
+        from j040_sim import IgnitionSim
+        if mode!="offline" or phase!="idle" or not self.tune_source:
+            raise ValueError("Simulation requires an offline J040 file.")
+        self.ram_sim=IgnitionSim.from_workspace(self)
+    def reset_ram_sim(self):
+        if self.ram_sim is None:raise ValueError("Start simulation first.")
+        self.apply_many({i:dict(enumerate(m.original)) for i,m in enumerate(self.maps)
+                         if getattr(m,"file_ignition",False)},"offline","idle")
+    def _sync_sim(self,prepared):
+        if self.ram_sim is not None:
+            self.ram_sim.apply({self.maps[i].id:values for i,values in prepared.items()})
     def editable(self,mode,phase):
         return self._can_edit_map(self.active,mode,phase)
     def _can_edit_map(self,m,mode,phase):
         if m is None:return False
+        if self.ram_sim is not None and (mode!="offline" or phase!="idle"):return False
         if getattr(m,"j040",False):
             from j040_trace import DIGEST
             if not (self.tune_source and self.sha==DIGEST and getattr(m,"file_ignition",False)):return False
@@ -171,9 +185,9 @@ class Workspace:
         if not self.editable(mode,phase):raise ValueError("Map editing locked")
         if op not in ("set","plus","minus","percent","reset") or not math.isfinite(value):raise ValueError("Invalid edit")
         m=self.active
-        before=m.cells[:]
+        before=m.cells[:];after=before[:]
         if op=="reset":
-            m.cells=m.original[:]
+            after=m.original[:]
         else:
             delta=-value if op=="minus" else value
             factor=1+value/100 if op=="percent" else None
@@ -181,9 +195,11 @@ class Workspace:
             for i in self.selected():
                 old=before[i]
                 new=value if op=="set" else old*factor if factor is not None else old+delta
-                m.cells[i]=round(lo if new<lo else hi if new>hi else new,dp)
+                after[i]=round(lo if new<lo else hi if new>hi else new,dp)
         # Holding a key at a limit must not push real edits out of the undo stack.
-        if before==m.cells:return False
+        if before==after:return False
+        self._sync_sim({self.index:after})
+        m.cells=after
         self.undo.append((self.index,before))
         if len(self.undo)>100:self.undo.pop(0)
         return True
@@ -195,9 +211,12 @@ class Workspace:
         m=self.active
         if any(not isinstance(v,(float,int)) or not math.isfinite(v) for v in updates.values()):raise ValueError("Invalid value")
         if not updates:return
+        after=m.cells[:]
+        for i,v in updates.items():after[i]=round(max(m.lo,min(m.hi,v)),m.dp)
+        self._sync_sim({self.index:after})
         self.undo.append((self.index,m.cells[:]))
         if len(self.undo)>100:self.undo.pop(0)
-        for i,v in updates.items():m.cells[i]=round(max(m.lo,min(m.hi,v)),m.dp)
+        m.cells=after
     def interpolate(self,mode="demo",phase="idle"):
         if not self.editable(mode,phase):raise ValueError("Map editing locked")
         a,b,c,d=self.bounds();m=self.active;old=m.cells[:]
@@ -245,6 +264,7 @@ class Workspace:
                 out[i]=round(max(m.lo,min(m.hi,v)),m.dp)
             if out!=m.cells:prepared[index]=out
         if not prepared:return
+        self._sync_sim(prepared)
         self.undo.append(("batch",{i:self.maps[i].cells[:] for i in prepared}))
         if len(self.undo)>100:self.undo.pop(0)
         for index,out in prepared.items():self.maps[index].cells=out
@@ -258,7 +278,9 @@ class Workspace:
     def revert(self,mode="demo",phase="idle"):
         if not self.editable(mode,phase):raise ValueError("Map editing locked")
         if self.undo:
-            i,cells=self.undo.pop()
+            i,cells=self.undo[-1]
+            if i!="axes":self._sync_sim(cells if i=="batch" else {i:cells})
+            self.undo.pop()
             if i=="batch":
                 for index,values in cells.items():self.maps[index].cells=values
             elif i=="axes":

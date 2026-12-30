@@ -270,6 +270,7 @@ class Desktop:
         delay.pack(side="right",ipady=5,padx=(0,4));delay.bind("<Return>",self.set_trace_delay);delay.bind("<FocusOut>",self.set_trace_delay)
         label(subhead,"Delay ms",9,MUTED).pack(side="right",padx=3)
         self.cell_zoom_btn=button(subhead,f'Cells {self.prefs["cell_zoom"]}% ▾',self.cell_zoom_menu);self.cell_zoom_btn.pack(side="right",padx=4)
+        self.sim_button=button(subhead,"Sim RAM ▾",self.sim_menu)
         self.map_sub=label(subhead,"",11,MUTED);self.map_sub.config(anchor="w");self.map_sub.pack(side="left",fill="x",expand=True)
         self.features=FeatureStrip(central,self.open_dtc)
         canvasbox=frame(central);self.canvasbox=canvasbox;canvasbox.pack(fill="both",expand=True,padx=6,pady=(3,0))
@@ -1188,7 +1189,9 @@ class Desktop:
         count=(abs(a-r)+1)*(abs(b-k)+1)
         i=r*m.cols+k
         if getattr(m,"file_ignition",False):
-            self.selection.config(text=f"{count} selected  ·  {self.change_count} changed  ·  BIN {m.original[i]:.1f}° → Draft {m.cells[i]:.1f}°  ·  RAM OFF")
+            sim=self.ws.ram_sim
+            note=f"SIM {sim.read(m.id,i):.1f}°" if sim else "RAM OFF"
+            self.selection.config(text=f"{count} selected  ·  {self.change_count} changed  ·  BIN {m.original[i]:.1f}° → Draft {m.cells[i]:.1f}°  ·  {note}")
             return
         if jtrace.tagged(m):
             self.selection.config(text=f"Selected   {m.x[k]} rpm  /  {m.y[r]:g} kPa  ·  {fmt(m.cells[i],m.dp)} {m.unit}  ·  Read only")
@@ -1740,10 +1743,65 @@ class Desktop:
             self.j040_points(c,m)
             self.surface_readout(c,self.ws.sel)
 
+    def sim_menu(self):
+        menu=self._menu(self.sim_button)
+        if self.ws.ram_sim is None:
+            menu.add_command(label="Start offline RAM simulation",command=lambda:self.sim_action("start"))
+        else:
+            replay=self.ws.ram_sim.replay
+            menu.add_command(label="Replay RPM / MAP CSV…",command=lambda:self.sim_action("load"))
+            if replay:
+                menu.add_command(label="Resume replay" if replay.paused is not None else "Pause replay",command=lambda:self.sim_action("pause"))
+                menu.add_command(label="Restart replay",command=lambda:self.sim_action("restart"))
+                menu.add_command(label="Clear replay",command=lambda:self.sim_action("clear"))
+            menu.add_separator()
+            for key,title in (("verify","Verify both tables"),("reset","Reset both to BIN…"),("stop","Stop simulation · keep draft")):
+                menu.add_command(label=title,command=lambda k=key:self.sim_action(k))
+        menu.tk_popup(self.sim_button.winfo_rootx(),self.sim_button.winfo_rooty()+self.sim_button.winfo_height())
+    def sim_action(self,key):
+        if self.inline or self.drag or self.points.drag or self.phase!="idle" or self.mode not in ("offline","hardware"):return
+        try:
+            sim=self.ws.ram_sim
+            if key=="start":
+                if not self.adapter_idle() or self.ori_queue:raise ValueError("Finish the active operation before simulation.")
+                self.ws.start_ram_sim("offline",self.phase)
+                self.mode="offline"
+            elif sim is None:return
+            elif key=="load":
+                from log_model import LogData
+                from j040_sim import Replay
+                path=filedialog.askopenfilename(parent=self.root,title="Replay RPM / MAP",filetypes=[("Log CSV","*.csv")])
+                if not path:return
+                log=LogData.from_csv(path)
+                sim.replay=Replay(log,time.monotonic())
+            elif key=="pause" and sim.replay:sim.replay.toggle(time.monotonic())
+            elif key=="restart" and sim.replay:
+                sim.replay.start=time.monotonic()
+                sim.replay.paused=None
+            elif key=="clear":sim.replay=None
+            elif key=="stop":self.ws.ram_sim=None
+            elif key=="reset":
+                if not ask_dark(self.root,"Reset both ignition maps?","Restore Low and High from the original BIN in the draft and simulator. Undo is available.","Reset both",caption="OFFLINE SIMULATION"):return
+                self.ws.reset_ram_sim()
+            elif key=="verify":
+                sim=self.ws.ram_sim
+                if not sim or not sim.verify() or any(sim.read(m.id,i)!=v for m in self.ws.maps if getattr(m,"file_ignition",False) for i,v in enumerate(m.cells)):
+                    raise ValueError("Draft and simulated memory differ.")
+                messagebox.showinfo("Offline RAM","Verified 400 cells / 800 bytes. No ECU connection.",parent=self.root)
+            self.refresh_workspace();self.refresh_controls()
+        except (ValueError,OSError,csv.Error) as exc:messagebox.showerror("Offline RAM",str(exc),parent=self.root)
     def j040_cursor(self):
         m=self.ws.active
         cell,status=self.jtrace.position(time.monotonic(),self.prefs["trace_delay_ms"],self.prefs["trace_enabled"])
-        if getattr(m,"file_ignition",False):caption="BIN · 0.1° · Local draft · RAM OFF"
+        if self.ws.ram_sim and getattr(m,"file_ignition",False):
+            sim=self.ws.ram_sim
+            row,col=self.ws.sel[:2]
+            value=sim.read(m.id,row*m.cols+col)
+            caption=f"SIM {value:.1f}° · Low {sim.edited[0]} / High {sim.edited[1]}"
+            cell,status=None,"Verified"
+            if sim.replay:cell,status=sim.replay.position(time.monotonic(),self.prefs["trace_delay_ms"],self.prefs["trace_enabled"])
+            if not sim.verify():cell,status=None,"MISMATCH"
+        elif getattr(m,"file_ignition",False):caption="BIN · 0.1° · Local draft · RAM OFF"
         elif m.id=="ignLive" and self.ws.raw is None:caption="Timing log · Import J040 ORI for Low / High"
         else:caption="Last observed" if getattr(m,"observed",None) else "Local ORI · raw"
         text=f"J040   /   {caption}   /   {status}"
@@ -1846,6 +1904,10 @@ class Desktop:
         self.focus_button.config(state="disabled" if self.ws.empty or self.prefs["active_page"]=="Logging" else "normal")
         if not hasattr(self,"edit_buttons"):return
         busy=self.phase in ("connecting","live","stopping") or bool(self.bench) or bool(self.programming) or bool(self.studio)
+        if self.ws.ram_sim or (self.mode in ("offline","hardware") and self.phase=="idle" and getattr(self.ws.active,"file_ignition",False)):
+            self.sim_button.config(text="SIM ON ▾" if self.ws.ram_sim else "Sim RAM ▾")
+            if not self.sim_button.winfo_manager():self.sim_button.pack(side="right",before=self.map_sub,padx=3)
+        else:self.sim_button.pack_forget()
         self.refresh_menu_states()
         connected=self.phase in ("connecting","live")
         self.connect_btn.config(text="Cancel scan  F3" if self.phase=="connecting" else "OBD2 Disconnect  F3" if connected else "OBD2 Stopping…" if self.phase=="stopping" else "OBD2 Connect  F3",
@@ -2106,11 +2168,11 @@ class Desktop:
             messagebox.showerror("DTC",str(exc),parent=self.root)
 
     def open_programming(self):
-        if self.studio:return
+        if self.studio or self.ws.ram_sim:return
         if self.phase in ("connecting","live","stopping") or self.bench or self.update_busy or self.programming:return
         self.programming=ProgrammingWindow(self);self.refresh_controls()
     def can_open_ori(self):
-        return not (self.ori_queue or self.update_busy or self.bench or self.studio or self.programming
+        return not (self.ws.ram_sim or self.ori_queue or self.update_busy or self.bench or self.studio or self.programming
                     or self.phase in ("connecting","stopping"))
     def open_ori(self):
         if not self.can_open_ori():return
@@ -2150,7 +2212,7 @@ class Desktop:
             state=self.session.snapshot()
             if self.phase==state["phase"]=="live":
                 line=("Local ORI    /    "+self.ori.name+"    /    1 MiB") if self.ori.reference else "ORI    /    "+self.ori.status
-                self.ecu_notice.show("live",state["message"]+"\n"+line)
+                self.ecu_notice.show("live",self.live_notice(state["message"]+"\n"+line))
                 if self.jtrace.active and jtrace.ready(self.ws):
                     if self.ori.reference and self.ws.raw is None and not self.drag and not self.points.drag:
                         self.attach_j040_original(self.ori.reference)
@@ -2344,6 +2406,9 @@ class Desktop:
         self.closing=True
         updater.exit_for_update()
     def connect(self):
+        if self.ws.ram_sim:
+            messagebox.showinfo("Offline RAM","Stop simulation from SIM ON before connecting. Your draft will be kept.",parent=self.root)
+            return
         if self.update_busy or self.bench or self.programming or self.phase in ("live","connecting","stopping"):return
         self.ori_queue=None
         self.ori=Review()
@@ -2385,15 +2450,22 @@ class Desktop:
         if self.session.snapshot().get("close_failed"):self.programming_hardware_fault=True
         self.refresh_controls()
         detail="ECU disconnected   ·   F3 to reconnect" if phase=="idle" else message
-        self.ecu_notice.show(phase,detail)
-        self.update_connection_banner(phase,detail)
+        self.ecu_notice.show(phase,self.live_notice(detail) if phase=="live" else detail)
+        self.update_connection_banner(phase,detail,scan if phase=="live" else None)
 
-    def update_connection_banner(self,phase,message):
+    def live_notice(self,detail):
+        # Keep workspace warnings in the connection notice, separate from the ECU number.
+        if self.jtrace.active and not jtrace.ready(self.ws):
+            return detail+"\nJ040   /   Current project retained. Save and close it, then reconnect for live grids."
+        if self.ws.tune_source and self.ori is not self.tune_review:
+            return detail+"\nPrevious local draft    /    "+self.ws.name+"    ·    Separate from this connection"
+        return detail
+
+    def update_connection_banner(self,phase,message,scan=None):
         color={"live":TEAL,"error":RED,"idle":MUTED}.get(phase,ACCENT)
-        if phase=="live" and self.jtrace.active and not jtrace.ready(self.ws):
-            message="J040   /   Current project retained. Save and close it, then reconnect for live grids."
-        elif phase=="live" and self.ws.tune_source and self.ori is not self.tune_review:
-            message="Previous local draft    /    "+self.ws.name+"    ·    Separate from this connection"
+        if phase=="live":
+            # Use only the current ECU identity, never a local BIN or the previous connection.
+            message=(scan or {}).get("software_id") or "—"
         self.set_banner(phase,PHASE_TITLE[phase],message,color)
 
     def update_metrics(self,data):
@@ -2563,7 +2635,7 @@ class Desktop:
         elif self.mode=="hardware":
             source="OBD";s=self.session.snapshot()
             if s["phase"]!=self.phase:self.connection_phase(s["phase"],s["message"])
-            self.update_connection_banner(s["phase"],s["message"])
+            self.update_connection_banner(s["phase"],s["message"],s.get("scan"))
             events=self.session.drain_samples()
             for event in events:self.add_sample(event["data"],event["stamp"],"ecu_obd",event["raw"],event)
             if s["phase"]=="live":
@@ -2571,6 +2643,7 @@ class Desktop:
                 if now-self.lastsample>3.5:self.data={}
             else:self.data={}
             if s["phase"]!="live" and self.recording:self.stop_record()
+        elif self.ws.ram_sim:self.set_banner("SIM","OFFLINE","J040   /   RAM simulation   ·   800 bytes   ·   ECU disconnected",TEAL)
         elif self.ws.empty:self.set_banner("EMPTY","OFFLINE","No BIN open",MUTED)
         else:self.set_banner("OFFLINE","OFFLINE",self.ws.tune_source+"   /   Local draft" if self.ws.tune_source else "Reference BIN / no connection",MUTED)
         if now-self.last_metric>=.033:
@@ -2650,7 +2723,7 @@ class Desktop:
             try:Path(path).write_text(json.dumps({"sourceHash":self.ws.sha,"note":self.ws.tune_source or "Offline simulation edits only; not ECU write data","changes":self.ws.changes()},indent=2),encoding="utf-8")
             except OSError as e:messagebox.showerror("Audit",str(e),parent=self.root)
     def open_bench(self):
-        if self.update_busy or self.studio or self.bench or self.phase in ("live","connecting","stopping"):return
+        if self.ws.ram_sim or self.update_busy or self.studio or self.bench or self.phase in ("live","connecting","stopping"):return
         self.bench=BenchWindow(self);self.refresh_controls()
     def close(self):
         if self.ws.tune_source and (self.ws.unsaved() or self.inline) and not ask_dark(self.root,"Unsaved tuning draft",
@@ -2748,6 +2821,11 @@ def main():
         def stage(name):
             result["stage"]=name;args.self_test.write_text(json.dumps(result),encoding="utf-8")
         try:
+            stage("Offline simulator")
+            from j040_sim import IgnitionSim
+            probe=IgnitionSim(bytes(800))
+            probe.apply({"ignA":[0.1]*200})
+            assert probe.verify() and probe.read("ignA",199)==0.1 and probe.read("ignB",0)==0
             stage("Tk init");root=tk.Tk()
             root.report_callback_exception=lambda typ,val,tb:callback_errors.append("".join(traceback.format_exception(typ,val,tb)))
             from startup import Splash
