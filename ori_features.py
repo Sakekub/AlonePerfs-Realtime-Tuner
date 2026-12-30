@@ -26,7 +26,7 @@ class Features:
 
     @property
     def labels(self):
-        return tuple(LABELS[key]+" AVAILABLE" for key in self.keys)
+        return tuple(LABELS[key]+(" REVIEW" if key=="dtc_off" else " AVAILABLE") for key in self.keys)
 
 
 def folder():

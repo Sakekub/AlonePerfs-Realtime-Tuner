@@ -1,4 +1,4 @@
-# DidisTuningSuite 0.7.15
+# DidisTuningSuite 0.7.18
 
 Windows x86 public test release. This update keeps the existing startup and in-app update process. The Thai Tips guide and DTC preview use local examples. No activation server is required by this public build.
 
@@ -7,7 +7,7 @@ File groups map, edit audit and axis exports. ECU groups ORI comparison, firmwar
 
 ## Tips
 
-Click **Tips F1** on the top bar or press **F1**. From the DTC OFF editor or ORI comparison, F1 opens the corresponding topic. The Thai guide shows the original app portrait and an interactive example below each explanation. The sample controls never change a tuning file, real log playback, DTC draft, ECU state or preferences.
+Click **Tips F1** on the top bar or press **F1**. From the DTC screen or ORI comparison, F1 opens the corresponding topic. The Thai guide shows the original app portrait and an interactive example below each explanation. The sample controls never change a tuning file, real log playback, DTC draft, ECU state or preferences.
 
 - Pick a tab or use Page Up and Page Down. Tab and Shift+Tab move keyboard focus. Enter or Space activates the selected control. Escape returns to the previous window.
 - Practice independent DTC switches and right-click actions, select a sample ORI or SD source, select all demo cells with Ctrl+A, rotate a sample surface and use arrow keys, freeze a sample graph with P and step with Left or Right, and compare three Runtime display styles.
@@ -88,15 +88,15 @@ Lambda and Ignition follow the table definitions. Speed Density means Direct PW.
 
 This build supplies no customer firmware or real Direct PW / DTC OFF declarations. The sample comparison uses synthetic bytes to demonstrate the interface. The default Y330 simulation is a separate Direct PW example.
 
-## DTC OFF preview
+## RNA file review
 
-Open **ECU → DTC OFF** in simulation or choose **DTC OFF AVAILABLE** in the source picker or tuning strip. An original and a registered SD comparison use the same code catalogue. The ORI and SD switches stay independent. Without a matching second file, only the ORI column appears. Other registered variants are labeled BIN.
+Select **ECU → DTC** in demo mode or with an RNA file open. Use keys 1 through 4 for Secondary O2, EVAP, EGR and Immo. Choose **Open RNA BIN** and optionally **Compare BIN**. CSV export covers all four groups without internal locations.
 
-The 27 sample codes illustrate the interface. ON and OFF describe draft selections only. There is no status read from the BIN or ECU. This page never patches a file, clears a diagnostic code or writes to a vehicle.
+The counts are matches of selected 16-bit values within the inspected file section. Duplicate words count separately. A zero does not establish that the ECU lacks a monitor. Immo displays an archived comparison only for previously reviewed file identities. No live fault status, key operation, diagnostic clearing, BIN modification or vehicle write is provided by this screen.
 
-- Click a switch to change one code for one file. Right-click a row to change the same code for both files. **OFF only** shows the union of selected codes. The two counters count each file separately.
-- **Ctrl+F** searches by code, description or group. Enter a new five-character code and press **Enter** to add a custom preview entry. Use arrows to move and **Space** to toggle.
-- **Undo** reverses a change. **Reset** clears selections for the columns shown. **Ctrl+S** saves a private JSON draft in Settings/DTC_Preview under the app folder. Simulation and file-backed drafts are separate. Drafts share an original reference hash and store selections by exact file hash. Switching between different versions retains the original selections and keeps each variant independent.
+## Other profiles
+
+The independent local DTC preview for other eligible profiles keeps its sample switches and JSON drafts. It has no ECU connection.
 
 ## ORI / Compare
 

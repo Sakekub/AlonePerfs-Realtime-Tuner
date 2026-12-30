@@ -49,7 +49,7 @@ class FeatureTests(unittest.TestCase):
         self.check_pair(self.review,True,tuple(features.LABELS))
         self.check_pair(self.review,False,("lambda","ignition","dtc_off"))
         self.assertEqual(self.review.features(True).labels,("LAMBDA TABLE AVAILABLE",
-                         "IGNITION TABLE AVAILABLE","SPEED DENSITY AVAILABLE","DTC OFF AVAILABLE"))
+                         "IGNITION TABLE AVAILABLE","SPEED DENSITY AVAILABLE","DTC OFF REVIEW"))
         self.assertFalse(self.review.report["flash_authorized"])
         self.assertEqual(self.variant.read_bytes(),self.mod)
         self.assertEqual(self.ori.read_bytes(),self.stock)

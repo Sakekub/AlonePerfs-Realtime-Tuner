@@ -1,5 +1,6 @@
 """Read-only ORI comparison. Only an explicit source choice changes the open project."""
 import studio_colors as theme_ui
+from rna_signals import RNA_NAMES
 import json
 from pathlib import Path
 import queue
@@ -152,7 +153,7 @@ class OriWindow:
         has=r.reference is not None
         ori,ecu=r.features(),r.features(True)
         for widgets,features in ((self.ori,ori),(self.ecu,ecu)):
-            names={"lambda":"Lambda","ignition":"Ignition","speed_density_direct_pw":"Direct PW","dtc_off":"DTC OFF"}
+            names={"lambda":"Lambda","ignition":"Ignition","speed_density_direct_pw":"Direct PW","dtc_off":"DTC review"}
             summary="    ·    ".join(names[key] for key in features.keys)
             widgets[2].config(text=summary or ("No features confirmed" if features.source else "—"),
                               fg=GOLD if summary else MUTED)
@@ -295,7 +296,7 @@ class OriWindow:
             label(group,title,20).pack(anchor="w",padx=16)
             label(group,body,12,theme_ui.MUTED,True,justify="left").pack(anchor="w",padx=17,pady=(4,13))
             label(group,extra,10,MUTED).pack(anchor="w",padx=17,pady=(0,10))
-            feature_list(group,features[i],shared,self.open_dtc)
+            feature_list(group,features[i],shared,lambda i=i:self.open_dtc(i))
             btn=FlatButton(group,cta,fn,color,BG,theme_ui.WHITE if i else theme_ui.WHITE,LINE,size=13)
             btn.pack(side="bottom",fill="x",padx=16,pady=(0,17),ipady=4)
             return btn
@@ -335,7 +336,9 @@ class OriWindow:
         if r.readback and r.readback[:f.APPLICATION_START]!=r.reference[:f.APPLICATION_START]:
             note="ECU boot area differs. The ECU file opens for reference only."
         label(row,note,11,MUTED,True).pack(anchor="w",pady=(2,0))
-        if "dtc_off" in shared:
+        if r.name in RNA_NAMES:
+            label(row,"ECU > DTC compares four RNA groups offline. No ECU writes.",11,MUTED,True).pack(anchor="w")
+        elif "dtc_off" in shared:
             label(row,"Select DTC OFF to preview individual codes for ORI and the comparison file.",11,MUTED,True).pack(anchor="w")
         elif any("speed_density_direct_pw" in item.keys or "dtc_off" in item.keys for item in features):
             label(row,"Available features describe this file. No ECU settings have been changed.",11,MUTED,True).pack(anchor="w")
@@ -355,7 +358,7 @@ class OriWindow:
             show_child(self,"ori")
         return "break"
 
-    def open_dtc(self):
+    def open_dtc(self,index=0):
         if self.running or self.pending or self.app.ori is not self.source_owner:return
         child=getattr(self,"dtc_window",None)
         if child and child.win.winfo_exists():
@@ -364,8 +367,14 @@ class OriWindow:
         from dtc_ui import DtcPage
         from dtc_preview import for_review
         try:
-            sources=for_review(self.source_review)
-            self.dtc_window=DtcPage(self.win,sources)
+            review=self.source_review
+            if review.name in RNA_NAMES:
+                from rna_main_ui import MainReview
+                images=(review.reference,review.readback)
+                self.dtc_window=MainReview(self.win,images[index],other=images[1-index])
+            else:
+                sources=for_review(review)
+                self.dtc_window=DtcPage(self.win,sources)
         except (ValueError,OSError,RecursionError) as exc:
             self.source_note.config(text=str(exc),fg=RED)
 

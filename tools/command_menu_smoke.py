@@ -96,6 +96,30 @@ with tempfile.TemporaryDirectory() as d,patch.dict(os.environ,{"LOCALAPPDATA":d}
         app.open_dtc()
         pump()
         page=app.programming
+        from rna_main import GROUPS, IMMO
+        assert page.base is None and page.other is None
+        assert page.export.cget("state")=="disabled"
+        assert tuple(page.buttons)==GROUPS
+        for group in GROUPS:
+            page.buttons[group].invoke()
+            pump()
+            assert page.group==group
+        assert page.group==IMMO and page.table.find_all()
+        initial=(page.group,page.base,page.other)
+        page.tips_btn.invoke()
+        pump()
+        assert page.tips.tip.key=="dtc"
+        page.tips.toggle(1)
+        assert (page.group,page.base,page.other)==initial
+        page.tips.close()
+        page.close()
+        pump()
+        assert not app.programming and not root.grab_current()
+        # Exercise the previous, separate sample editor as well.
+        from dtc_ui import DtcPage
+        from dtc_preview import for_workspace
+        page=DtcPage(root,for_workspace(app.ws,None))
+        pump()
         initial=page.model.snapshot()
         page.tips_btn.invoke()
         pump()
@@ -105,8 +129,8 @@ with tempfile.TemporaryDirectory() as d,patch.dict(os.environ,{"LOCALAPPDATA":d}
         page.tips.close()
         page.close()
         pump()
-        assert not app.programming and not root.grab_current()
-        print("PASS public Tips, workshop profiles, isolated DTC preview and focus restoration")
+        assert not root.grab_current()
+        print("PASS four RNA groups, public Tips, profiles, isolated DTC preview and focus restoration")
         open_tab("Settings")
         click_row("Layout")
         assert panel.layout

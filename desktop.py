@@ -1,5 +1,6 @@
 """DidisTuningSuite Windows desktop tuner. Native Tk window; no browser/HTTP service."""
 import studio_colors as theme_ui
+from rna_signals import RNA_NAMES
 import sys
 _boot=None
 if __name__=="__main__" and sys.argv[1:] in ([],["--bench-probe"]):
@@ -740,7 +741,7 @@ class Desktop:
             "ECU":[
                 ("can_parameters","Honda Auto Scan",self.open_can_parameters,""),
                 ("ori_compare","ORI / Compare",self.open_ori,""),
-                ("dtc_preview","DTC OFF…",self.open_dtc,""),
+                ("dtc_preview","DTC…",self.open_dtc,""),
                 ("file_profiles","File profiles…",self.open_file_profiles,""),
                 ("program_btn","ECU Programming",self.open_programming,""),
                 ("bench_btn","RAM Bench",self.open_bench,""),
@@ -1977,7 +1978,7 @@ class Desktop:
     def can_open_dtc(self):
         return (not self.ws.empty and self.can_switch_workspace() and not self.drag and not self.closing
                 and self.phase not in ("connecting","stopping")
-                and (self.ws.raw is None or "dtc_off" in self.features.features.keys))
+                and (self.ws.raw is None or self.ws.name in RNA_NAMES or "dtc_off" in self.features.features.keys))
     def open_dtc(self):
         if not self.can_open_dtc():return
         from dtc_preview import for_workspace
@@ -1987,12 +1988,20 @@ class Desktop:
             self.refresh_controls()
         try:
             review=self.tune_review or self.ori
-            sources=for_workspace(self.ws,review)
-            self.programming=DtcPage(self.root,sources,finished)
+            if self.ws.raw is None or self.ws.name in RNA_NAMES:
+                from rna_main_ui import MainReview
+                other=None
+                if self.ws.raw is not None and review and review.name==self.ws.name:
+                    if self.ws.raw==review.reference:other=review.readback
+                    elif self.ws.raw==review.readback:other=review.reference
+                self.programming=MainReview(self.root,self.ws.raw,finished,other)
+            else:
+                sources=for_workspace(self.ws,review)
+                self.programming=DtcPage(self.root,sources,finished)
             titlebar_theme(self.programming.win,self.prefs)
             self.refresh_controls()
         except (ValueError,OSError,RecursionError) as exc:
-            messagebox.showerror("DTC preview",str(exc),parent=self.root)
+            messagebox.showerror("DTC",str(exc),parent=self.root)
 
     def open_programming(self):
         if self.studio:return

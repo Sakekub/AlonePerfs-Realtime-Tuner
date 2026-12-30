@@ -44,9 +44,9 @@ def feature_list(parent,features,shared=(),on_dtc=None):
         icon=tk.Canvas(row,width=px(19),height=px(20),bg=ui.TOP,bd=0,highlightthickness=0)
         icon.pack(side="left",padx=(0,px(7)))
         glyph(icon,key,px(9),px(10),px(7))
-        tk.Label(row,text=LABELS[key],fg=ui.WHITE,bg=ui.TOP,font=(SPORT,-px(16),"bold italic"),
+        tk.Label(row,text=("DTC" if key=="dtc_off" else LABELS[key]),fg=ui.WHITE,bg=ui.TOP,font=(SPORT,-px(16),"bold italic"),
                  padx=0,pady=0,bd=0).pack(side="left")
-        tk.Label(row,text="AVAILABLE",fg=ui.BLUE,bg=ui.TOP,font=(SPORT,-px(14),"bold italic"),
+        tk.Label(row,text="REVIEW" if key=="dtc_off" else "AVAILABLE",fg=ui.BLUE,bg=ui.TOP,font=(SPORT,-px(14),"bold italic"),
                  padx=0,pady=0,bd=0).pack(side="right",padx=(px(12),0))
         if key=="dtc_off" and on_dtc:
             row.dtc_action=on_dtc
@@ -116,9 +116,10 @@ class FeatureStrip(tk.Canvas):
         if not data.keys:
             self.create_text(x+gap,h/2,anchor="w",text="No features confirmed",fill=ui.MUTED,font=self.title)
         for key in data.keys:
-            name=LABELS[key]
+            name="DTC" if key=="dtc_off" else LABELS[key]
+            state=("DEMO" if data.source=="DEMO" else "REVIEW") if key=="dtc_off" else "AVAILABLE"
             name_w=self.title.measure(name)
-            item_w=px(42)+name_w+self.small.measure("AVAILABLE")
+            item_w=px(42)+name_w+self.small.measure(state)
             if x+item_w>width:
                 x=0
                 y+=h+px(3)
@@ -126,6 +127,6 @@ class FeatureStrip(tk.Canvas):
             if key=="dtc_off":self.dtc_area=(x,y,item_w,h)
             glyph(self,key,x+px(13),y+h/2,px(6))
             self.create_text(x+px(26),y+h/2,anchor="w",text=name,font=self.title,fill=ui.WHITE)
-            self.create_text(x+item_w-px(9),y+h/2,anchor="e",text="AVAILABLE",font=self.small,fill=ui.BLUE)
+            self.create_text(x+item_w-px(9),y+h/2,anchor="e",text=state,font=self.small,fill=ui.BLUE)
             x+=item_w+gap
         self.config(height=y+h)

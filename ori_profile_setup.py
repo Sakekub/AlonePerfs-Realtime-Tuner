@@ -37,7 +37,7 @@ class Setup:
         self.file=label(row,"No file selected",13)
         self.file.config(width=37)
         self.file.pack(side="left",padx=12)
-        for key,title in zip(ori_features.EXTRAS,("Speed Density  /  Direct PW","DTC OFF")):
+        for key,title in zip(ori_features.EXTRAS,("Speed Density  /  Direct PW","DTC review")):
             row=tk.Frame(body,bg=ui.PANEL)
             row.pack(fill="x",pady=1)
             caption=tk.Frame(row,bg=ui.PANEL)
@@ -47,7 +47,7 @@ class Setup:
             label(caption,scope,10,ui.BLUE).pack(anchor="w")
             self.buttons[key]=[]
             for state,text in ((True,"Available"),(False,"Not listed")):
-                btn=button(row,text,lambda k=key,v=state:self.select(k,v))
+                btn=button(row,"Show review" if key=="dtc_off" and state else text,lambda k=key,v=state:self.select(k,v))
                 btn.pack(side="right",padx=(0,9),pady=10)
                 self.buttons[key].append((state,btn))
             self.select(key,False)
