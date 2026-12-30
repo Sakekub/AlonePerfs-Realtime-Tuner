@@ -24,7 +24,7 @@ def blank():
     assert app.empty_workspace.winfo_ismapped()
     assert app.empty_workspace.prompt.cget("text")=="Connect ECU to start"
     app.refresh_menu_states()
-    for key in ("close_bin","save_btn","save_as_btn","edit_set","edit_undo","edit_copy","edit_paste"):
+    for key in ("close_bin","save_btn","edit_set","edit_undo","edit_copy","edit_paste"):
         m,i=app.menu_entries[key]
         assert str(m.entrycget(i,"state"))=="disabled",key
     assert not app.can_edit() and not app.ws.selected()

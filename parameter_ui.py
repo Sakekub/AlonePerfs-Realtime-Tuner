@@ -1,4 +1,5 @@
 """Native CAN catalog / live inventory. Reference profiles require explicit opt-in."""
+import studio_colors as theme_ui
 from font_style import font_spec, table_spec
 import tkinter as tk
 from tkinter import ttk,messagebox,filedialog
@@ -76,7 +77,7 @@ class CanParameterWindow(Designer):
         self.tree=ttk.Treeview(table,columns=columns,show="headings",style="CanCatalog.Treeview",selectmode="browse")
         for col,title,width in zip(columns,("CAN request","Parameter","Unit","Value","Hz","Status","Response data (hex)"),(135,250,67,84,59,155,340)):
             self.tree.heading(col,text=title);self.tree.column(col,width=width,minwidth=45,stretch=col in ("parameter","raw"))
-        self.tree.tag_configure("ref",foreground="#d8be95");self.tree.tag_configure("received",foreground=self.teal);self.tree.tag_configure("unknown",foreground=self.muted)
+        self.tree.tag_configure("ref",foreground=theme_ui.PALE);self.tree.tag_configure("received",foreground=self.teal);self.tree.tag_configure("unknown",foreground=self.muted)
         ys=ttk.Scrollbar(table,orient="vertical",command=self.tree.yview,style="Vertical.Modern.TScrollbar");xs=ttk.Scrollbar(table,orient="horizontal",command=self.tree.xview,style="Horizontal.Modern.TScrollbar")
         self.tree.configure(yscrollcommand=ys.set,xscrollcommand=xs.set)
         xs.pack(side="bottom",fill="x");ys.pack(side="right",fill="y");self.tree.pack(fill="both",expand=True)

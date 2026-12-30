@@ -10,8 +10,9 @@ with tempfile.TemporaryDirectory(prefix="AlonePerfs update test ") as d:
     folder=appdir/"Settings"
     folder.mkdir(exist_ok=True)
     samples={}
-    for name in ("settings.json","settings.backup.json"):
+    for name in ("settings.json","settings.backup.json","DTC_Preview/Demo/check.json","ORI_Profiles/check.json","ORI_Profiles/DTC/check.json"):
         config=folder/name
+        config.parent.mkdir(exist_ok=True,parents=True)
         if not config.exists():
             with config.open("x",encoding="utf-8") as f:
                 json.dump({"theme":"Track Hybrid","plot_signals":["rpm","map","ign"],"test":name},f)

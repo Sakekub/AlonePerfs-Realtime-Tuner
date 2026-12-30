@@ -1,4 +1,5 @@
 """Read-only ORI comparison. Only an explicit source choice changes the open project."""
+import studio_colors as theme_ui
 import json
 from pathlib import Path
 import queue
@@ -13,10 +14,11 @@ from programming_ui import read_job
 from logger_session import Session
 from honda_scan import PATH_LABELS
 import ori_library as lib
+from feature_ui import feature_list
 import flash_preflight as f
 
-BG, CARD, LINE = "#090c10", "#121820", "#27323f"
-FG, MUTED, GOLD, MINT, RED = "#f2f6fa", "#97a8bb", "#f4bd69", "#56e3c2", "#ff8879"
+BG, CARD, LINE = theme_ui.BLACK, theme_ui.PANEL, theme_ui.EDGE
+FG, MUTED, GOLD, MINT, RED = theme_ui.WHITE, theme_ui.MUTED, theme_ui.BLUE, theme_ui.PALE, theme_ui.ALERT
 
 
 def label(parent, text, size=11, color=FG, thin=False, **opts):
@@ -25,9 +27,9 @@ def label(parent, text, size=11, color=FG, thin=False, **opts):
 
 
 def action(parent, text, command, primary=False):
-    return FlatButton(parent, text, command, GOLD if primary else "#222e3b",
-                      BG if primary else FG, "#ffdb99" if primary else "#35465b",
-                      "#718094", size=11)
+    return FlatButton(parent, text, command, theme_ui.PRIMARY if primary else theme_ui.CARD,
+                      FG, theme_ui.HOVER if primary else theme_ui.HOT,
+                      theme_ui.DIM, size=11)
 
 
 class OriWindow:
@@ -46,6 +48,7 @@ class OriWindow:
         w.resizable(False,False)
         w.protocol("WM_DELETE_WINDOW", self.close)
         w.bind("<Escape>",lambda e:self.close())
+        w.bind("<F1>",self.open_tips)
         bind_f3(w,self.disconnect)
         self.picker=None
         self.details=tk.Frame(w,bg=BG)
@@ -86,7 +89,7 @@ class OriWindow:
         label(scale,"64 file blocks    /    16 KiB each",9,MUTED).pack()
         controls = self.row()
         self.commands = {}
-        for key,title,fn in (("read","Read ECU ×2",self.read),("load","Open readback BIN",self.load),
+        for key,title,fn in (("read","Read ECU ×2",self.read),("load","Open BIN / variant",self.load),
                              ("copy","Save ORI copy",self.copy),("report","Export JSON",self.export),
                              ("tune","Choose source",self.offer_tune)):
             b=action(controls,title,fn,key=="read")
@@ -118,8 +121,10 @@ class OriWindow:
         val=label(box,"",18,width=23)
         val.pack(anchor="w",padx=14)
         detail=label(box,"",11,MUTED,True)
-        detail.pack(anchor="w",padx=14,pady=(1,11))
-        return val,detail
+        detail.pack(anchor="w",padx=14,pady=(1,3))
+        available=label(box,"",11,GOLD)
+        available.pack(anchor="w",padx=14,pady=(0,10))
+        return val,detail,available
 
     @property
     def busy(self):
@@ -142,12 +147,18 @@ class OriWindow:
         self.identity.config(text=detail,fg=RED if scan.get("identity_error") else GOLD if scan.get("mismatch") else MINT)
         self.sources.config(text=sources)
         for name,b in self.choices.items():
-            b.config(bg=MINT if name==r.name else "#222e3b",fg=BG if name==r.name else FG,
+            b.config(bg=MINT if name==r.name else theme_ui.CARD,fg=BG if name==r.name else FG,
                      state="disabled" if self.running or self.pending or self.busy else "normal")
         has=r.reference is not None
+        ori,ecu=r.features(),r.features(True)
+        for widgets,features in ((self.ori,ori),(self.ecu,ecu)):
+            names={"lambda":"Lambda","ignition":"Ignition","speed_density_direct_pw":"Direct PW","dtc_off":"DTC OFF"}
+            summary="    ·    ".join(names[key] for key in features.keys)
+            widgets[2].config(text=summary or ("No features confirmed" if features.source else "—"),
+                              fg=GOLD if summary else MUTED)
         self.ori[0].config(text=r.name or "No ORI selected")
         self.ori[1].config(text="1 MiB    /    SHA-256   "+lib.CATALOG[r.name][:20]+"…" if has else r.status)
-        self.ecu[0].config(text=("Bench read    ×2" if rep["source"]=="BENCH_TWO_READS" else "Imported BIN") if rep else "No readback")
+        self.ecu[0].config(text=("Bench read    ×2" if rep["source"]=="BENCH_TWO_READS" else "Workshop variant" if ecu.source=="FILE PROFILE" else "Imported BIN") if rep else "No readback")
         self.ecu[1].config(text="1 MiB    /    SHA-256   "+rep["comparison_sha256"][:20]+"…" if rep else "Waiting for a separate file")
         if rep:
             equal=rep["identical"]
@@ -176,7 +187,8 @@ class OriWindow:
             elif r.saved:note="Saved    /    "+str(r.saved)
             elif scan.get("identity_error"):note="No automatic selection. Check the reported IDs or save the ID report."
             elif not has:note="Import the ORI ZIP once. Use Read Software ID or press F3 in the main window."
-            elif not r.bench:note="File comparison only for this calibration. Select Open readback BIN to compare."
+            elif rep:note="Select Choose source to inspect the features of each file."
+            elif not r.bench:note="File comparison only for this calibration. Select Open BIN / variant to compare."
             else:note="Experimental read on an isolated bench only. No erase, write or unlock."
         self.note.config(text=note,fg=RED if bad else MUTED)
         self.paint()
@@ -202,6 +214,14 @@ class OriWindow:
         p=filedialog.askopenfilename(parent=self.win,filetypes=[("ORI library","*.zip *.bin")])
         if not p:return
         try:
+            if Path(p).suffix.lower()==".bin" and not self.busy:
+                variant=lib.Review.variant(self.app.ori_root,f.read_bin(p),Path(p).name)
+                if variant is not None:
+                    variant.save_variant(self.app.ori_root)
+                    self.app.ori=variant
+                    self.refresh("Workshop variant loaded separately. The original is unchanged.")
+                    self.offer_tune()
+                    return
             names=lib.import_originals(self.app.ori_root,p)
             r=self.app.ori
             if r.scan and not r.reference:self.app.ori=lib.Review.scanned(self.app.ori_root,r.scan)
@@ -219,9 +239,33 @@ class OriWindow:
         modal(self.win,self.app.root)
         self.win.focus_set()
 
-    def offer_tune(self):
-        r=self.app.ori
+    def pick_variant(self,version):
+        if self.running or self.pending or self.app.ori is not self.source_owner:return
+        try:
+            review=self.source_owner.open_variant(self.app.ori_root,version) if version else self.source_owner
+            self.offer_tune(review)
+        except lib.ERRORS as e:
+            self.source_note.config(text=str(e),fg=RED)
+
+    def variant_menu(self,anchor,items):
+        if hasattr(anchor,"popup"):anchor.popup.destroy()
+        menu=anchor.popup=tk.Menu(anchor,tearoff=False,bg=CARD,fg=FG,activebackground=theme_ui.PRIMARY,
+                     activeforeground=FG,font=font_spec(12),relief="flat",bd=0)
+        menu.add_command(label="Current comparison file" if self.source_owner.readback else "Open another BIN…",
+                         command=lambda:self.pick_variant(None) if self.source_owner.readback else self.load())
+        menu.add_separator()
+        for row in items:
+            menu.add_command(label=row["name"]+"    /    "+row["sha"][:10],
+                             command=lambda version=row["id"]:self.pick_variant(version))
+        menu.tk_popup(anchor.winfo_rootx(),anchor.winfo_rooty()+anchor.winfo_height())
+
+    def offer_tune(self,other=None):
+        r=other or self.app.ori
         if self.running or self.pending or not r.reference:return
+        self.source_owner=self.app.ori
+        self.source_review=r
+        try:variants=r.saved_variants(self.app.ori_root)
+        except lib.ERRORS:variants=[]
         self.details.pack_forget()
         if self.picker:self.picker.destroy()
         self.win.title("DidisTuningSuite   /   Tuning source")
@@ -231,35 +275,47 @@ class OriWindow:
         top.pack(fill="x",padx=23,pady=(19,1))
         label(top,"HONDA     /     "+("ID MATCHED" if r.scan else "LOCAL REFERENCE"),11,MINT).pack(side="left")
         label(top,r.name,13).pack(side="right")
-        label(frame,"Choose tuning source",26).pack(anchor="w",padx=22,pady=(1,13))
+        titlebar=tk.Frame(frame,bg=BG)
+        titlebar.pack(fill="x",padx=22,pady=(1,13))
+        label(titlebar,"Choose tuning source",26).pack(side="left")
+        if variants:
+            self.variants_button=menu=action(titlebar,f"Variants   {len(variants)}   ▾",lambda:self.variant_menu(menu,variants))
+            menu.pack(side="right")
         cards=tk.Frame(frame,bg=BG)
         cards.pack(fill="x",padx=23)
-        cards.grid_columnconfigure((0,1),weight=1,uniform="sources")
+        cards.grid_columnconfigure((0,1),weight=1,uniform="sources",minsize=round(208*float(self.win.tk.call("tk","scaling"))))
+        features=(r.features(),r.features(True))
+        shared=set(features[0].keys).intersection(features[1].keys)
+        variant=features[1].source=="FILE PROFILE" and r.report["source"]=="IMPORTED_BIN"
         def card(i,color,tag,title,body,extra,cta,fn):
             group=tk.Frame(cards,bg=CARD)
             group.grid(row=0,column=i,padx=(0,6) if not i else (6,0),sticky="nsew")
             tk.Frame(group,height=3,bg=color).pack(fill="x")
             label(group,tag,10,color).pack(anchor="w",padx=17,pady=(14,2))
             label(group,title,20).pack(anchor="w",padx=16)
-            label(group,body,12,"#c8d4e1",True,justify="left").pack(anchor="w",padx=17,pady=(4,13))
+            label(group,body,12,theme_ui.MUTED,True,justify="left").pack(anchor="w",padx=17,pady=(4,13))
             label(group,extra,10,MUTED).pack(anchor="w",padx=17,pady=(0,10))
-            btn=FlatButton(group,cta,fn,color,BG,"#ffe0ae" if i else "#90f3dd",LINE,size=13)
+            feature_list(group,features[i],shared,self.open_dtc)
+            btn=FlatButton(group,cta,fn,color,BG,theme_ui.WHITE if i else theme_ui.WHITE,LINE,size=13)
             btn.pack(side="bottom",fill="x",padx=16,pady=(0,17),ipady=4)
             return btn
         self.fresh=card(0,MINT,"01      /      LOCAL LIBRARY","Fresh ORI",
             "Start from the original in your library.\nPrevious ECU edits are not included.",
             "Verified ORI     ·     1 MiB","Start from ORI",lambda:self.start_tune(r,False))
         if r.readback is None:
-            self.current=card(1,GOLD,"02      /      READBACK","ECU file",
-                "Use a full BIN you saved earlier.\nCompare it with the ORI before tuning.",
-                "No ECU BIN loaded","Open ECU BIN…",self.load)
+            self.current=card(1,GOLD,"02      /      COMPARISON","ECU file or variant",
+                "Open a readback or workshop variant.\nCompare it with the ORI before tuning.",
+                "No comparison file loaded","Open BIN / variant…",self.load)
         else:
             bench=r.report["source"]=="BENCH_TWO_READS"
             diff=r.report["changed_bytes"]
             change="1 byte differs from ORI" if diff==1 else f"{diff:,} bytes differ from ORI" if diff else "Identical to the ORI"
-            self.current=card(1,GOLD,"02      /      "+("TWO READS MATCH" if bench else "IMPORTED FILE"),"ECU file",
-                change+"\n"+("Both reads returned the same data." if bench else "File origin not verified."),
-                "SHA-256     "+r.report["comparison_sha256"][:18]+"…","Use ECU BIN",lambda:self.start_tune(r,True))
+            tag="TWO READS MATCH" if bench else "FILE PROFILE" if variant else "IMPORTED FILE"
+            detail="Both reads returned the same data." if bench else "Features declared by the workshop." if variant else "File origin not verified."
+            title="Speed Density · Direct PW" if "speed_density_direct_pw" in features[1].keys else "Workshop variant"
+            self.current=card(1,GOLD,"02      /      "+tag,title if variant else "ECU file",
+                change+"\n"+detail, "SHA-256     "+r.report["comparison_sha256"][:18]+"…",
+                "Use variant" if variant else "Use ECU BIN",lambda:self.start_tune(r,True))
         row=tk.Frame(frame,bg=BG)
         row.pack(fill="x",padx=23,pady=(13,12))
         if r.read_error:
@@ -269,7 +325,7 @@ class OriWindow:
             else:
                 text="Read incomplete. Use ORI or open an earlier BIN.\n"+r.read_error
         elif r.readback is not None:
-            text="Selected file     /     "+r.read_label+"\nUse Read / Compare to choose another file."
+            text="Selected file     /     "+r.read_label
         else:
             text="Read protected?  You can start from ORI without reading the ECU."
         self.source_note=label(row,text,12,RED if r.read_error else FG,True,wraplength=round(375*float(self.win.tk.call("tk","scaling"))),justify="left")
@@ -279,6 +335,10 @@ class OriWindow:
         if r.readback and r.readback[:f.APPLICATION_START]!=r.reference[:f.APPLICATION_START]:
             note="ECU boot area differs. The ECU file opens for reference only."
         label(row,note,11,MUTED,True).pack(anchor="w",pady=(2,0))
+        if "dtc_off" in shared:
+            label(row,"Select DTC OFF to preview individual codes for ORI and the comparison file.",11,MUTED,True).pack(anchor="w")
+        elif any("speed_density_direct_pw" in item.keys or "dtc_off" in item.keys for item in features):
+            label(row,"Available features describe this file. No ECU settings have been changed.",11,MUTED,True).pack(anchor="w")
         tk.Frame(frame,height=1,bg=LINE).pack(fill="x")
         footer=tk.Frame(frame,bg=BG)
         footer.pack(fill="x",padx=23,pady=14)
@@ -289,8 +349,29 @@ class OriWindow:
         modal(self.win,self.app.root)
         self.win.focus_set()
 
+    def open_tips(self,event=None):
+        if not self.running and not self.pending:
+            from tips_ui import show_child
+            show_child(self,"ori")
+        return "break"
+
+    def open_dtc(self):
+        if self.running or self.pending or self.app.ori is not self.source_owner:return
+        child=getattr(self,"dtc_window",None)
+        if child and child.win.winfo_exists():
+            child.win.lift()
+            return
+        from dtc_ui import DtcPage
+        from dtc_preview import for_review
+        try:
+            sources=for_review(self.source_review)
+            self.dtc_window=DtcPage(self.win,sources)
+        except (ValueError,OSError,RecursionError) as exc:
+            self.source_note.config(text=str(exc),fg=RED)
+
     def start_tune(self,review,use_ecu):
-        if review is not self.app.ori or self.running or self.pending:return
+        if (self.app.ori is not self.source_owner or review is not self.source_review
+                or self.running or self.pending):return
         try:
             workspace=review.tune_workspace(use_ecu)
         except lib.ERRORS as e:
@@ -303,7 +384,7 @@ class OriWindow:
             self.win.grab_set()
             if not replace:return
         self.close()
-        self.app.enter_tuning(workspace)
+        self.app.enter_tuning(workspace,review)
 
     def load(self):
         r=self.app.ori
@@ -429,6 +510,11 @@ class OriWindow:
         self.timer=self.win.after(120,self.tick)
 
     def close(self):
+        if getattr(self,"tips",None):self.tips.close()
+        child=getattr(self,"dtc_window",None)
+        if child and child.win.winfo_exists():
+            child.close()
+            if child.win.winfo_exists():return
         if self.running:
             if self.id_session:
                 self.id_session.stop.set()

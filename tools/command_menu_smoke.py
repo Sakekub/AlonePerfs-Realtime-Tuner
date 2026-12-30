@@ -52,7 +52,7 @@ def click_row(label):
             assert panel.window and panel.active==(panel.rows.index(row) if row[7] else None),(label,panel.name,panel.active)
     pump()
 
-with tempfile.TemporaryDirectory() as d,patch.dict(os.environ,{"LOCALAPPDATA":d}):
+with tempfile.TemporaryDirectory() as d,patch.dict(os.environ,{"LOCALAPPDATA":d}),patch.object(appearance,"program_directory",return_value=Path(d)):
     errors=[]
     root=tk.Tk()
     root.tk.call("tk","scaling",96/72)
@@ -70,20 +70,50 @@ with tempfile.TemporaryDirectory() as d,patch.dict(os.environ,{"LOCALAPPDATA":d}
         assert root._didis_icon and (BRANDING/"DidisTuningSuite.ico").exists()
         app.canvas.focus_force()
         pump()
-        open_tab('Tools')
+        open_tab('ECU')
         panel.highlight(0)
         pump()
-        snap(root,"DidisTools",(818,304))
+        snap(root,"DidisECU",(818,304))
         snap(root,"DidisStudio",(1300,799))
         press("Escape")
         assert panel.window is None and root.grab_current() is None
+        # No installed profile or demo draft is touched by these actions.
+        assert app.tips_btn.winfo_viewable() and root.bind("<F1>")
+        app.tips_btn.invoke()
+        pump()
+        guide=app.programming
+        assert guide.win.winfo_viewable()
+        for index in range(6):
+            guide.go(index)
+            pump()
+        guide.close()
+        pump()
+        app.open_file_profiles()
+        pump()
+        assert app.file_profiles.root.winfo_viewable()
+        app.file_profiles.root.destroy()
+        pump()
+        app.open_dtc()
+        pump()
+        page=app.programming
+        initial=page.model.snapshot()
+        page.tips_btn.invoke()
+        pump()
+        assert page.tips.tip.key=="dtc"
+        page.tips.toggle(1)
+        assert page.model.snapshot()==initial and not page.model.dirty
+        page.tips.close()
+        page.close()
+        pump()
+        assert not app.programming and not root.grab_current()
+        print("PASS public Tips, workshop profiles, isolated DTC preview and focus restoration")
         open_tab("Settings")
         click_row("Layout")
         assert panel.layout
         press("Left")
         assert not panel.layout
         press("Left")
-        assert panel.name=="Tools"
+        assert panel.name=="Datalog"
         press("Escape")
         open_tab("Edit")
         click_row("Map tools")
@@ -91,7 +121,7 @@ with tempfile.TemporaryDirectory() as d,patch.dict(os.environ,{"LOCALAPPDATA":d}
         assert app.editbar.winfo_ismapped(),(app.editbar.winfo_geometry(),app.canvasbox.winfo_geometry())
         app.toggle_map_tools()
         open_tab("File")
-        click_row("Save BIN")
+        click_row("Save BIN copy…")
         assert panel.name=="File"
         panel.canvas.event_generate("<ButtonPress-1>",x=-20,y=20)
         pump()

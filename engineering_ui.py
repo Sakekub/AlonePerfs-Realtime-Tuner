@@ -1,4 +1,5 @@
 """Native embedded engineering workbench for DidisTuningSuite, entirely offline."""
+import studio_colors as theme_ui
 from font_style import font_spec, table_spec
 from build_info import PRODUCT_NAME
 import csv, math, sys, tkinter as tk
@@ -16,12 +17,12 @@ class EngineeringStudio:
         self.base=None;self.external=None;self.result=None;self.demo=False;self.suggestions=False
         self.vault_root=Path(vault_root) if vault_root else appearance.user_data_dir()/"workshop"
         self.root=d.frame(app.body,d.BG);self.root.place(relx=0,rely=0,relwidth=1,relheight=1);self.root.lift()
-        mast=tk.Frame(self.root,bg="#152a32");mast.pack(fill="x")
-        left=tk.Frame(mast,bg="#152a32");left.pack(side="left",padx=18,pady=10)
-        d.label(left,"ENGINEERING STUDIO",17,"#f2f8fa","#152a32").pack(anchor="w")
-        d.label(left,PRODUCT_NAME+"   /   TRACK WORKBENCH",9,"#9fb9c4","#152a32").pack(anchor="w",pady=(3,0))
+        mast=tk.Frame(self.root,bg=theme_ui.PANEL);mast.pack(fill="x")
+        left=tk.Frame(mast,bg=theme_ui.PANEL);left.pack(side="left",padx=18,pady=10)
+        d.label(left,"ENGINEERING STUDIO",17,theme_ui.WHITE,theme_ui.PANEL).pack(anchor="w")
+        d.label(left,PRODUCT_NAME+"   /   TRACK WORKBENCH",9,theme_ui.MUTED,theme_ui.PANEL).pack(anchor="w",pady=(3,0))
         d.button(mast,"‹  Back to tune",self.close).pack(side="right",padx=14)
-        d.label(mast,"OFFLINE ANALYSIS  ·  ECU WRITE LOCKED",9,"#ffbaa7","#152a32").pack(side="right",padx=10)
+        d.label(mast,"OFFLINE ANALYSIS  ·  ECU WRITE LOCKED",9,theme_ui.PALE,theme_ui.PANEL).pack(side="right",padx=10)
         tabs=d.frame(self.root,d.BG);tabs.pack(fill="x",padx=12,pady=(8,6));self.tab_buttons={}
         for k in self.PAGES:
             b=d.button(tabs,k,lambda k=k:self.show(k));b.pack(side="left",padx=3);self.tab_buttons[k]=b

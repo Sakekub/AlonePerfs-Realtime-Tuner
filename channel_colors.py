@@ -1,4 +1,5 @@
 """Edit per-channel display colors without changing the recorded data or the ECU."""
+import studio_colors as theme_ui
 import math
 import re
 import tkinter as tk
@@ -10,7 +11,7 @@ from font_style import font_spec, table_spec
 from log_model import CHANNELS, pixel_runs
 from modern_ui import FlatButton, rounded
 
-SWATCHES=("#ffffff","#ffcc82","#ff9557","#ff6471","#ff80ce","#c29bff",
+SWATCHES=(theme_ui.WHITE,theme_ui.BLUE,"#ff9557","#ff6471","#ff80ce","#c29bff",
           "#93a6ff","#54bcff","#5be1fb","#42e6c2","#91e77c","#ebf275")
 
 
@@ -54,7 +55,7 @@ class ChannelColors(Designer):
         self.code.pack(side="right",ipady=6,padx=(10,0))
         self.label(tools,"HEX",10,self.muted).pack(side="right",padx=(13,0))
         self.code.bind("<Return>",lambda e:self.apply())
-        self.preview=tk.Canvas(self.win,bg="#080d12",highlightthickness=0,height=round(119*self.s))
+        self.preview=tk.Canvas(self.win,bg=theme_ui.BLACK,highlightthickness=0,height=round(119*self.s))
         self.preview.pack(fill="both",expand=True,padx=18,pady=(14,9))
         self.preview.bind("<Configure>",lambda e:self.draw())
         foot=row()
@@ -76,8 +77,8 @@ class ChannelColors(Designer):
         buttons=row()
         for name,fn,side in (("Reset all to white",self.reset,"left"),("Apply & save",self.apply,"right"),("Cancel",self.win.destroy,"right")):
             primary=name=="Apply & save"
-            b=FlatButton(buttons,name,fn,"#e9ca91" if primary else self.card,
-                         "#131820" if primary else self.fg,"#f7dca8" if primary else self.line,
+            b=FlatButton(buttons,name,fn,theme_ui.PRIMARY if primary else self.card,
+                         theme_ui.WHITE if primary else self.fg,theme_ui.HOVER if primary else self.line,
                          self.muted,size=12)
             b.pack(side=side,pady=(13,15),padx=(0,7) if name=="Cancel" else 0,ipadx=6,ipady=3)
         self.hex.trace_add("write",self.change)
@@ -155,7 +156,7 @@ class ChannelColors(Designer):
         top,bottom=h*.33,h*.81
         for i in range(3):
             y=top+(bottom-top)*i/2
-            c.create_line(left,y,right,y,fill="#273341")
+            c.create_line(left,y,right,y,fill=theme_ui.EDGE)
         nums=[a if isinstance(a,(float,int)) and math.isfinite(a) else None for a in values]
         good=[a for a in nums if a is not None]
         if len(good)>1:

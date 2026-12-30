@@ -1,4 +1,5 @@
 """Native visual workspace editor: drag/resize each panel on a snapping grid."""
+import studio_colors as theme_ui
 from font_style import font_spec
 import tkinter as tk
 from tkinter import ttk, messagebox, simpledialog
@@ -74,7 +75,7 @@ class WorkspaceEditor:
                 elif k=="graph":
                     import math
                     for i in range(4):c.create_line(a,b+(v-b)*i/3,u,b+(v-b)*i/3,fill=self.line)
-                    for i,color in enumerate(("#d08b24","#008e9d","#9165d3")):
+                    for i,color in enumerate(theme_ui.PLOT[:3]):
                         p=[]
                         for j in range(31):p.extend((a+(u-a)*j/30,b+(v-b)*(.5+.19*math.sin(j*.13+i))))
                         c.create_line(*p,fill=color,width=2)

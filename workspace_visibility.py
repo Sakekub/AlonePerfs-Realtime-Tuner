@@ -127,7 +127,7 @@ class WorkspaceVisibility:
         count=len(self.shown)-len(hidden)
         self.count.config(text=f"{count} / {len(self.shown)}  VISIBLE")
         self.all_btn.config(state="normal" if hidden else "disabled")
-        msg="Hidden layouts stay saved. Open Workspaces to show them again."
+        msg="Hidden layouts stay saved. Open Workspace tabs to show them again."
         ready=count>0
         if not ready:msg="Keep at least one workspace visible."
         elif self.app.prefs["active_page"] in hidden:

@@ -1,5 +1,7 @@
 """Desktop preferences, no credentials or firmware stored here."""
 import json, os, re, sys, tempfile
+from collections import namedtuple
+import studio_colors as theme_ui
 import workspace_layout
 import display_config
 from timeplot import normalize_layouts
@@ -8,14 +10,23 @@ from font_style import SPORT
 from can_parameters import profile_list
 from build_info import DRAFT
 from pathlib import Path
-DEFAULT = {"plot_signals":["rpm","map","tps"],"log_layouts":{},"log_layout":"Auto","channel_colors":{},"family_explorer_collapsed":False,"hidden_workspaces":[],"show_workspace_button":True,"graph_splits":{},"theme":"Track Black","accent":"#187db5","font":9,"face":SPORT,"heatmap":"Spectrum","sidebar":True,"telemetry":True,"plot":True,"plot_position":"Bottom","sidebar_width":208,"telemetry_width":300,"cell_font":11,"modern_chrome":True,"trace_color":"#F7FF36","trace_delay_ms":0,"trace_hold_ms":650,"trace_enabled":True,"workspace":None,"custom_workspace":None,"explorer_collapsed":False,"workspace_profiles":{},"telemetry_signals":["rpm","map","tps","ign","stft","ect","ltft","maf","iat","load","speed","loop"],"auto_update":True,"auto_install":False,"layout_revision":2,"runtime_style":"Hybrid","density":"Compact FHD","runtime_collapsed":False,"datalog_collapsed":False,"active_page":"Tuning","plot_fps":60,"plot_window_s":10,"cell_zoom":100,"graph_mode":"Auto","family_view":"Stack","graph_groups":display_config.DEFAULT_GROUPS,"runtime_tabs":display_config.DEFAULT_TABS,"runtime_tab":0,"engine_ref_auto":False,"honda_profiles":[]}
+DEFAULT = {"plot_signals":["rpm","map","tps"],"log_layouts":{},"log_layout":"Auto","channel_colors":{},"family_explorer_collapsed":False,"hidden_workspaces":[],"show_workspace_button":True,"graph_splits":{},"theme":"Track Black","accent":theme_ui.PRIMARY,"map_accent":"#187db5","font":9,"face":SPORT,"heatmap":"Spectrum","sidebar":True,"telemetry":True,"plot":True,"plot_position":"Bottom","sidebar_width":208,"telemetry_width":300,"cell_font":11,"modern_chrome":True,"trace_color":"#F7FF36","trace_delay_ms":0,"trace_hold_ms":650,"trace_enabled":True,"workspace":None,"custom_workspace":None,"explorer_collapsed":False,"workspace_profiles":{},"telemetry_signals":["rpm","map","tps","ign","stft","ect","ltft","maf","iat","load","speed","loop"],"auto_update":True,"auto_install":False,"layout_revision":2,"runtime_style":"Hybrid","density":"Compact FHD","runtime_collapsed":False,"datalog_collapsed":False,"active_page":"Tuning","plot_fps":60,"plot_window_s":10,"cell_zoom":100,"graph_mode":"Auto","family_view":"Stack","graph_groups":display_config.DEFAULT_GROUPS,"runtime_tabs":display_config.DEFAULT_TABS,"runtime_tab":0,"engine_ref_auto":False,"honda_profiles":[]}
+MAP_TRACK_BLACK=("#000000","#0c1117","#17222d","#273341","#edf5fd","#9fb1c4","#187db5","#43e1c0","#ff9985")
 PALETTES={
- "Track Black":("#000000","#0c1117","#17222d","#273341","#edf5fd","#9fb1c4","#187db5","#43e1c0","#ff9985"),
+ "Track Black":theme_ui.TRACK_BLACK,
  "Track Hybrid":("#0b1119","#141e29","#202f3d","#304354","#f2f6fa","#a0b3c3","#187db5","#54dab4","#ffa38f"),
  "Light":("#e9eef5","#ffffff","#f3f6fa","#d7e0ec","#14263c","#596c82","#1676d2","#087c69","#b23c32"),
  "Soft Gray":("#dce1e7","#f2f4f7","#e3e8ee","#c4cdd8","#253347","#566478","#1676d2","#168173","#b23c32"),
  "Dark":("#101720","#1b2634","#233244","#3a4b60","#edf4fb","#a1b2c6","#f5ab57","#5bd1bf","#ff967f"),
 }
+
+# Map colors do not follow the new dashboard. Both the table and the surface
+# keep their original backgrounds, axes, trace, mesh, and selection colors.
+MapPalette = namedtuple("MapPalette","bg panel card line fg muted accent readout error")
+
+def map_palette(cfg):
+    base=MAP_TRACK_BLACK if cfg["theme"]=="Track Black" else PALETTES[cfg["theme"]]
+    return MapPalette(*base)._replace(accent=cfg.get("map_accent",cfg["accent"]))
 
 def program_directory():
     # A bundled module can live in _internal or a temporary extraction folder.
@@ -50,8 +61,14 @@ def normalize(data):
     # Migrate the retired tile formats without changing saved channel choices.
     old_style={"Digital":"Parameter List","Compact":"Parameter List","Bar":"Hybrid"}
     if data.get("runtime_style") in old_style:out["runtime_style"]=old_style[data["runtime_style"]]
-    for k in ("accent","trace_color"):
+    for k in ("accent","trace_color","map_accent"):
         if isinstance(data.get(k),str) and re.fullmatch(r"#[0-9a-fA-F]{6}",data[k]):out[k]=data[k]
+    # Previous versions stored one accent for both the controls and the map.
+    # Preserve that value on the map, including user-defined colors.
+    if "map_accent" not in data and isinstance(data.get("accent"),str) and re.fullmatch(r"#[0-9a-fA-F]{6}",data["accent"]):
+        out["map_accent"]=out["accent"]
+        if out["theme"]=="Track Black" and out["accent"].lower() in ("#187db5","#1369bf"):
+            out["accent"]=theme_ui.PRIMARY
     for k,lo,hi in [("font",9,13),("cell_font",7,13),("sidebar_width",170,360),("telemetry_width",220,380),("trace_delay_ms",0,2000),("trace_hold_ms",100,5000)]:
         if type(data.get(k)) is int:out[k]=max(lo,min(hi,data[k]))
     if "density" not in data:
@@ -107,7 +124,7 @@ def normalize(data):
 
 def track_studio():
     """First-run layout for the simulator. Existing profiles load independently."""
-    prefs={**DEFAULT,"font":10,"cell_font":12,"accent":"#1369bf",
+    prefs={**DEFAULT,"font":10,"cell_font":12,"map_accent":"#1369bf",
            "telemetry_signals":["rpm","map","tps","ign","ect","iat","stft","loop"],
            "family_explorer_collapsed":True,"family_view":"Stack",
            "graph_mode":"Groups","graph_groups":[

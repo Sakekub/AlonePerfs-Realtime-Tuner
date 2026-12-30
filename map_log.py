@@ -1,4 +1,5 @@
 """Time-linked calibration views. The trace is independent of the edit selection."""
+import studio_colors as theme_ui
 from pathlib import Path
 import json
 import time
@@ -14,6 +15,8 @@ from modern_ui import FlatButton
 from timeplot import padded
 from tuning_channels import SOURCES,channel_key
 
+# Linked map panels use the studio theme independently of recorded Logging.
+MAP_LOG_COLORS={"map": theme_ui.PLOT[1], "afr": theme_ui.PLOT[1]}
 CHANNEL_SETS={"Fuel Log":("rpm","map","lambda","afr"),"Ignition Log":("rpm","map","ign")}
 LABELS={"rpm":"RPM","map":"MAP","ign":"IGNITION","lambda":"LAMBDA","afr":"AFR"}
 ALTERNATES={k:SOURCES[k] for k in ("lambda","afr")}
@@ -261,7 +264,7 @@ class MapLog(tk.Frame):
     def color(self,k):
         field=channel_key(self.data.columns,k) or k
         colors=self.app.prefs["channel_colors"]
-        return colors.get(field) or colors.get(k) or CHANNELS[k].color
+        return colors.get(field) or colors.get(k) or MAP_LOG_COLORS.get(k,theme_ui.WHITE)
 
     def color_menu(self,e):
         if self.page and self.rect:
@@ -284,22 +287,22 @@ class MapLog(tk.Frame):
         if self.signature!=signature:
             c.delete("all")
             self.signature=signature;self.items={};self.pool={};self.ticks=[]
-            c.create_rectangle(0,0,left,h-20,outline="",fill="#0b1117")
+            c.create_rectangle(0,0,left,h-20,outline="",fill=theme_ui.PANEL)
             for j in range(11):
                 x=left+(right-left)*j/10
-                c.create_line(x,0,x,h-20,fill="#24303b")
-                self.ticks.append(c.create_text(x,h-10,anchor="w" if not j else "e" if j==10 else "center",font=table_spec(9),fill="#a4b4c6"))
+                c.create_line(x,0,x,h-20,fill=theme_ui.EDGE)
+                self.ticks.append(c.create_text(x,h-10,anchor="w" if not j else "e" if j==10 else "center",font=table_spec(9),fill=theme_ui.MUTED))
             for j,k in enumerate(keys):
                 y=j*self.lane;mid=y+self.lane/2
-                c.create_line(0,y,right,y,fill="#2a3644")
-                c.create_line(left,mid,right,mid,fill="#18232d",dash=(2,5))
-                c.create_text(11,mid,text=LABELS[k],anchor="w",font=font_spec(max(8,min(11,int(self.lane*.24)))),fill="#bac9d8")
+                c.create_line(0,y,right,y,fill=theme_ui.EDGE)
+                c.create_line(left,mid,right,mid,fill=theme_ui.CARD,dash=(2,5))
+                c.create_text(11,mid,text=LABELS[k],anchor="w",font=font_spec(max(8,min(11,int(self.lane*.24)))),fill=theme_ui.MUTED)
                 value=c.create_text(left-10,mid,anchor="e",font=font_spec(max(9,min(22,int(self.lane*.42),int(left/8)))),fill=colors[j])
                 self.items[k]=value
                 self.pool[k]=[]
-            c.create_line(0,h-20,right,h-20,fill="#2a3644")
+            c.create_line(0,h-20,right,h-20,fill=theme_ui.EDGE)
             self.line=c.create_line(0,0,0,h-20,fill=self.trace_color,width=1)
-            self.dots={k:c.create_oval(0,0,0,0,fill=self.color(k),outline="#030810",width=2) for k in keys}
+            self.dots={k:c.create_oval(0,0,0,0,fill=self.color(k),outline=theme_ui.BLACK,width=2) for k in keys}
         self.scales={}
         for j,item in enumerate(self.ticks):
             c.itemconfigure(item,text=clock(self.start+(self.end-self.start)*j/10)[:-2])

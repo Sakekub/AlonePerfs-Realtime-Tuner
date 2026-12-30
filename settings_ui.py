@@ -1,5 +1,6 @@
 """DidisTuningSuite native Settings: tab navigation, staged controls, workspace preview."""
 import math
+import studio_colors as theme_ui
 import tkinter as tk
 from tkinter import colorchooser,messagebox
 import appearance,settings_model
@@ -189,7 +190,7 @@ class SettingsWindow:
             if c:val.set(c)
         b=self.btn(box,val.get().upper(),pick);b.pack(side="right")
         chip=tk.Label(box,bg=val.get(),width=3,relief="flat");chip.pack(side="right",ipady=8,padx=7);chip.bind("<Button-1>",lambda e:pick())
-        palette=("#187db5","#275bec","#0b8878","#bd5e23","#a14165","#7056b9") if key=="accent" else ("#F7FF36","#7bffee","#ffa24d","#ff598c","#85b6ff","#ffffff")
+        palette=(theme_ui.PRIMARY,"#187db5","#0b8878","#bd5e23","#a14165","#7056b9") if key=="accent" else ("#F7FF36","#7bffee","#ffa24d","#ff598c","#85b6ff","#ffffff")
         swatches=[]
         for tone in palette:
             sw=tk.Canvas(box,width=27,height=28,bg=self.panel,cursor="hand2",bd=0,highlightthickness=0,takefocus=True)
@@ -291,7 +292,7 @@ class SettingsWindow:
             x=6+cw*col;y=41+ch*row
             tone=colors[2+col-row]
             c.create_rectangle(x,y,x+cw,y+ch,fill=tone,outline=bg)
-            if i==4:c.create_rectangle(x+1,y+1,x+cw-1,y+ch-1,outline=p["accent"],width=3)
+            if i==4:c.create_rectangle(x+1,y+1,x+cw-1,y+ch-1,outline=p["map_accent"],width=3)
             c.create_text(x+cw/2,y+ch/2,text=f"{27.5+col*1.6-row*1.2:.1f}",font=table_spec(p["cell_font"]),fill="#12212c",tags="sample_cell")
         self.waves(c,8,49+3*ch,w-16,186-(49+3*ch),line)
     def draw_preview(self):
@@ -318,7 +319,7 @@ class SettingsWindow:
                     a,b=9+j*cw,33+i*ch
                     tone=HEATMAPS[p["heatmap"]][round(4*(j+rows-1-i)/(count+rows-2))]
                     c.create_rectangle(a,b,a+cw,b+ch,fill=tone,outline=bg)
-                    if (i,j)==(rows//2,count//2):c.create_rectangle(a+1,b+1,a+cw-1,b+ch-1,outline=p["accent"],width=3)
+                    if (i,j)==(rows//2,count//2):c.create_rectangle(a+1,b+1,a+cw-1,b+ch-1,outline=p["map_accent"],width=3)
                     c.create_text(a+cw/2,b+ch/2,text=f"{26.8+j*.8-i*1.5:.1f}",font=table_spec(p["cell_font"]),fill="#152028",tags="sample_cell")
             return
         if self.page=="Map trace":
@@ -376,7 +377,7 @@ class SettingsWindow:
     def waves(self,c,x,y,w,h,line):
         if w<12 or h<12:return
         for i in range(3):c.create_line(x,y+h*i/3,x+w,y+h*i/3,fill=line)
-        for i,color in enumerate(("#f6b14e","#38d1cd","#af92ff")):
+        for i,color in enumerate(theme_ui.PLOT[:3]):
             pts=[]
             for k in range(65):pts.extend((x+k*w/64,y+h*(.20+i*.27+.085*math.sin(k*.22+i))))
             c.create_line(*pts,fill=color,width=1)

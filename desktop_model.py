@@ -90,12 +90,14 @@ class Workspace:
     def empty(self):
         return self.raw is None and not self.maps
     def close_bin(self):
+        self.layout_sha=None;self.matching_boot=False
         self.raw=self.sha=self.demo_profile=self.tune_source=None
         self.maps=[];self.undo=[];self.saved_edits=[]
         self.index=0;self.sel=(0,0,0,0)
         self.name="No BIN open";self.table_status=""
     def demo(self,profile="Stock Honda"):
         if profile!="Stock Honda" and profile not in SD_DEMOS:raise ValueError("Unknown demo profile")
+        self.layout_sha=None;self.matching_boot=False
         self.raw=None;self.maps=sd_demo_maps(profile) if profile in SD_DEMOS else demo_maps()
         self.name="Demo · Honda CAN" if profile=="Stock Honda" else "Demo · "+profile;self.sha=None;self.index=0 if profile in SD_DEMOS else 2;self.undo=[];self.sel=(0,0,0,0)
         self.tune_source=None;self.saved_edits=[]
@@ -133,6 +135,7 @@ class Workspace:
                     continue
                 cells=[round(128/x,3) if x else None for x in raw[offset:offset+200]]
                 maps.append(mk("lambda"+str(i+1),"Lambda target "+str(i+1),offset,"8-bit",3,"λ (candidate)",cells))
+        self.layout_sha=profile;self.matching_boot=matching_boot
         self.tune_source=source
         self.saved_edits=[]
         self.table_status="No table definitions for this calibration" if matching_boot else "Boot area differs from ORI. Table layout not confirmed."

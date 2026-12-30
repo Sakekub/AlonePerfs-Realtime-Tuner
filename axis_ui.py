@@ -1,4 +1,5 @@
 """Native, point-based axis workbench. Edits remain local until explicitly applied."""
+import studio_colors as theme_ui
 import math
 import json
 from pathlib import Path
@@ -41,10 +42,10 @@ class AxisWindow(tk.Toplevel):
         self.light=app.prefs["theme"] in ("Light","Soft Gray")
         self.bg,self.panel,self.card,self.line,self.fg,self.muted,_,self.mint,self.red=PALETTES[app.prefs["theme"]]
         if not self.light:
-            self.bg,self.panel,self.card,self.line="#090e15","#101822","#1a2533","#283649"
-            self.muted="#94a9c1"
-        self.blue="#0a6ac9" if self.light else "#53b4ff"
-        self.brand="#1476da"
+            self.bg,self.panel,self.card,self.line=theme_ui.BLACK,theme_ui.PANEL,theme_ui.CARD,theme_ui.EDGE
+            self.muted=theme_ui.MUTED
+        self.blue="#0a6ac9" if self.light else theme_ui.BLUE
+        self.brand=theme_ui.PRIMARY
         self.configure(bg=self.bg,highlightthickness=1,highlightbackground=self.line)
         self.dpi=self.winfo_fpixels("1p")/(96/72)
         sw,sh=self.winfo_screenwidth(),self.winfo_screenheight()
@@ -82,7 +83,7 @@ class AxisWindow(tk.Toplevel):
 
     def button(self,parent,label,command,primary=False):
         b=FlatButton(parent,label,command,self.brand if primary else self.card,
-                     "#ffffff" if primary else self.fg,"#2589ef" if primary else self.line,
+                     "#ffffff" if primary else self.fg,theme_ui.HOVER if primary else self.line,
                      self.muted,size=self.pt(12),primary=primary)
         b.configure(height=self.px(37))
         return b

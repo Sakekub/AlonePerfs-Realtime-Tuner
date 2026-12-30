@@ -1,4 +1,5 @@
 """Native reprogramming evidence workflow. No actual erase, write or recovery."""
+import studio_colors as theme_ui
 from font_style import font_spec
 import tkinter as tk
 from tkinter import filedialog,messagebox,ttk
@@ -32,9 +33,9 @@ class ProgrammingWindow:
         self.backup=None;self.backup_provenance=None;self.saved=False;self.last=None;self.evidence=None;self.external=None;self.rehearsal=None;self.hardware_fault=getattr(app,"programming_hardware_fault",False)
         self.win=tk.Toplevel(app.root);self.win.title("DidisTuningSuite · ECU Reprogramming");self.win.geometry("1120x790");self.win.minsize(1000,720)
         self.win.configure(bg=d.BG);self.win.transient(app.root);self.win.grab_set();self.win.protocol("WM_DELETE_WINDOW",self.close)
-        mast=tk.Frame(self.win,bg="#152a32");mast.pack(fill="x")
-        d.label(mast,"ECU REPROGRAMMING",17,"#f2f8fa","#152a32").pack(side="left",padx=18,pady=13)
-        d.label(mast,"OPENPORT 2.0  /  FLASH WRITE LOCKED",10,"#ffbaa7","#152a32").pack(side="right",padx=16)
+        mast=tk.Frame(self.win,bg=theme_ui.PANEL);mast.pack(fill="x")
+        d.label(mast,"ECU REPROGRAMMING",17,theme_ui.WHITE,theme_ui.PANEL).pack(side="left",padx=18,pady=13)
+        d.label(mast,"OPENPORT 2.0  /  FLASH WRITE LOCKED",10,theme_ui.PALE,theme_ui.PANEL).pack(side="right",padx=16)
         self.state_label=d.label(self.win,"Select exact original RNA Y330 / RB7 Z530",10,d.MUTED,d.BG);self.state_label.pack(anchor="w",padx=18,pady=8)
         grid=d.frame(self.win,d.BG);grid.pack(fill="x",padx=14,pady=(0,7));self.buttons={}
         actions=[("ref","Open stock BIN",self.reference),("target","Open candidate BIN",self.candidate),("sum","Verify SUM8",self.verify),("fix","Save SUM8 draft",self.fix),

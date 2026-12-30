@@ -1,4 +1,5 @@
 """Native startup screen. No hardware sessions or network operations."""
+import studio_colors as theme_ui
 from math import sin, exp, pi
 import tkinter as tk
 from time import monotonic
@@ -6,10 +7,10 @@ from build_info import PRODUCT_NAME, VERSION, BUILD
 from app_brand import mark,set_icon
 from font_style import SPORT, register_private_fonts
 
-INK="#080e15"
-ICE="#ebf5ff"
-MINT="#48e5cc"
-SOFT="#98b1c8"
+INK=theme_ui.BLACK
+ICE=theme_ui.WHITE
+MINT=theme_ui.BLUE
+SOFT=theme_ui.MUTED
 
 def mix(a,b,t):
     t=min(1.,max(t,0.))
@@ -32,13 +33,13 @@ def draw_mesh(c):
             nodes=[xy(a,b),xy(a+1,b),xy(a+1,b+1),xy(a,b+1)]
             z=sum(item[2] for item in nodes)/4
             t=(a/30)*.80+b/16*.12
-            tone=mix("#307dec","#49f3cc",z+.15)
+            tone=mix(theme_ui.PRIMARY,theme_ui.PALE,z+.15)
             line=mix(INK,tone,(t**1.8)*1.6)
             face=mix(INK,line,.22)
             c.create_polygon([q for p in nodes for q in p[:2]],fill=face,outline=line,width=1)
     pts=[]
     for i in range(8,31):pts.extend(xy(i,9)[:2])
-    c.create_line(pts,fill="#65f8df",width=2)
+    c.create_line(pts,fill=theme_ui.WHITE,width=2)
     x,y,_=xy(19,9)
     for r,col in ((8,INK),(6,MINT),(4,ICE)):
         c.create_oval(x-r,y-r,x+r,y+r,outline=MINT,fill=col if r!=6 else INK)
@@ -59,7 +60,7 @@ class Splash:
         c.pack(fill="both",expand=True)
         draw_mesh(c)
         c.create_rectangle(0,282,w,h,fill=INK,outline="")
-        c.create_rectangle(0,0,w-1,h-1,outline="#293d51")
+        c.create_rectangle(0,0,w-1,h-1,outline=theme_ui.EDGE)
         self.mark=mark(c,96)
         c.create_image(33,9,image=self.mark,anchor="nw")
         def title(x,y,value,size,color=ICE,anchor="w",weight="bold italic"):
@@ -69,7 +70,7 @@ class Splash:
         title(38,241,"DESKTOP    /    v"+VERSION+(f"    ·    BUILD {BUILD}" if BUILD else ""),15,MINT)
         self.message=title(38,303,"Loading workspace",18)
         self.counter=title(722,303,"",17,SOFT,"e")
-        c.create_rectangle(38,330,722,335,fill="#1e3141",outline="")
+        c.create_rectangle(38,330,722,335,fill=theme_ui.EDGE,outline="")
         self.bar=c.create_rectangle(38,330,38,335,fill=MINT,outline="")
         self.steps=[]
         self.skipped=False

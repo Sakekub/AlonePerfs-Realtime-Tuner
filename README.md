@@ -1,4 +1,17 @@
-# DidisTuningSuite 0.7.14
+# DidisTuningSuite 0.7.15
+
+Windows x86 public test release. This update keeps the existing startup and in-app update process. The Thai Tips guide and DTC preview use local examples. No activation server is required by this public build.
+
+File groups map, edit audit and axis exports. ECU groups ORI comparison, firmware and RAM Bench. Engineering Studio is under Datalog. The toolbar lists secondary layouts under Workspaces.
+
+
+## Tips
+
+Click **Tips F1** on the top bar or press **F1**. From the DTC OFF editor or ORI comparison, F1 opens the corresponding topic. The Thai guide shows the original app portrait and an interactive example below each explanation. The sample controls never change a tuning file, real log playback, DTC draft, ECU state or preferences.
+
+- Pick a tab or use Page Up and Page Down. Tab and Shift+Tab move keyboard focus. Enter or Space activates the selected control. Escape returns to the previous window.
+- Practice independent DTC switches and right-click actions, select a sample ORI or SD source, select all demo cells with Ctrl+A, rotate a sample surface and use arrow keys, freeze a sample graph with P and step with Left or Right, and compare three Runtime display styles.
+- Closing the guide discards all example choices. It uses local resources and does not request additional access. The update uses the same startup as 0.7.14.
 
 ## Settings
 
@@ -58,9 +71,32 @@ Open Logging and use Open CSV or Import ZIP for compatible CSV recordings. To re
 
 ## Choose tuning source
 
-An exact match on F3 or Read Software ID automatically prompts for an explicit source. Cancel preserves the current workspace. **Start from ORI** uses the verified local reference. **Open ECU BIN** compares an independently supplied image and shows differences before **Use ECU BIN** opens it. Read / Compare returns to the separate comparison and isolated bench workflow. No automatic full read or fallback. A failed read discards any stale result. A refusal never triggers another read strategy.
+An exact match on F3 or Read Software ID automatically prompts for an explicit source. Cancel preserves the current workspace. **Start from ORI** uses the verified local reference. **Open BIN / variant** compares an independently supplied image and shows differences before **Use ECU BIN** opens it. Read / Compare returns to the separate comparison and isolated bench workflow. No automatic full read or fallback. A failed read discards any stale result. A refusal never triggers another read strategy.
 
 The Tuning workspace uses the selected bytes, labels their provenance and keeps the base file immutable. Only Y330 and Y730 have provisional Ignition A/B and Lambda 1–6 table offsets. They open as indexed raw values. Unmapped profiles or different boot areas open without editable tables. Ctrl+S saves a local .dts.json change list, independent of logging and unable to program the ECU. Open the same source first to restore from File → Open tuning draft. Validate the layout independently for modified firmware.
+
+## File features
+
+Choose tuning source displays the supported items for each file. The strip above the map follows the selected source. A blank workspace hides it. DEMO refers to simulation maps. BASE LAYOUT means the editor is using the reference layout of a comparison BIN. Provisional offsets and raw indexes still require validation.
+
+Lambda and Ignition follow the table definitions. Speed Density means Direct PW. Speed Density is declared separately for the exact BIN by SHA-256. DTC OFF availability is a shared workshop setting for the verified original and registered variants with the same calibration ID, reference digest and boot area. The two columns put shared features first. The labels describe supported features. They cannot confirm what is running on an ECU, add map offsets, change injector control, disable fault codes, grant write access or authorize flashing.
+
+1. Import the exact original into ORI / Compare first. Import a stock ZIP or a single supported original BIN.
+2. For a known workshop version, open **ECU → File profiles**. Select the full BIN. Set only confirmed options to Available and save. The per-file profile is stored in Settings/ORI_Profiles under the application directory. DTC OFF uses a shared record in its DTC subfolder. Setting Available or Not listed for DTC OFF updates the whole matching group. The editor reuses the shared setting when registering a new variant. Reopen the source after a change. Older v1 profiles with a positive DTC declaration supply a default for that calibration until an explicit shared setting is saved.
+3. Use Import ORI with a single profiled BIN to keep a separate Modified BIN in the workshop archive. Select it with Variants when the same calibration is matched. F3 continues to select the original. Choosing an archived variant preserves the current readback.
+4. Open BIN / variant compares a single file without archiving it. File → Open BIN also recognizes registered versions when their original has already been imported. A changed file needs its own profile. A different boot area suppresses features and cannot be stored as a matched variant.
+
+This build supplies no customer firmware or real Direct PW / DTC OFF declarations. The sample comparison uses synthetic bytes to demonstrate the interface. The default Y330 simulation is a separate Direct PW example.
+
+## DTC OFF preview
+
+Open **ECU → DTC OFF** in simulation or choose **DTC OFF AVAILABLE** in the source picker or tuning strip. An original and a registered SD comparison use the same code catalogue. The ORI and SD switches stay independent. Without a matching second file, only the ORI column appears. Other registered variants are labeled BIN.
+
+The 27 sample codes illustrate the interface. ON and OFF describe draft selections only. There is no status read from the BIN or ECU. This page never patches a file, clears a diagnostic code or writes to a vehicle.
+
+- Click a switch to change one code for one file. Right-click a row to change the same code for both files. **OFF only** shows the union of selected codes. The two counters count each file separately.
+- **Ctrl+F** searches by code, description or group. Enter a new five-character code and press **Enter** to add a custom preview entry. Use arrows to move and **Space** to toggle.
+- **Undo** reverses a change. **Reset** clears selections for the columns shown. **Ctrl+S** saves a private JSON draft in Settings/DTC_Preview under the app folder. Simulation and file-backed drafts are separate. Drafts share an original reference hash and store selections by exact file hash. Switching between different versions retains the original selections and keeps each variant independent.
 
 ## ORI / Compare
 
@@ -68,7 +104,7 @@ In **ECU → ORI / Compare**, import the private ORI ZIP or a single original BI
 
 **Read Software ID** runs a one-shot identity check on the selected transport and releases the adapter. On Auto scan it first selects a single stable RPM responder. For a known physical address, select it on the main toolbar before opening the panel to check identity without polling live PIDs. **F3** checks the same identity sources before logging. Both use the advertised OBD CALID and request the UDS application Software ID (F181) on physical routes. Functional 7DF uses CALID alone. Complete ASCII Honda program numbers are accepted with or without the two separators. Conflicting or ambiguous IDs block automatic matches. **Save ID JSON** exports identity evidence without a ROM dump. Support for these requests on individual ECUs requires hardware testing.
 
-**Open readback BIN** compares an external full file against RNA Y330, Y710, Y730, Y750, Y820, Y830, Y840 or RB7 Z530. The comparison shows changes across 64 file ranges and exports JSON. Imported BINs are labeled separately. **Read ECU ×2** is the existing experimental isolated-bench reader for Y330 and Z530 only. Stop logging and disconnect first. This opens an independent 11-bit session, checks identity again and stops on refusal, failed checks, cancellation or inconsistent passes. A successful read saves a separate timestamped BIN and JSON in the local workshop/Readbacks folder. No ROM ships in the public app.
+**Open BIN / variant** compares an external full file against RNA Y330, Y710, Y730, Y750, Y820, Y830, Y840 or RB7 Z530. The comparison shows changes across 64 file ranges and exports JSON. Imported BINs are labeled separately. **Read ECU ×2** is the existing experimental isolated-bench reader for Y330 and Z530 only. Stop logging and disconnect first. This opens an independent 11-bit session, checks identity again and stops on refusal, failed checks, cancellation or inconsistent passes. A successful read saves a separate timestamped BIN and JSON in the local workshop/Readbacks folder. No ROM ships in the public app.
 
 ## Honda Auto Scan
 
@@ -90,7 +126,7 @@ The workshop maps the following 29-bit diagnostic paths to controller variants. 
 
 ## Workspaces
 
-Use **Settings → Workspaces** to choose the pages in the workspace menu, **Settings → Layout** and the **[** / **]** shortcut cycle. Switch off **Show workspace button on toolbar** to make room on the toolbar. The keyboard shortcuts still work. **Apply & save** remembers both choices. If you hide the active page, the dialog names the next available page before you save.
+Use **Settings → Workspace tabs** to choose the pages in the workspace menu, **Settings → Layout** and the **[** / **]** shortcut cycle. Switch off **Show workspace button on toolbar** to make room on the toolbar. The keyboard shortcuts still work. **Apply & save** remembers both choices. If you hide the active page, the dialog names the next available page before you save.
 
 Keep at least one page visible. **Show all** restores the page list. Hidden layouts stay editable in Workspace Editor. Direct actions such as **Datalog → Log Analysis** remain available.
 

@@ -1,4 +1,5 @@
 """Native Datalog splitter with release-time persistence."""
+import studio_colors as theme_ui
 import tkinter as tk
 from dock_resize import divider,preference_key
 from font_style import font_spec
@@ -9,7 +10,7 @@ class DockHandle(tk.Frame):
         self.app=app;self.base=base;self.accent=accent;self.muted=muted
         self.mark=tk.Frame(self,bg=muted)
         self.guide=tk.Frame(app.body,bg=accent,bd=0,highlightthickness=0)
-        self.badge=tk.Label(app.body,font=font_spec(10),padx=10,pady=4,bg="#132435",fg="#ecf8ff")
+        self.badge=tk.Label(app.body,font=font_spec(10),padx=10,pady=4,bg=theme_ui.SELECTED,fg=theme_ui.WHITE)
         self.drag=None;self.pending=None;self.split=None
         for widget in (self,self.mark):
             widget.bind("<Enter>",lambda e:self.highlight(True))

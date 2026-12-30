@@ -11,6 +11,7 @@ import flash_integrity
 from project_vault import Vault
 from desktop_model import DEFS, Workspace
 import rna_tout
+import ori_features
 from honda_scan import software_identity
 
 # Application identity in the supplied files. Do not use boot strings, filenames,
@@ -23,6 +24,7 @@ APPLICATION_IDS = {
 }
 CATALOG = {name:digest for digest,(name,_,_) in DEFS.items() if name in APPLICATION_IDS}
 PROJECT = "Honda ORI library"
+VARIANTS = "Honda workshop variants"
 ERRORS = (OSError, ValueError, sqlite3.Error, BadZipFile, RuntimeError, EOFError, zlib.error)
 
 
@@ -148,9 +150,88 @@ class Review:
     def import_readback(self,path):
         self.clear_readback()
         raw=f.read_bin(path)
+        self._use_import(raw,Path(path).name)
+
+    def _use_import(self,raw,label):
         self.report=self.compare(raw)
         self.readback=raw
-        self.read_label=Path(path).name
+        self.read_label=label
+
+    @classmethod
+    def variant(cls,root,raw,label):
+        """Keep an exact workshop variant on the comparison side of a verified stock ORI."""
+        digest=f.sha(raw)
+        data=ori_features.profile(digest)
+        if not data or digest in DEFS or data["calibration"] not in CATALOG:
+            return None
+        name=data["calibration"]
+        check_id(name,raw)
+        review=cls.manual(root,name)
+        if raw[:f.APPLICATION_START]!=review.reference[:f.APPLICATION_START]:
+            raise ValueError("Boot area differs. Use Open BIN / variant for read-only comparison.")
+        review._use_import(raw,label)
+        return review
+
+    def save_variant(self,root):
+        """The explicit Import action is the only place we archive a workshop BIN."""
+        if not self.report or self.report.get("source")!="IMPORTED_BIN" or self.features(True).source!="FILE PROFILE":
+            raise ValueError("This file has no matching workshop profile")
+        vault=Vault(root)
+        group=next((p["id"] for p in vault.projects() if p["name"]==VARIANTS),None)
+        if not group:group=vault.create(VARIANTS)
+        digest=f.sha(self.readback)
+        for item in vault.versions(group):
+            if item["kind"]=="Modified BIN" and item["sha"]==digest and item["note"]==self.name:
+                vault.open_verified(item["id"])
+                return item["id"]
+        return vault.import_bytes(group,"Modified BIN",self.read_label,self.readback,self.name)
+
+    def saved_variants(self,root):
+        if not self.reference or not (Path(root)/"projects.sqlite3").is_file():return []
+        vault=Vault(root)
+        rows=[]
+        for project in vault.projects():
+            if project["name"]!=VARIANTS:continue
+            for item in vault.versions(project["id"]):
+                if item["kind"]!="Modified BIN" or item["note"]!=self.name:continue
+                data=ori_features.profile(item["sha"])
+                if data and data["calibration"]==self.name:
+                    rows.append(item)
+        return rows
+
+    def open_variant(self,root,version):
+        """Use an independent review so switching the picker never discards a readback."""
+        if not any(item["id"]==version for item in self.saved_variants(root)):
+            raise ValueError("Variant is no longer available")
+        row,raw=Vault(root).open_verified(version)
+        other=Review.variant(root,raw,row["name"])
+        if not other or other.name!=self.name or other.reference!=self.reference or other.features(True).source!="FILE PROFILE":
+            raise ValueError("Variant does not match the selected ORI")
+        other.scan=self.scan.copy()
+        return other
+
+    def features(self,use_ecu=False):
+        if self.reference is None or (use_ecu and self.readback is None):
+            return ori_features.Features("")
+        # Do not recalculate the whole diff or copy map cells when repainting the picker.
+        unknown=ori_features.Features("UNVERIFIED")
+        reference=f.sha(self.reference)
+        if (len(self.reference)!=f.ROM_SIZE or CATALOG.get(self.name)!=reference or
+                reference not in DEFS or DEFS[reference][0]!=self.name):return unknown
+        digest=reference
+        if use_ecu:
+            digest=f.sha(self.readback)
+            if (not self.report or len(self.readback)!=f.ROM_SIZE
+                    or self.report.get("comparison_sha256")!=digest
+                    or self.report.get("reference_sha256")!=reference
+                    or self.report.get("calibration_id")!=self.name
+                    or self.readback[:f.APPLICATION_START]!=self.reference[:f.APPLICATION_START]):return unknown
+        _,ign,lam=DEFS[reference]
+        tables=[]
+        if lam is not None:tables.append("lambda")
+        if ign:tables.append("ignition")
+        return ori_features.for_image(self.name,digest,reference,tables,use_ecu,
+                                      f.sha(self.reference[:f.APPLICATION_START]))
 
     def tune_workspace(self,use_ecu):
         if self.reference is None or verified_name(self.reference)!=self.name:

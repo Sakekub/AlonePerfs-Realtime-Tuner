@@ -1,4 +1,5 @@
 """Native Runtime control and transient menu, shared by Options and right-click."""
+import studio_colors as theme_ui
 import tkinter as tk
 from font_style import new_font
 from modern_ui import FlatButton, RuntimeBoard, blend_color, rounded
@@ -48,7 +49,7 @@ class RuntimeButton(FlatButton):
         self.icon_only = False
         self.posted = False
         self.scale = scale_for(parent)
-        self.gold = "#ebcc92" if int(palette[0][1:3],16) < 144 else "#855919"
+        self.gold = theme_ui.PALE if int(palette[0][1:3],16) < 144 else "#855919"
         _, _, card, border, fg, muted, *_ = palette
         super().__init__(parent,"Collapse" if collapse else "Options",command,card,fg,border,muted,size=13)
         self.configure(width=round((32 if collapse else 120)*self.scale),

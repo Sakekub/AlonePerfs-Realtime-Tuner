@@ -1,15 +1,16 @@
 """Honda connection controls. Same transport selection in the ribbon and scanner."""
+import studio_colors as theme_ui
 import tkinter as tk
 from font_style import font_spec,table_spec
 from modern_ui import FlatButton
 from honda_scan import HONDA_PATHS,PATH_LABELS
 
-BG="#090b0e"
-PANEL="#13171d"
-LINE="#29313c"
-TEXT="#f4f7fb"
-MUTED="#a1adbc"
-MINT="#56e3c2"
+BG=theme_ui.BLACK
+PANEL=theme_ui.PANEL
+LINE=theme_ui.EDGE
+TEXT=theme_ui.WHITE
+MUTED=theme_ui.MUTED
+MINT=theme_ui.BLUE
 
 def label(parent,text,size=11,color=TEXT,bold=True,**kw):
     return tk.Label(parent,text=text,bg=parent.cget("bg"),fg=color,
@@ -49,7 +50,7 @@ def ask_dark(parent,title,body,action,detail="",caption="HONDA   /   READ ONLY")
     label(win,title,23).pack(anchor="w",padx=20,pady=(0,8))
     scale=float(win.tk.call("tk","scaling"))/(96/72)
     wrap=min(round(412*scale),win.winfo_screenwidth()-105)
-    label(win,body,12,"#cdd5df",False,wraplength=wrap,justify="left").pack(anchor="w",padx=21,pady=(0,15))
+    label(win,body,12,theme_ui.PALE,False,wraplength=wrap,justify="left").pack(anchor="w",padx=21,pady=(0,15))
     if detail:
         box=tk.Frame(win,bg=PANEL)
         box.pack(fill="x",padx=22,pady=(0,19))
@@ -58,7 +59,7 @@ def ask_dark(parent,title,body,action,detail="",caption="HONDA   /   READ ONLY")
     tk.Frame(win,height=1,bg=LINE).pack(fill="x")
     bottom=tk.Frame(win,bg=BG);bottom.pack(fill="x",padx=21,pady=15)
     label(bottom,"ESC    Cancel",10,MUTED,False).pack(side="left",padx=(0,45))
-    ok=FlatButton(bottom,"    "+action+"    ",lambda:finish(True),MINT,"#081817","#8ef2da",MUTED,size=11)
+    ok=FlatButton(bottom,"    "+action+"    ",lambda:finish(True),theme_ui.PRIMARY,theme_ui.WHITE,theme_ui.HOVER,MUTED,size=11)
     cancel=FlatButton(bottom,"    Cancel    ",finish,PANEL,TEXT,LINE,MUTED,size=11)
     ok.pack(side="right");cancel.pack(side="right",padx=9)
     modal(win,owner)
@@ -90,7 +91,7 @@ class ConnectionNotice(tk.Frame):
         self.title=label(title,"",17);self.title.pack(side="left")
         label(title,"HONDA   /   READ ONLY",9,MUTED).pack(side="left",padx=12)
         FlatButton(title,"×",self.hide,BG,MUTED,LINE,MUTED,size=12).pack(side="right")
-        self.detail=label(body,"",11,"#d5dce6",False,justify="left",wraplength=440)
+        self.detail=label(body,"",11,theme_ui.PALE,False,justify="left",wraplength=440)
         self.detail.pack(fill="x",pady=(1,2))
         self.bind("<Destroy>",lambda e:self.stop_timer())
 
@@ -105,7 +106,7 @@ class ConnectionNotice(tk.Frame):
 
     def show(self,phase,message):
         self.stop_timer()
-        color={"live":MINT,"error":"#ff846d","idle":"#b4bfcc"}.get(phase,"#68bcff")
+        color={"live":MINT,"error":theme_ui.ALERT,"idle":theme_ui.MUTED}.get(phase,theme_ui.BLUE)
         self.title.config(text=PHASE_TITLE[phase],fg=color)
         self.strip.config(bg=color)
         self.detail.config(text=message)
@@ -137,7 +138,7 @@ class PathPicker(FlatButton):
     def __init__(self,parent,variable,advanced=False):
         self.variable=variable
         self.keys=(*HONDA_PATHS,"auto")+(("can11","can11f") if advanced else ())
-        super().__init__(parent,"",self.open,"#1b222b",TEXT,"#293746",MUTED,size=10)
+        super().__init__(parent,"",self.open,theme_ui.CARD,TEXT,theme_ui.HOT,MUTED,size=10)
         self.refresh()
         hook=variable.trace_add("write",self.refresh)
         self.bind("<Destroy>",lambda e:variable.trace_remove("write",hook))
