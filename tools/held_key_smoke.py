@@ -14,13 +14,15 @@ def verify():
     lo,hi=min(m.cells),max(m.cells)
     assert app.map_limits==(lo,hi)
     c=app.canvas
-    # A constant map uses the original calibration palette, separate from the UI.
+    # Only missing samples use the card background. Flat maps match the 3D midpoint.
     empty_color=appearance.map_palette(app.prefs).card
     assert empty_color=="#17222d",empty_color
+    assert desktop.heat_fill(None,lo,hi,empty_color)==empty_color
+    if hi==lo:assert desktop.hex_color(.5)!=empty_color
     for i,(rect,text,dot,fill) in enumerate(app.grid_items):
         v=m.cells[i]
         assert c.itemcget(text,"text")==desktop.fmt(v,m.dp)
-        expected=desktop.hex_color((v-lo)/(hi-lo)) if hi!=lo else empty_color
+        expected=desktop.hex_color((v-lo)/(hi-lo) if hi!=lo else .5)
         assert c.itemcget(rect,"fill")==expected,(i,fill,expected)
         assert bool(dot and c.itemcget(dot,"state")!="hidden")==bool(m.cells[i]!=m.original[i])
     c=app.points.canvas()
