@@ -11,7 +11,7 @@ class AuditWindow:
         self.profile=self.ws.phase5_profile
         self.ui=ui
         win=self.win=tk.Toplevel(app.root)
-        win.withdraw();win.transient(app.root);win.title("DidisTuningSuite · RNA Phase 5 MapPack")
+        win.withdraw();win.transient(app.root);win.title("DidisTuningSuite · RNA Phase 6 MapPack")
         win.configure(bg=ui.BG)
         w=min(1120,win.winfo_screenwidth()-44);h=min(780,win.winfo_screenheight()-90)
         win.geometry(f"{w}x{h}+{max(0,(win.winfo_screenwidth()-w)//2)}+{max(0,(win.winfo_screenheight()-h)//2)}")
@@ -28,7 +28,7 @@ class AuditWindow:
         self.count=ui.label(search,"",11,ui.TEAL,ui.BG);self.count.pack(side="right",padx=10)
         body=ui.frame(win,ui.PANEL);body.pack(fill="both",expand=True,padx=12)
         self.tree=ttk.Treeview(body,columns=("name","status","targets"),show="headings",selectmode="browse")
-        for key,title,width in (("name","Original KP entry",360),("status","Phase 5 result",250),("targets","Linked views",95)):
+        for key,title,width in (("name","Original KP entry",360),("status","Descriptor result",250),("targets","Linked views",95)):
             self.tree.heading(key,text=title)
             self.tree.column(key,width=width,stretch=key!="targets")
         scroll=ttk.Scrollbar(body,command=self.tree.yview);self.tree.configure(yscrollcommand=scroll.set)
@@ -69,7 +69,10 @@ class AuditWindow:
         if selected:
             e=self.profile["entries"][selected[0]]
             self.links=rna_phase5.linked_maps(self.ws,int(selected[0]))
-            text=e["phase5_status"]+"\n"+(e["proof"] or "See matched record and original alias in the Phase 5 review.")
+            text=e["phase5_status"]+"\n"+(e["proof"] or "See matched record and original alias in the MapPack review.")
+            if self.links:
+                note=getattr(self.ws.maps[self.links[0]],"phase6_note","")
+                if note:text+="\n"+note
             if not self.links:text+="\nNo verified table link. Not installed as an editable table."
         self.detail.configure(state="normal")
         self.detail.delete("1.0","end");self.detail.insert("1.0",text);self.detail.configure(state="disabled")

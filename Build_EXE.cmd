@@ -16,7 +16,7 @@ if errorlevel 1 (
  pause
  exit /b 1
 )
-py -3-32 -m PyInstaller --noconfirm --clean --onedir --windowed --name AlonePerfs_Realtime_Tuner --icon assets/branding/DidisTuningSuite.ico --add-data "assets/branding;assets/branding" --add-data "assets/fonts;assets/fonts" --add-data "assets/catalog/7d51b18c4e9a2f60.rsc;assets/catalog" desktop.py
+py -3-32 -m PyInstaller --noconfirm --clean --onedir --windowed --name AlonePerfs_Realtime_Tuner --icon assets/branding/DidisTuningSuite.ico --add-data "assets/branding;assets/branding" --add-data "assets/fonts;assets/fonts" --add-data "assets/catalog/7d51b18c4e9a2f60.rsc;assets/catalog" --add-data "assets/catalog/21ad9f0c75e84b32.rsc;assets/catalog" desktop.py
 if errorlevel 1 (
  echo Build failed. See messages above.
  pause

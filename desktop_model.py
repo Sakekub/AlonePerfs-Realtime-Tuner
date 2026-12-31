@@ -2,6 +2,7 @@
 import hashlib, math, struct, json
 import rna_tout
 import rna_axes
+from phase6_scaling import lambda_quantize,lambda_encode,lambda_decode
 from pathlib import Path
 from dataclasses import dataclass, field
 from bench_probe import PROFILE_HASHES
@@ -269,7 +270,10 @@ class Workspace:
                         n=struct.unpack(codec.fmt,codec.encode(old))[0]
                         n+=-1 if delta*codec.factor>0 else 1
                         if 1<=n<=codec.limits[1]:new=codec.display(n,dp)
-                after[i]=round(lo if new<lo else hi if new>hi else new,dp)
+                if op in ("plus","minus") and delta and getattr(m,"phase6_native_lambda",False) and lambda_quantize(m,new)==old:
+                    word=lambda_encode(old)+(-1 if delta>0 else 1)
+                    if 1<=word<=255:new=lambda_decode(word)
+                after[i]=lambda_quantize(m,new)
         # Holding a key at a limit must not push real edits out of the undo stack.
         if before==after:return False
         if self.kp_binding and self.index in self.kp_binding.codecs:
@@ -288,7 +292,7 @@ class Workspace:
         if any(not isinstance(v,(float,int)) or not math.isfinite(v) for v in updates.values()):raise ValueError("Invalid value")
         if not updates:return
         after=m.cells[:]
-        for i,v in updates.items():after[i]=round(max(m.lo,min(m.hi,v)),m.dp)
+        for i,v in updates.items():after[i]=lambda_quantize(m,v)
         if self.kp_binding and self.index in self.kp_binding.codecs:
             return self.apply_many({self.index:dict(enumerate(after))},mode,phase)
         self._sync_sim({self.index:after})
@@ -343,7 +347,7 @@ class Workspace:
             for i,v in values.items():
                 if not 0<=i<len(out) or not isinstance(v,(float,int)) or not math.isfinite(v):
                     raise ValueError("Invalid cell")
-                out[i]=round(max(m.lo,min(m.hi,v)),m.dp)
+                out[i]=lambda_quantize(m,v)
             if out!=m.cells:prepared[index]=out
         if self.kp_binding and self.kp_binding.codecs and prepared:
             prepared=self.kp_binding.expand(self,prepared,strict_kp)
@@ -392,7 +396,10 @@ class Workspace:
         # recovery and older clients compatible. J040 ignA / ignB use degrees.
         changes=self.changes()
         indexed={m.id for m in self.maps if m.indexed_ignition}
+        lambdas={m.id for m in self.maps if getattr(m,"phase6_native_lambda",False)}
         for record in changes:
+            if record["map"] in lambdas:
+                for field in ("original","value"):record[field]=lambda_encode(record[field])
             if record["map"] in indexed:
                 for field in ("original","value"):
                     record[field]=round(record[field]*10)
@@ -435,6 +442,10 @@ class Workspace:
             j=indexes[key];m=self.maps[j]
             r,c,v=(record.get(k) for k in ("row","column","value"))
             original=record.get("original")
+            if getattr(m,"phase6_native_lambda",False):
+                if not all(type(word) in (int,float) and 1<=word<=255 and int(word)==word for word in (original,v)):
+                    raise ValueError("Invalid raw Lambda word in draft; zero has no reciprocal value")
+                original,v=lambda_decode(original),lambda_decode(v)
             if m.indexed_ignition:
                 if not all(type(word) in (int,float) and 0<=word<=65535 and int(word)==word for word in (original,v)):
                     raise ValueError("Invalid ignition word in draft")

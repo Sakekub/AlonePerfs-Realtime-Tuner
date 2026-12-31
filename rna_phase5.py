@@ -114,6 +114,8 @@ def attach(ws):
         if p is None or p["sha256"]!=ws.sha or p["size"]!=len(ws.raw) or digest(ws.raw)!=p["sha256"]:
             return False
         if p["write_policy"]!="DISABLED":raise ValueError("Phase 5 review policy differs.")
+        import phase6_scaling as scaling
+        rules=scaling.profile(ws.name,p)
         extra=[];targets={};native=0;native_aliases=[]
         for d in p["descriptors"]:
             cells,axes=descriptor(ws.raw,d)
@@ -126,14 +128,16 @@ def attach(ws):
                        m.rows==d["rows"] and m.cols==d["cols"] and m.bits.startswith(str(d["element_bits"])+"-bit")]
                 if len(found)!=1:raise ValueError("Phase 5 native map did not match.")
                 targets[ident]=found[0].id;native+=1
-                native_aliases.append((found[0],d))
+                native_aliases.append((found[0],d,cells))
             else:
                 m=make_review(d,cells,axes,"Variant group" if d.get("variant") else "Descriptor candidate")
+                if rules:scaling.apply_review(m,d,cells,axes,rules[ident])
                 targets[ident]=m.id;extra.append(m)
         for d in p["raw_views"]:
             cells=data_record(ws.raw,d,"raw_sha256")
             m=make_review(d,cells,[],"Raw view · no unique descriptor")
             if d["id"] in targets:raise ValueError("Duplicate Phase 5 view.")
+            if rules:scaling.apply_review(m,d,cells,[],rules[d["id"]])
             targets[d["id"]]=m.id;extra.append(m)
         if native!=8 or len(p["entries"])!=156:raise ValueError("Incomplete Phase 5 native or entry set.")
         for e in p["entries"].values():
@@ -142,16 +146,20 @@ def attach(ws):
     except (OSError,ValueError,KeyError,TypeError,struct.error) as exc:
         ws.phase5_status="Phase 5 unavailable: "+str(exc)
         return False
-    for m,d in native_aliases:
+    for m,d,cells in native_aliases:
         m.phase5_native=True
         m.phase5_folder=d["folder"]
         m.phase5_id=d["id"]
         m.phase5_aliases=" / ".join([m.name,*d["aliases"]])+" "+" ".join("#"+str(i) for i in d["source_entries"])
         m.name=d["title"]
+        if rules:
+            rule=rules[d["id"]]
+            if str(d["native_map"]).startswith("lambda"):scaling.native_lambda(m,cells,rule)
+            elif rule["z"]["state"]=="sign conflict":m.phase6_note="0.1° · Signedness unresolved; existing native editor retained"
     ws.maps.extend(extra)
     ws.phase5_profile=p
     ws.phase5_targets=targets
-    ws.phase5_status=f"Phase 5 · {len(p['descriptors'])} descriptors / {len(p['raw_views'])} raw views"
+    ws.phase5_status=f"Phase {6 if rules else 5} · {len(p['descriptors'])} descriptors / {len(p['raw_views'])} raw views"
     return True
 
 def linked_maps(ws,entry):

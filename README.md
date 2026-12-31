@@ -1,4 +1,4 @@
-# DidisTuningSuite 1.0.1
+# DidisTuningSuite 1.0.2
 
 Windows x86 public test release. Update through the existing in-app update feed. The setup installer retains the same application directory, shortcuts and local settings.
 
@@ -7,7 +7,8 @@ Windows x86 public test release. Update through the existing in-app update feed.
 - Ctrl+O opens a full external BIN, Ctrl+S saves a draft, Ctrl+Shift+S saves a new BIN for supported, editable tables. Original files are not overwritten. Checksum correction is not included.
 - Ctrl+H opens read-only Hexdump of an external BIN. Ignition uses 0.1° where verified.
 - Windows native caption and taskbar minimize/restore.
-- RNA Phase 5 definitions are a read-only ORI review catalog, not an automatic mapping for unverified MOD/SD files. The verified definition-only catalog is bundled as an AES-GCM encrypted asset. Exact supported ORIs load it automatically; a short MapPack Found / Loading notice confirms detection.
+- RNA Phase 6 applies audited KP scaling for exact ORIs: 397 signed-axis candidates across the eight references, inverse AFR, Lambda candidate 128/raw, and conflicts explicitly flagged. New review maps remain read-only; native Lambda retains raw-count draft compatibility. Unknown axes stay raw.
+- RNA Phase 5 descriptor definitions are a read-only ORI review catalog, not an automatic mapping for unverified MOD/SD files. The verified definition-only catalog is bundled as an AES-GCM encrypted asset. Exact supported ORIs load it automatically; a short MapPack Found / Loading notice confirms detection.
 
 ## Private library (existing authorized resource users)
 Use **File > Import Library ZIP** and select your private expanded Library ZIP (the 0.7.43 private ZIP or 1.0 private collection kit works without extracting it). This import is needed only for the private protected BIN collection, not for MapPack definitions. A verified 12-record legacy collection can upgrade to the 16-record expanded collection while retaining its records. The public installer includes no private firmware, private KP or collection enrollment ticket. The bundled MapPack key is included for offline automatic access; encryption is protection against casual copying, not reverse engineering. The private resources are authenticated, stored under the application directory and bound to the Windows account.

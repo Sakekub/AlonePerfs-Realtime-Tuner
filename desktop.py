@@ -645,7 +645,7 @@ class Desktop:
                 if map_navigation.phase5(m) and m.phase5_folder==folder:
                     menu.add_command(label=m.name,command=lambda i=i:self.choose_map_index(i))
             menu.add_separator()
-            menu.add_command(label="Phase 5 MapPack…",command=self.open_phase5)
+            menu.add_command(label="Phase 6 MapPack…",command=self.open_phase5)
             menu.tk_popup(self.cam_button.winfo_rootx(),self.cam_button.winfo_rooty()+self.cam_button.winfo_height())
             return
         if hasattr(self.ws.active,"kp_number") and not workspace_layout.family(self.prefs["active_page"]):
@@ -766,7 +766,7 @@ class Desktop:
                 menu.add_command(label=self.ws.maps[i].name,command=lambda i=i:self.choose_map_index(i))
         if getattr(self.ws,"phase5_profile",None):
             menu.add_separator()
-            menu.add_command(label="RNA Phase 5 MapPack…",command=self.open_phase5)
+            menu.add_command(label="RNA Phase 6 MapPack…",command=self.open_phase5)
         if kp_ui.current(self.ws):
             menu.add_separator()
             menu.add_command(label="Browse MapPack…",command=self.browse_kp)
@@ -856,7 +856,7 @@ class Desktop:
                 ("open_btn","Open BIN…",self.open_bin,"Ctrl+O"),
                 ("kp_import","Import MapPack (.kp)…",lambda:kp_ui.choose(self,sys.modules[__name__]),""),
                 ("kp_browse","Browse MapPack…",self.browse_kp,""),
-                ("phase5_audit","RNA Phase 5 MapPack…",self.open_phase5,""),
+                ("phase5_audit","RNA Phase 6 MapPack…",self.open_phase5,""),
                 ("hex_dump","Hexdump…",self.open_hexdump,"Ctrl+H"),
                 ("import_library","Import Library ZIP…",self.import_library,""),
                 ("ori_files","ORI Library…",lambda:self.choose_calibration("ORI"),""),
@@ -1018,7 +1018,7 @@ class Desktop:
     def open_phase5(self):
         if self.root.grab_current() or not self.update_idle() or self.update_busy or not self.can_switch_workspace():return
         if not getattr(self.ws,"phase5_profile",None):
-            messagebox.showinfo("RNA Phase 5 MapPack",getattr(self.ws,"phase5_status","") or
+            messagebox.showinfo("RNA Phase 6 MapPack",getattr(self.ws,"phase5_status","") or
                                 "Open a verified supported ORI BIN. Existing native MOD / SD tables are unchanged.",
                                 parent=self.root)
             return
@@ -1402,7 +1402,8 @@ class Desktop:
         count=(abs(a-r)+1)*(abs(b-k)+1)
         i=r*m.cols+k
         if getattr(m,"phase5_review",False):
-            self.selection.config(text=f"{count} selected  ·  Row {r+1} / Column {k+1}  ·  {fmt(m.cells[i],0)} raw  ·  Read only")
+            raw=getattr(m,"phase6_raw",m.cells)[i]
+            self.selection.config(text=f"{count} selected  ·  Row {r+1} / Column {k+1}  ·  {fmt(m.cells[i],m.display_dp)} {m.unit}  ·  Raw {raw}  ·  Read only")
             return
         if hasattr(m,"kp_number"):
             before,after=m.original[i],m.cells[i]
@@ -1416,6 +1417,11 @@ class Desktop:
             if getattr(m,"modified_file_ignition",False) and not self.ws.editable(self.mode,self.phase):
                 note="Read only · "+note
             self.selection.config(text=f"{count} selected  ·  {self.change_count} changed  ·  BIN {m.original[i]:.1f}° → Draft {m.cells[i]:.1f}°  ·  {note}")
+            return
+        if getattr(m,"phase6_native_lambda",False):
+            from phase6_scaling import lambda_encode
+            status="Local draft · RAM OFF" if self.ws.editable(self.mode,self.phase) else "Read only"
+            self.selection.config(text=f"{count} selected  ·  BIN {m.original[i]:.3f} → Draft {m.cells[i]:.3f} λ  ·  Raw {lambda_encode(m.cells[i])}  ·  {status}")
             return
         if getattr(m,"file_lambda",False):
             status="Local draft · RAM OFF" if self.ws.editable(self.mode,self.phase) else "Read only"
@@ -1543,22 +1549,22 @@ class Desktop:
         if self.ws.tune_source and not jtrace.tagged(m):
             source="Workshop variant" if self.ws.tune_source=="Imported ECU BIN" and self.features.features.source=="FILE PROFILE" else self.ws.tune_source
             if self.ws.bin_note:source=self.ws.bin_note
-            units="0.1° · Local draft" if m.indexed_ignition else "Raw · Local draft"
+            units="0.1° · Local draft" if m.indexed_ignition else "λ candidate · Local draft" if getattr(m,"phase6_native_lambda",False) else "Raw · Local draft"
             if getattr(m,"sd_model",False):
                 units="ms · Model · Local draft"
                 source=("Protected · " if self.ws.protected else "")+"BENCH ONLY · Checksum unchecked"
             axis_label="RPM × MAP (kPa)" if m.bin_axes else "INDEX · check axes"
             self.map_sub.config(text=f"{axis_label}    /    {units}    /    {source}")
         if getattr(m,"phase5_review",False):
-            self.map_sub.config(text=f"Phase 5   /   {m.phase5_kind}   /   ORI snapshot · Read only")
-            self.info.config(text=f"{m.phase5_id}  ·  Offset 0x{m.offset:X}\nRaw unsigned · Scaling / function unverified")
+            self.map_sub.config(text=f"Phase {6 if hasattr(m,'phase6_note') else 5}   /   {m.phase5_kind}   /   ORI snapshot · Read only")
+            self.info.config(text=f"{m.phase5_id}  ·  Offset 0x{m.offset:X}\n"+getattr(m,"phase6_note","Raw unsigned · Scaling / function unverified"))
         elif hasattr(m,"kp_number"):
             status="Local draft" if self.can_edit_values() else "Read only"
             if self.ws.sd_model:status+=" · Bench only"
             self.map_sub.config(text=f"KP   /   {m.kp_folder}   /   {m.kp_axes[0]} × {m.kp_axes[1]}   /   {m.unit}   /   {status}")
             self.info.config(text=f"MapPack   /   #{m.kp_number+1:03}\n{status}")
         else:
-            self.info.config(text=(f"Offset  0x{m.offset:X}\n" if m.offset is not None and not jtrace.tagged(m) else "")+"No calibration transferred")
+            self.info.config(text=(f"Offset  0x{m.offset:X}\n" if m.offset is not None and not jtrace.tagged(m) else "")+getattr(m,"phase6_note","No calibration transferred"))
         values=[v for v in m.cells if v is not None];lo=min(values,default=0);hi=max(values,default=1)
         if getattr(m,"observed",None):lo,hi=m.lo,m.hi
         self.map_limits=lo,hi
@@ -2079,7 +2085,8 @@ class Desktop:
             if sim.replay:cell,status=sim.replay.position(time.monotonic(),self.prefs["trace_delay_ms"],self.prefs["trace_enabled"])
             if not sim.verify():cell,status=None,"MISMATCH"
         elif getattr(m,"file_lambda",False):
-            caption="BIN · 8-bit raw · Local draft · RAM OFF" if self.ws.editable(self.mode,self.phase) else "BIN · 8-bit raw · Read only · RAM OFF"
+            unit="λ candidate" if getattr(m,"phase6_native_lambda",False) else "8-bit raw"
+            caption=f"BIN · {unit} · Local draft · RAM OFF" if self.ws.editable(self.mode,self.phase) else f"BIN · {unit} · Read only · RAM OFF"
         elif self.ws.bin_badge=="MOD BIN":
             caption="J040 file · 0.1° · Local draft · RAM OFF" if self.ws.editable(self.mode,self.phase) else "J040 file · Read only · RAM OFF"
         elif getattr(m,"file_ignition",False):caption="BIN · 0.1° · Local draft · RAM OFF"
@@ -2296,7 +2303,7 @@ class Desktop:
         body=frame(win,BG);body.pack(fill="both",expand=True,padx=22,pady=20)
         label(body,"HONDA   /   RNA     ·     "+str(len(ids))+" FILES",11,TEAL,BG).pack(anchor="w")
         label(body,title,22,FG,BG).pack(anchor="w",pady=(2,4))
-        label(body,"20 × 20   ·   Low / High   ·   Bench only" if kind=="SD" else "Ignition / Lambda · RNA Phase 5 MapPack",12,MUTED,BG).pack(anchor="w")
+        label(body,"20 × 20   ·   Low / High   ·   Bench only" if kind=="SD" else "Ignition / Lambda · RNA Phase 6 MapPack",12,MUTED,BG).pack(anchor="w")
         grid=frame(body,BG);grid.pack(fill="x",pady=14)
         def select(cal):
             win.destroy()
@@ -3407,7 +3414,10 @@ def main():
             notice.complete("37805-RNA-Y330",123)
             assert notice.title.cget("text")=="MAPPACK READY"
             notice.close()
+            import phase6_scaling
+            assert set(phase6_scaling.catalog())==set(profiles)
             result["mappack_catalog"]=True
+            result["phase6_scaling"]=True
             stage("Bench");app.open_bench();root.update();assert app.bench and not app.bench.running;app.bench.close()
             if callback_errors:raise RuntimeError(callback_errors[0])
             result.update(pass_=True, map_count=len(app.ws.maps), canvas_items=len(app.canvas.find_all()),keyboard_edit=True,interpolate=True,theme_switch=True,record_pause=True,sd_demo=True,ribbon_tabs=True,dropdown_menus=True,programming_locked=True,modern_chrome=app.chrome.enabled,native_caption=not bool(root.overrideredirect()),trace=True,workspace_editor=True,responsive_runtime=True,workspace_pages=True,retained_graph=True)

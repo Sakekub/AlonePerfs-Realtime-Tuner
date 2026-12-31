@@ -81,6 +81,8 @@ def make_map(entry, preview, number, folder):
 
 
 def native_codec(m):
+    if getattr(m,"phase6_native_lambda",False):
+        return Codec(m.offset,">B",128,inverse=True)
     if getattr(m,"sd_model",False):
         return Codec(m.offset,">H",.001)
     if m.indexed_ignition or getattr(m,"file_ignition",False):

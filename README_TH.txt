@@ -1,7 +1,8 @@
-DidisTuningSuite 1.0.1 — Windows x86
+DidisTuningSuite 1.0.2 — Windows x86
 
 ใหม่ในรุ่นนี้
-• เปิด ORI BIN ตรงรุ่นแล้วโหลด MapPack อัตโนมัติ มี MAPPACK FOUND / LOADING และแสดงกลุ่มตารางทันที ไม่ต้อง Import ZIP หรือเปิด Phase 5 เพิ่ม
+• RNA Phase 6: แกน Signed 397 จุด, ตัวคูณตาม KP, AFR 481800/raw และ Lambda 128/raw (candidate); สูตรที่ขัดกันแสดง RAW/คำเตือน ไม่เลือกเอง
+• เปิด ORI BIN ตรงรุ่นแล้วโหลด MapPack อัตโนมัติ มี MAPPACK FOUND / LOADING และแสดงกลุ่มตารางทันที ไม่ต้อง Import ZIP หรือเปิด MapPack เพิ่ม
 • Calibration → Live Table แยก Injector PW, Ignition Timing และ Lambda Measured ออกจากตารางจูน
 • RNA MapPack แยกกลุ่ม Ignition Main, Fuel, Knock, ฯลฯ โดย Ignition Low/High และ Lambda 1–6 ไม่แสดงซ้ำ
 • Import KP เป็นกลุ่มเดิม รองรับ 8-bit, 16-bit, 32-bit และสเกลทศนิยมตาม definition ที่ตรวจสอบได้
@@ -11,7 +12,7 @@ DidisTuningSuite 1.0.1 — Windows x86
 • F3 เชื่อมต่อหรือ Disconnect; ใช้ J2534 ตาม driver และ adapter ที่เลือกใน ECU
 
 คลังส่วนตัว
-1. อัปเดตโปรแกรมเป็น 1.0.1 ก่อน
+1. อัปเดตโปรแกรมเป็น 1.0.2 ก่อน
 2. เฉพาะกรณีต้องการไฟล์ BIN ในคลังส่วนตัว: File → Import Library ZIP แล้วเลือกชุด DidisTuningSuite_1.0_Private_Library.zip หรือชุดส่วนตัว 0.7.43 เดิม ไม่ต้องแตก ZIP
 3. File → ORI Library หรือ Ctrl+O เปิด ORI จะโหลด RNA MapPack อัตโนมัติเมื่อ SHA-256 และ descriptor ตรง
 4. ORI 8 เบอร์: J040, Y330, Y710, Y730, Y750, Y820, Y830, Y840; SD 8 เบอร์ยังเป็น Bench model
@@ -19,6 +20,6 @@ DidisTuningSuite 1.0.1 — Windows x86
 ตัวติดตั้งสาธารณะรวมเฉพาะนิยาม MapPack แบบ AES-GCM ไม่รวม BIN, ไฟล์ KP ต้นฉบับ หรือกุญแจคลังส่วนตัว คีย์ MapPack อยู่กับโปรแกรมเพื่อให้เปิดออฟไลน์ได้ จึงป้องกันการคัดลอกแบบทั่วไปได้ แต่ไม่สามารถป้องกัน reverse engineering ได้ทั้งหมด
 
 ข้อจำกัด
-ตาราง Phase 5 ที่ยังไม่ยืนยันสเกลและหน้าที่เป็น read only; เปิดได้เฉพาะ ORI ตรงรุ่น
+ตาราง Phase 6 ที่ยังไม่ยืนยันหน้าที่เป็น read only; เปิดได้เฉพาะ ORI ตรงรุ่น
 ไม่คำนวณ checksum, ไม่ปลดล็อก RAM/Flash และไม่ได้ยืนยันกับรถจริง
 รุ่นทดสอบ Windows x86 แบบ unsigned: บันทึก Draft, หยุด Logging และ Disconnect ECU ก่อนอัปเดต
