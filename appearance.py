@@ -10,7 +10,7 @@ from font_style import SPORT
 from can_parameters import profile_list
 from build_info import DRAFT
 from pathlib import Path
-DEFAULT = {"plot_signals":["rpm","map","tps"],"log_layouts":{},"log_layout":"Auto","channel_colors":{},"family_explorer_collapsed":False,"hidden_workspaces":[],"show_workspace_button":True,"graph_splits":{},"theme":"Track Black","accent":theme_ui.PRIMARY,"map_accent":"#187db5","font":9,"face":SPORT,"heatmap":"Spectrum","sidebar":True,"telemetry":True,"plot":True,"plot_position":"Bottom","sidebar_width":208,"telemetry_width":300,"cell_font":11,"modern_chrome":True,"trace_color":"#F7FF36","trace_delay_ms":0,"trace_hold_ms":650,"trace_enabled":True,"workspace":None,"custom_workspace":None,"explorer_collapsed":False,"workspace_profiles":{},"telemetry_signals":["rpm","map","tps","ign","stft","ect","ltft","maf","iat","load","speed","loop"],"auto_update":True,"auto_install":False,"layout_revision":2,"runtime_style":"Hybrid","density":"Compact FHD","runtime_collapsed":False,"datalog_collapsed":False,"active_page":"Tuning","plot_fps":60,"plot_window_s":10,"cell_zoom":100,"graph_mode":"Auto","family_view":"Stack","graph_groups":display_config.DEFAULT_GROUPS,"runtime_tabs":display_config.DEFAULT_TABS,"runtime_tab":0,"j040_auto":True,"engine_ref_auto":False,"honda_profiles":[]}
+DEFAULT = {"plot_signals":["rpm","map","tps"],"log_layouts":{},"log_layout":"Auto","channel_colors":{},"family_explorer_collapsed":False,"hidden_workspaces":[],"show_workspace_button":True,"graph_splits":{},"theme":"Track Black","accent":theme_ui.PRIMARY,"map_accent":"#187db5","font":9,"face":SPORT,"heatmap":"Spectrum","sidebar":True,"telemetry":True,"plot":True,"plot_position":"Bottom","sidebar_width":208,"telemetry_width":300,"cell_font":11,"modern_chrome":False,"trace_color":"#F7FF36","trace_delay_ms":0,"trace_hold_ms":650,"trace_enabled":True,"workspace":None,"custom_workspace":None,"explorer_collapsed":False,"workspace_profiles":{},"telemetry_signals":["rpm","map","tps","ign","stft","ect","ltft","maf","iat","load","speed","loop"],"auto_update":True,"auto_install":False,"layout_revision":2,"runtime_style":"Hybrid","density":"Compact FHD","runtime_collapsed":False,"datalog_collapsed":False,"active_page":"Tuning","plot_fps":60,"plot_window_s":10,"cell_zoom":100,"graph_mode":"Auto","family_view":"Stack","graph_groups":display_config.DEFAULT_GROUPS,"runtime_tabs":display_config.DEFAULT_TABS,"runtime_tab":0,"j040_auto":True,"engine_ref_auto":False,"honda_profiles":[]}
 MAP_TRACK_BLACK=("#000000","#0c1117","#17222d","#273341","#edf5fd","#9fb1c4","#187db5","#43e1c0","#ff9985")
 PALETTES={
  "Track Black":theme_ui.TRACK_BLACK,
@@ -76,6 +76,8 @@ def normalize(data):
         if data.get("cell_font")==10:out["cell_font"]=9
     for k in ["show_workspace_button","engine_ref_auto","j040_auto","sidebar","telemetry","plot","modern_chrome","trace_enabled","auto_update","auto_install","explorer_collapsed","family_explorer_collapsed","runtime_collapsed","datalog_collapsed"]:
         if type(data.get(k)) is bool:out[k]=data[k]
+    # Migrate old borderless settings to a normal Windows taskbar window.
+    out["modern_chrome"]=False
     out["workspace"]=workspace_layout.normalize(data.get("workspace"))
     out["custom_workspace"]=workspace_layout.normalize(data.get("custom_workspace"))
     profiles=data.get("workspace_profiles")

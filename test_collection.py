@@ -28,7 +28,7 @@ class CollectionTests(unittest.TestCase):
         self.account=FakeAccount()
         self.bundle=lib.Collection(self.root,self.account)
         self.bundle.path.parent.mkdir()
-        self.data=os.urandom(65536)
+        self.data=lib.PAYLOAD_HEADER+os.urandom(65536)
         self.key=os.urandom(32)
         self.sealed=lib._seal(self.data,self.key,lib.PORTABLE)
         self.bundle.path.write_bytes(self.sealed)

@@ -116,7 +116,7 @@ def open_candidate(root,raw,label,*,protected=False):
                 ws=indexed_import(raw)
             else:
                 import j040_trace
-                ws=Workspace.file_info(name,raw,digest,profile,"J040 comparison")
+                ws=Workspace.file_info(name,raw,digest,profile,"J040 local file tables")
                 ws.maps=j040_trace.modified_tables(raw)
                 ws.tune_source="Imported ECU BIN"
             if reference is not None:

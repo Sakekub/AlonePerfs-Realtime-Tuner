@@ -60,7 +60,7 @@ def maps(raw=None):
 
 
 def modified_tables(raw):
-    """Read-only J040 comparison. No live grids or simulation permissions."""
+    """Read validated local J040 tables for offline editing."""
     from ori_library import application_sw
     if application_sw(raw)!=ID or raw[:0x8000] in (bytes(0x8000),b"\xff"*0x8000):
         raise ValueError("Expected a full J040 application and boot area.")
@@ -87,13 +87,17 @@ def _tables(raw,result,modified):
             if not modified:
                 result.insert(i+1,m)
                 continue
-            m.file_ignition=False
+            # The descriptor and both axes must match the supported layout.
+            m.file_ignition=pair is not None
+            m.modified_file_ignition=m.file_ignition
         else:
             cells=list(struct.unpack_from(">200B",raw,start))
             m=bind(Map("lambda"+str(i-1),("Lambda · BIN " if modified else "Lambda · ORI ")+str(i-1),
                        "8-bit","raw",0,255,0,cells,cells[:],start))
+            m.file_lambda=pair is not None
+            m.bin_axes=m.file_lambda
         if modified:
-            # Keep the J040 read-only guard even when axes cannot be plotted.
+            # Invalid axes retain an index-only, read-only view.
             m.log_axes=pair
             m.bin_axes=pair is not None
             m.x,m.y=map(list,pair if pair else (range(1,21),range(1,11)))
@@ -133,6 +137,8 @@ def attach_original(ws,raw):
     ws.sha=ws.layout_sha=DIGEST
     ws.matching_boot=True
     ws.tune_source="Fresh ORI"
+    import rna_phase5
+    rna_phase5.attach(ws)
     return True
 
 

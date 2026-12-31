@@ -118,42 +118,20 @@ class ChannelSwitch(tk.Canvas):
         self.create_text(x,range_y,text=self._fit(self.detail,self.detail_font,available),font=self.detail_font,fill=self.muted,anchor="w",tags=("channel_scale",))
 
 class Chrome:
-    """Optional custom titlebar on Windows, plus manual move/resize and native taskbar.
-    No native snap promises in borderless mode. Classic caption can be enabled in Settings.
-    """
+    """Native caption and taskbar, with the existing resize grip."""
     def __init__(self,root,close):
         self.root=root;self.close=close;self.enabled=False;self.maximized=False;self.restore=None;self.drag=None;self.minimizing=False
         root.bind("<Map>",self.on_map,add="+")
     def set_enabled(self,value):
-        value=bool(value and os.name=="nt")
-        if not value and self.maximized:self.toggle_max()
-        self.enabled=value
-        if not self.minimizing:
-            try:self.root.overrideredirect(value);self.root.update_idletasks()
-            except tk.TclError:pass
-        if value:self.taskbar()
+        # Let Windows own the caption, taskbar entry and minimize/restore lifecycle.
+        self.enabled=False
+        self.root.overrideredirect(False)
     def taskbar(self):
-        if os.name!="nt":return
-        try:
-            import ctypes as C
-            from ctypes import wintypes as W
-            u=C.windll.user32
-            u.GetParent.argtypes=[W.HWND];u.GetParent.restype=W.HWND
-            hwnd=u.GetParent(self.root.winfo_id()) or self.root.winfo_id()
-            u.GetWindowLongW.argtypes=[W.HWND,C.c_int];u.GetWindowLongW.restype=C.c_long
-            u.SetWindowLongW.argtypes=[W.HWND,C.c_int,C.c_long];u.SetWindowLongW.restype=C.c_long
-            style=u.GetWindowLongW(hwnd,-20)
-            u.SetWindowLongW(hwnd,-20,(style|0x40000)&~0x80) # WS_EX_APPWINDOW without TOOLWINDOW
-            u.SetWindowPos(hwnd,None,0,0,0,0,0x27)
-        except Exception:pass
+        pass  # Native toplevel windows are managed by Windows.
     def on_map(self,e):
-        if e.widget==self.root and self.minimizing:
-            self.minimizing=False
-            if self.enabled:self.root.after_idle(lambda:self.set_enabled(True))
+        pass  # Never switch window style during restore.
     def minimize(self):
-        if self.enabled:self.minimizing=True;self.root.overrideredirect(False)
-        try:self.root.iconify()
-        except tk.TclError:self.minimizing=False;self.set_enabled(self.enabled)
+        self.root.iconify()
     def workarea(self):
         if os.name=="nt":
             try:

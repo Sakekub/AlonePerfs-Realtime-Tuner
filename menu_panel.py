@@ -27,7 +27,7 @@ ICONS={
  "compare":((2,6,18,6),(14,2,18,6,14,10),(18,14,2,14),(6,10,2,14,6,18)),
  "back":((10,3,3,10,10,17),(3,10,18,10)),
 }
-KIND=dict(demo_btn="stack",open_btn="open",close_bin="close",draft_load="audit",save_btn="save",save_as_btn="save",
+KIND=dict(demo_btn="stack",open_btn="open",close_bin="close",draft_load="audit",save_btn="save",save_as_btn="save",export_bin="export",
           find_map="search",edit_set="edit",edit_interp="studio",edit_undo="undo",edit_all="panels",
           edit_copy="copy",edit_paste="audit",map_tools="tune",edit_axes="axes",can_parameters="signal",adapter_select="chip",
           ori_compare="compare",dtc_preview="tune",file_profiles="stack",program_btn="chip",bench_btn="tune",mixture_analysis="studio",log_analysis="audit",

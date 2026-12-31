@@ -270,8 +270,7 @@ class SettingsWindow:
         self.preview.bind("<Configure>",lambda e:self.schedule_preview())
     def window_page(self):
         box=self.cardbox(self.content,"Window style");box.pack(fill="x")
-        self.switch(box,"modern_chrome","Modern borderless titlebar")
-        self.label(box,"Windows caption controls remain available in standard mode.",11,self.muted,wraplength=540,justify="left").pack(anchor="w",padx=12,pady=(9,12))
+        self.label(box,"Native Windows titlebar · Minimize to taskbar",12,self.fg,wraplength=540,justify="left").pack(anchor="w",padx=12,pady=12)
     def schedule_preview(self,*a):
         if self.preview_job is None and self.win.winfo_exists():self.preview_job=self.win.after_idle(self.draw_preview)
     def draw_sample(self,p):

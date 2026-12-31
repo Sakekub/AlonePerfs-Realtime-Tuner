@@ -101,6 +101,7 @@ class Workspace:
         return self.raw is None and not self.maps
     def close_bin(self):
         self.kp_session=None;self.kp_binding=None
+        self.phase5_profile=None;self.phase5_targets={};self.phase5_status=""
         self.layout_sha=None;self.matching_boot=False;self.indexed_sw=False;self.bin_note="";self.protected=False
         self.raw=self.sha=self.demo_profile=self.tune_source=None
         self.maps=[];self.undo=[];self.saved_edits=[];self.ram_sim=None
@@ -109,6 +110,7 @@ class Workspace:
     def demo(self,profile="Stock Honda"):
         if profile!="Stock Honda" and profile not in SD_DEMOS:raise ValueError("Unknown demo profile")
         self.kp_session=None;self.kp_binding=None
+        self.phase5_profile=None;self.phase5_targets={};self.phase5_status=""
         self.layout_sha=None;self.matching_boot=False;self.indexed_sw=False;self.bin_note="";self.protected=False
         self.raw=None;self.maps=sd_demo_maps(profile) if profile in SD_DEMOS else demo_maps()
         self.name="Demo · Honda CAN" if profile=="Stock Honda" else "Demo · "+profile;self.sha=None;self.index=0 if profile in SD_DEMOS else 2;self.undo=[];self.sel=(0,0,0,0)
@@ -150,6 +152,9 @@ class Workspace:
             import j040_trace
             maps=j040_trace.maps(raw)
             source=source or "Fresh ORI"
+        elif name=="37805-RNA-J040" and matching_boot and source:
+            import j040_trace
+            maps=j040_trace.modified_tables(raw)
         if not matching_boot and not indexed_sw:ign,lam=(),None
         axes={}
         if ign and name in rna_axes.LAYOUTS:
@@ -184,6 +189,7 @@ class Workspace:
                 maps.append(mk("lambda"+str(i+1),"Lambda target "+str(i+1),offset,"8-bit",3,"λ (candidate)",cells))
         self.bin_note="";self.protected=False
         self.kp_session=None;self.kp_binding=None
+        self.phase5_profile=None;self.phase5_targets={};self.phase5_status=""
         self.layout_sha=profile;self.matching_boot=matching_boot;self.indexed_sw=indexed_sw
         self.ram_sim=None
         self.tune_source=source
@@ -193,6 +199,9 @@ class Workspace:
         self.demo_profile=None;self.raw=bytes(raw);self.maps=maps;self.name=name;self.sha=sha;self.index=0;self.undo=[];self.sel=(0,0,0,0)
         if maps and name=="37805-RNA-J040":
             self.index=next(i for i,m in enumerate(maps) if m.id=="ignA")
+        if sha==profile and matching_boot:
+            import rna_phase5
+            rna_phase5.attach(self)
     def choose(self,i):
         if not 0<=i<len(self.maps):raise ValueError("Map out of range")
         self.index=i;self.sel=(0,0,0,0)
@@ -218,14 +227,23 @@ class Workspace:
     def editable(self,mode,phase):
         return self._can_edit_map(self.active,mode,phase)
     def _can_edit_map(self,m,mode,phase):
-        if m is None:return False
+        if m is None or getattr(m,"phase5_review",False):return False
         if hasattr(m,"kp_number"):
             return bool(self.kp_binding and self.tune_source and not self.protected
-                        and mode=="offline" and phase=="idle" and not self.ram_sim)
-        if getattr(m,"sd_model",False) and (mode!="offline" or phase!="idle"):return False
+                        and mode in ("offline","hardware") and phase=="idle" and not self.ram_sim)
+        if getattr(m,"sd_model",False) and (mode not in ("offline","hardware") or phase!="idle"):return False
         if self.ram_sim is not None and (mode!="offline" or phase!="idle"):return False
         if getattr(m,"j040",False):
             from j040_trace import DIGEST
+            if getattr(m,"file_lambda",False):
+                # A validated BIN-backed target table, never the measured lambda grid.
+                return bool(self.tune_source and self.raw is not None
+                            and (not self.protected or self.sha==DIGEST)
+                            and mode in ("offline","hardware") and phase=="idle" and self.ram_sim is None)
+            if getattr(m,"modified_file_ignition",False):
+                return bool(self.tune_source and self.raw is not None and not self.protected
+                            and self.bin_badge=="MOD BIN" and mode in ("offline","hardware") and phase=="idle"
+                            and self.ram_sim is None)
             if not (self.tune_source and self.sha==DIGEST and getattr(m,"file_ignition",False)):return False
         if self.tune_source:
             return (mode=="offline" and phase=="idle") or (mode=="hardware" and phase in ("idle","live","error"))
@@ -393,7 +411,7 @@ class Workspace:
         kp_doc=isinstance(doc,dict) and doc.get("format")=="DidisTuningSuite.kp.v1"
         if kp_doc and (not self.kp_binding or doc.get("kp_sha256")!=self.kp_binding.digest):
             raise ValueError("Import the same MapPack (.kp) before opening this draft.")
-        if self.kp_binding and self.kp_binding.codecs and (mode!="offline" or phase!="idle" or self.ram_sim):
+        if self.kp_binding and self.kp_binding.codecs and (mode not in ("offline","hardware") or phase!="idle" or self.ram_sim):
             raise ValueError("Open MapPack drafts offline with simulation stopped.")
         template["format"]="DidisTuningSuite.kp.v1" if kp_doc else "DidisTuningSuite.tables.v1"
         allowed=(self.tune_source,) if self.tune_source in ("Fresh ORI","MapPack BIN") else ("ECU ×2","Imported ECU BIN")

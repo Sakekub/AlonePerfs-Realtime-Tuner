@@ -95,14 +95,27 @@ def panel_icon(parent, kind, color):
         c.create_oval(7,11,9,13,fill=color,outline="")
     return c
 
+def is_live_table(m):
+    """Only observed sample grids, never a ROM table or an offline demo."""
+    return m.offset is None and m.bits=="Live" and bool(getattr(m,"observed",None))
+
+def map_label(m):
+    if is_live_table(m):
+        return {"fuelLive":"Injector PW","ignLive":"Ignition Timing","lambdaLive":"Lambda Measured"}.get(m.id,m.name)
+    if getattr(m,"phase5_native",False) or getattr(m,"phase5_review",False):
+        return m.name
+    return m.name.replace("Fuel · ","").replace("Ignition · ","").replace("Direct PW · ","").replace("Lambda target ","Target ")
+
 def map_group(m):
+    if is_live_table(m):return "Live Table"
+    if getattr(m,"phase5_review",False) or getattr(m,"phase5_native",False):return m.phase5_folder
     if getattr(m,"j040",False) and m.id.startswith("lambda"):return "Lambda"
     return ("Speed Density · PW" if m.id.startswith("pw") else "Ignition" if m.id.startswith("ign")
             else "Fuel" if m.id.startswith("fuel") else "Lambda Target")
 
 def match_map(m, query):
     alias="fuel" if m.id.startswith("pw") else ""
-    index=f"{map_group(m)} {m.name} {m.bits} {m.unit} {alias}".casefold()
+    index=f"{map_group(m)} {map_label(m)} {m.name} {m.bits} {m.unit} {alias} {getattr(m,'phase5_aliases','')}".casefold()
     return all(token in index for token in query.casefold().split())
 
 class MapFinder(tk.Frame):

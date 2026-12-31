@@ -169,6 +169,12 @@ class Binding:
         if strict:
             for i in self.codecs:
                 if outputs.get(i,ws.maps[i].cells)!=updates.get(i,ws.maps[i].cells):
+                    m=ws.maps[i]
+                    # Before 0.7.39 these native MOD ignition views were read
+                    # only and absent from saved KP drafts. Derive their values
+                    # from the consistent KP bytes when restoring onto a fresh BIN.
+                    if (getattr(m,"modified_file_ignition",False) or getattr(m,"file_lambda",False)) and i not in updates and m.cells==m.original:
+                        continue
                     raise ValueError("Inconsistent KP draft values. No edits applied.")
         return outputs
 

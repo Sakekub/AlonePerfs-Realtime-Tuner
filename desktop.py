@@ -2,6 +2,12 @@
 import studio_colors as theme_ui
 import protected_bin
 import kp_ui
+import bin_export
+import hexdump
+import hexdump_ui
+import phase5_ui
+import rna_phase5
+import map_navigation
 from kp_import import display as kp_label
 from rna_signals import RNA_NAMES
 import passthru
@@ -45,7 +51,7 @@ from app_brand import set_icon
 from map_log import MapLog,trace_axes
 from tuning_channels import display_sample
 from menu_panel import MenuPanel
-from studio_ui import brand_mark, EmptyWorkspace, MapFinder, CellInspector, map_group, match_map, section_title, ramp
+from studio_ui import brand_mark, EmptyWorkspace, MapFinder, CellInspector, map_group, map_label, is_live_table, match_map, section_title, ramp
 from modern_ui import blend_color
 from ui_geometry import tuning_rectangles,compact_table_geometry,stacked_table_height
 from realtime_plot import RetainedPlot,window_samples,series_paths,next_deadline
@@ -186,7 +192,6 @@ class Desktop:
         logo=brand_mark(brand,theme_ui.ACCENT,theme_ui.WHITE);logo.pack(side="left",padx=(0,7))
         brandtext=label(brand,PRODUCT_NAME,15,theme_ui.WHITE,mast_bg);brandtext.config(font=title_font(FONT,17 if dense else 19));brandtext.pack(side="left")
         subtitle=label(mast,f"v{VERSION}",10,theme_ui.MUTED,mast_bg);subtitle.pack(side="left",padx=7 if dense else 10)
-        for w in (mast,brand,brandtext,subtitle,logo):self.chrome.bind_drag(w)
         if self.prefs["modern_chrome"] and os.name=="nt":
             for glyph,fn in (("×",self.close),("□",self.chrome.toggle_max),("—",self.chrome.minimize)):
                 FlatButton(mast,glyph,fn,mast_bg,theme_ui.WHITE,"#c34343" if glyph=="×" else theme_ui.HOT,theme_ui.MUTED,FONT,11).pack(side="right",padx=2,pady=3)
@@ -606,20 +611,57 @@ class Desktop:
             if options:
                 preferred=self.family_choices.get(workspace_layout.family(name))
                 idx=next((i for i in options if self.ws.maps[i].id==preferred),None)
-                if idx is None:idx=next((i for i in options if "low" in self.ws.maps[i].name.lower()),options[0])
+                calibration=[i for i in options if self.ws.maps[i].offset is not None]
+                if name not in workspace_layout.LOG_FAMILIES and calibration:
+                    if idx not in calibration:idx=None
+                if idx is None:
+                    candidates=options if name in workspace_layout.LOG_FAMILIES else calibration or options
+                    editable=[i for i in candidates if self.ws._can_edit_map(self.ws.maps[i],self.mode,self.phase)]
+                    candidates=editable or candidates
+                    idx=next((i for i in candidates if "low" in self.ws.maps[i].name.lower()),candidates[0])
                 self.choose_map_index(idx)
         self.place_workspace();self.draw_map();self.draw_plot()
         self.canvas.focus_set()
     def family_indices(self,name):
         name=workspace_layout.family(name) or name
-        return [i for i,m in enumerate(self.ws.maps) if m.id.startswith(("fuel","pw") if name=="Fuel" else ("ign",) if name=="Ignition" else ("lambda",))]
+        def matches(m):
+            if hasattr(m,"kp_number"):
+                title=m.name.casefold()
+                folder=m.kp_folder.casefold()
+                if title.startswith("lambda"):return name=="Lambda"
+                if folder.startswith(("ignition","knock")) or title.startswith("ignition"):return name=="Ignition"
+                if folder=="fuel":return name=="Fuel"
+                return False
+            return m.id.startswith(("fuel","pw") if name=="Fuel" else ("ign",) if name=="Ignition" else ("lambda",))
+        aliases=map_navigation.Navigation(self.ws).alias_targets
+        return [i for i,m in enumerate(self.ws.maps) if i not in aliases and matches(m)]
     def family_menu(self):
         if self.ws.empty:return
-        if hasattr(self.ws.active,"kp_number"):
+        if getattr(self.ws.active,"phase5_review",False):
+            menu=self._menu(self.cam_button)
+            folder=self.ws.active.phase5_folder
+            for i,m in enumerate(self.ws.maps):
+                if map_navigation.phase5(m) and m.phase5_folder==folder:
+                    menu.add_command(label=m.name,command=lambda i=i:self.choose_map_index(i))
+            menu.add_separator()
+            menu.add_command(label="Phase 5 MapPack…",command=self.open_phase5)
+            menu.tk_popup(self.cam_button.winfo_rootx(),self.cam_button.winfo_rooty()+self.cam_button.winfo_height())
+            return
+        if hasattr(self.ws.active,"kp_number") and not workspace_layout.family(self.prefs["active_page"]):
             menu=self._menu(self.cam_button)
             pack=self.ws.kp_session[2]
             number=self.ws.active.kp_number
-            group=next(g for g in pack.groups() if number in g.indices)
+            navigation=map_navigation.Navigation(self.ws)
+            node=navigation.node(self.ws.index)
+            if node.startswith("m"):
+                native=self.ws.maps[int(node[1:])]
+                for i,m in enumerate(self.ws.maps):
+                    if map_navigation.phase5(m) and m.phase5_folder==native.phase5_folder:
+                        menu.add_command(label=m.name,command=lambda i=i:self.choose_map_index(i))
+                menu.tk_popup(self.cam_button.winfo_rootx(),self.cam_button.winfo_rooty()+self.cam_button.winfo_height())
+                return
+            number=int(node[2:])
+            group=next(g for g in navigation.groups(pack,"") if number in g.indices)
             for i in group.indices:
                 menu.add_command(label=f"{i+1:03}  {pack.maps[i].name}",command=lambda i=i:self.open_kp_table(i))
             menu.tk_popup(self.cam_button.winfo_rootx(),self.cam_button.winfo_rooty()+self.cam_button.winfo_height())
@@ -719,13 +761,16 @@ class Desktop:
         menu.add_separator()
         options=self.family_indices(self.prefs["active_page"]) if workspace_layout.family(self.prefs["active_page"]) else range(len(self.ws.maps))
         for i in options:
-            if not hasattr(self.ws.maps[i],"kp_number"):
+            if not hasattr(self.ws.maps[i],"kp_number") and not getattr(self.ws.maps[i],"phase5_review",False):
                 menu.add_command(label=self.ws.maps[i].name,command=lambda i=i:self.choose_map_index(i))
+        if getattr(self.ws,"phase5_profile",None):
+            menu.add_separator()
+            menu.add_command(label="RNA Phase 5 MapPack…",command=self.open_phase5)
         if kp_ui.current(self.ws):
             menu.add_separator()
             menu.add_command(label="Browse MapPack…",command=self.browse_kp)
         menu.tk_popup(self.root.winfo_pointerx(),self.root.winfo_pointery())
-    def open_kp_table(self,number):
+    def open_kp_table(self,number,keep_family=False):
         session=kp_ui.current(self.ws)
         if not session:return
         binding=self.ws.kp_binding
@@ -741,9 +786,12 @@ class Desktop:
         if not self.can_switch_workspace() or self.points.drag:return
         target=binding.targets[number]
         table=self.ws.maps[target]
-        if (self.prefs["active_page"]!="Tuning" or self.prefs.get("explorer_collapsed")
+        if not keep_family and (self.prefs["active_page"]!="Tuning" or self.prefs.get("explorer_collapsed")
                 or not self.prefs.get("sidebar",True) or self.map_focus):
             self.switch_workspace("Tuning",persist=False)
+        if keep_family:
+            family=workspace_layout.family(self.prefs["active_page"])
+            if family:self.family_choices[family]=table.id
         if not hasattr(table,"kp_number"):
             self.choose_map_index(target)
             self.canvas.focus_set()
@@ -751,7 +799,7 @@ class Desktop:
         self.end_map_drag()
         self.ws.choose(target)
         self.step.set(f"{table.kp_step:.10f}".rstrip("0").rstrip("."))
-        node=f"kp{number}"
+        node=map_navigation.Navigation(self.ws).node(target)
         if not self.nav.exists(node):self.finder.query.set("")
         if self.nav.exists(node):
             self.nav.selection_set(node)
@@ -764,8 +812,20 @@ class Desktop:
     def choose_map_index(self,i):
         if not 0<=i<len(self.ws.maps):return
         m=self.ws.maps[i]
+        if getattr(m,"phase5_review",False):
+            if not self.can_switch_workspace():return
+            if self.prefs["active_page"]!="Tuning":self.switch_workspace("Tuning",persist=False)
+            self.cancel_inline();self.ws.choose(i);self.step.set("1")
+            if not self.nav.exists(f"m{i}"):self.finder.query.set("")
+            self.canvas.xview_moveto(0);self.canvas.yview_moveto(0)
+            if self.nav.exists(f"m{i}"):
+                self.nav.selection_set(f"m{i}");self.nav.see(f"m{i}")
+            if self.view!="2D" and min(m.rows,m.cols)==1:self.set_view("2D")
+            else:self.draw_map()
+            return
         if hasattr(m,"kp_number"):
-            self.open_kp_table(m.kp_number)
+            page=self.prefs["active_page"]
+            self.open_kp_table(m.kp_number,keep_family=bool(workspace_layout.family(page) and i in self.family_indices(page)))
             return
         family="Fuel" if m.id.startswith(("fuel","pw")) else "Ignition" if m.id.startswith("ign") else "Lambda"
         self.family_choices[family]=m.id
@@ -780,8 +840,11 @@ class Desktop:
             self.save_display_preferences()
         self.cancel_inline();self.ws.choose(i)
         self.step.set(str(10**(-m.dp)) if m.dp else "1")
-        if not self.nav.exists(f"m{i}"):self.finder.query.set("")
-        self.canvas.xview_moveto(0);self.canvas.yview_moveto(0);self.nav.selection_set(f"m{i}");self.nav.see(f"m{i}");self.draw_map()
+        node=map_navigation.Navigation(self.ws).node(i)
+        if not self.nav.exists(node):self.finder.query.set("")
+        self.canvas.xview_moveto(0);self.canvas.yview_moveto(0)
+        if self.nav.exists(node):self.nav.selection_set(node);self.nav.see(node)
+        self.draw_map()
     def _menu(self,parent,**kwargs):
         return tk.Menu(parent,tearoff=False,bg=PANEL,fg=FG,activebackground=ACCENT,activeforeground="#ffffff",
                        disabledforeground=MUTED,font=font_spec(max(9,10+FONT_DELTA)),borderwidth=1,**kwargs)
@@ -792,12 +855,15 @@ class Desktop:
                 ("open_btn","Open BIN…",self.open_bin,"Ctrl+O"),
                 ("kp_import","Import MapPack (.kp)…",lambda:kp_ui.choose(self,sys.modules[__name__]),""),
                 ("kp_browse","Browse MapPack…",self.browse_kp,""),
+                ("phase5_audit","RNA Phase 5 MapPack…",self.open_phase5,""),
+                ("hex_dump","Hexdump…",self.open_hexdump,"Ctrl+H"),
                 ("import_library","Import Library ZIP…",self.import_library,""),
                 ("ori_files","ORI Library…",lambda:self.choose_calibration("ORI"),""),
                 ("sd_files","Speed Density…",lambda:self.choose_calibration("SD"),""),
                 ("draft_load","Open tuning draft…",lambda: self.tuning_draft(True),""),
                 ("demo_btn","Demo profile…",self.choose_demo,""),
                 ("save_btn","Save BIN copy…",self.save_bin,"Ctrl+S"),
+                ("export_bin","Save edited BIN as…",self.export_edited_bin,"Ctrl+Shift+S"),
                 ("close_bin","Close BIN",self.close_bin,"Ctrl+W"),
                 ("ribbon_map","Export map CSV…",self.export_map,""),
                 ("ribbon_audit","Export edit audit…",self.export_audit,""),
@@ -880,6 +946,9 @@ class Desktop:
             if name in ("layout_menu","workspace_visibility"):enable=self.can_switch_workspace()
             if name in ("kp_import","kp_browse"):
                 enable=enable and self.update_idle() and self.can_switch_workspace() and (name=="kp_import" or kp_ui.current(self.ws) is not None)
+            if name=="phase5_audit":enable=bool(enable and self.ws.raw is not None and self.ws.name in rna_phase5.SUPPORTED_SW and self.can_switch_workspace())
+            if name=="hex_dump":
+                enable=bool(enable and self.update_idle() and self.can_switch_workspace() and not hexdump.source_error(self.ws))
             if name=="close_bin":enable=self.can_close_bin()
             if name in ("sd_files","ori_files"):enable=enable and self.collection.path.is_file()
             if name=="find_map":enable=self.can_switch_workspace() and self.prefs["active_page"]!="Logging"
@@ -892,10 +961,12 @@ class Desktop:
                 menu.entryconfigure(index,label="ORI / Compare"+("  ·  "+self.ori.name[-4:] if self.ori.reference else ""))
             if name=="engineering_studio":enable=self.update_idle() and not self.update_busy and not self.ws.empty
             if name=="log_analysis":enable=enable and not self.studio and self.can_switch_workspace()
+            if name=="export_bin":
+                enable=bool(enable and self.phase=="idle" and not self.recording and not bin_export.source_error(self.ws))
             if name=="save_btn":
                 menu.entryconfigure(index,label="Save tuning draft…" if self.ws.tune_source else "Save BIN copy…")
             if name=="draft_load" or (name=="save_btn" and self.ws.tune_source):
-                enable=bool(self.ws.tune_source and self.ws.active and self.can_switch_workspace() and not (self.ws.bin_badge=="MOD BIN" and jtrace.ready(self.ws) and not self.ws.sd_model and not self.ws.kp_binding))
+                enable=self.can_save_tuning_draft()
             elif name=="save_btn":enable=enable and not self.ws.protected and self.ws.bin_badge=="ORI BIN" and not self.ws.tune_source
             if name=="edit_undo":enable=self.can_edit_values() and bool(self.ws.undo)
             elif name.startswith("edit_"):enable=self.can_edit()
@@ -943,9 +1014,18 @@ class Desktop:
         session=kp_ui.current(self.ws)
         if session and self.update_idle() and not self.update_busy and not self.root.grab_current():
             return kp_ui.Browser(self,sys.modules[__name__],session[1],session[2],index)
+    def open_phase5(self):
+        if self.root.grab_current() or not self.update_idle() or self.update_busy or not self.can_switch_workspace():return
+        if not getattr(self.ws,"phase5_profile",None):
+            messagebox.showinfo("RNA Phase 5 MapPack",getattr(self.ws,"phase5_status","") or
+                                "Import the private Library ZIP, then reopen the exact ORI BIN. Existing native MOD / SD tables are unchanged.",
+                                parent=self.root)
+            return
+        return phase5_ui.AuditWindow(self,sys.modules[__name__])
     def filter_maps(self):
         session=kp_ui.current(self.ws)
         query=self.finder.query.get().strip()
+        navigation=map_navigation.Navigation(self.ws)
         if session and session is getattr(self,"_kp_last",None) and self.nav.exists("kp_group"):
             if not self._kp_filtering:
                 self._kp_expanded={int(node.rsplit("_",1)[1]) for node in self.nav.get_children("kp_group")
@@ -956,21 +1036,35 @@ class Desktop:
             self._kp_root_open=True
         self._kp_last=session
         self._kp_filtering=bool(query)
+        review_root_open=not self.nav.exists("phase5_group") or self.nav.item("phase5_group","open")
+        review_expanded={self.nav.item(n,"text") for n in self.nav.get_children("phase5_group") if self.nav.item(n,"open")} if self.nav.exists("phase5_group") else set()
         self.nav.delete(*self.nav.get_children())
         groups={}
+        review_groups={}
         for i,m in enumerate(self.ws.maps):
-            if hasattr(m,"kp_number") or not match_map(m,self.finder.query.get()):continue
+            if hasattr(m,"kp_number") or i in navigation.native:continue
+            if not match_map(m,query) and not (session and navigation.native_search(i,session[2],query)):continue
             group=map_group(m)
+            if map_navigation.phase5(m):
+                if "Phase5" not in groups:
+                    groups["Phase5"]="phase5_group"
+                    count=sum(map_navigation.phase5(t) for t in self.ws.maps)
+                    self.nav.insert("","end",iid="phase5_group",text=f"RNA MapPack · {count}",open=bool(query) or bool(review_root_open),tags=("group",))
+                if group not in review_groups:
+                    node=review_groups[group]="phase5_folder_"+str(len(review_groups))
+                    self.nav.insert("phase5_group","end",iid=node,text=group,open=bool(query) or group in review_expanded,tags=("group",))
+                changed=any(a!=b for a,b in zip(m.cells,m.original))
+                bits=("RO · " if getattr(m,"phase5_review",False) else "")+m.bits.replace(" BE","")
+                self.nav.insert(review_groups[group],"end",iid=f"m{i}",text=("• " if changed else "")+m.name,values=(bits,))
+                continue
             if group not in groups:
                 groups[group]="group"+str(len(groups));self.nav.insert("","end",iid=groups[group],text=group,open=True,tags=("group",))
-            changed=any(a!=b for a,b in zip(m.cells,m.original))
-            name=m.name.replace("Fuel · ","").replace("Ignition · ","").replace("Direct PW · ","").replace("Lambda target ","Target ")
+            changed=not is_live_table(m) and any(a!=b for a,b in zip(m.cells,m.original))
+            name=map_label(m)
             self.nav.insert(groups[group],"end",iid=f"m{i}",text=("• " if changed else "")+name,values=(m.bits.replace(" BE",""),))
-        if self.nav.exists(f"m{self.ws.index}"):
-            self.nav.selection_set(f"m{self.ws.index}");self.nav.see(f"m{self.ws.index}")
         if session:
             pack=session[2]
-            folders=pack.groups(query)
+            folders=navigation.groups(pack,query)
             if folders:
                 groups["KP"]="kp_group"
                 count=sum(len(g.indices) for g in folders)
@@ -979,11 +1073,10 @@ class Desktop:
                 expanded={g.key for g in folders} if query else self._kp_expanded
                 kp_ui.populate(self.nav,"kp_group",pack,folders,expanded)
                 self.mark_kp_changes()
-                if hasattr(self.ws.active,"kp_number"):
-                    node=f"kp{self.ws.active.kp_number}"
-                    if self.nav.exists(node):
-                        self.nav.selection_set(node)
-                        self.nav.see(node)
+        node=navigation.node(self.ws.index)
+        if self.nav.exists(node):
+            self.nav.selection_set(node)
+            self.nav.see(node)
         if not groups:self.nav.insert("","end",iid="empty",text="No maps found")
     def choose_match(self):
         ids=[i for i in range(len(self.ws.maps)) if self.nav.exists(f"m{i}")]
@@ -1006,6 +1099,7 @@ class Desktop:
         self.finder.entry.focus_set();self.finder.entry.select_range(0,"end")
     def select_map(self,event=None):
         selected=self.nav.selection()
+        if selected and selected[0]==map_navigation.Navigation(self.ws).node(self.ws.index):return
         kp_index=kp_ui.map_index(selected[0]) if selected else None
         if kp_index is not None:
             if kp_index!=getattr(self.ws.active,"kp_number",None):
@@ -1306,6 +1400,9 @@ class Desktop:
         self.inspector.show(m,self.ws.sel,self.ws.sha is not None)
         count=(abs(a-r)+1)*(abs(b-k)+1)
         i=r*m.cols+k
+        if getattr(m,"phase5_review",False):
+            self.selection.config(text=f"{count} selected  ·  Row {r+1} / Column {k+1}  ·  {fmt(m.cells[i],0)} raw  ·  Read only")
+            return
         if hasattr(m,"kp_number"):
             before,after=m.original[i],m.cells[i]
             raw=m.kp_codec.raw(after)
@@ -1315,7 +1412,13 @@ class Desktop:
         if getattr(m,"file_ignition",False):
             sim=self.ws.ram_sim
             note=f"SIM {sim.read(m.id,i):.1f}°" if sim else "RAM OFF"
+            if getattr(m,"modified_file_ignition",False) and not self.ws.editable(self.mode,self.phase):
+                note="Read only · "+note
             self.selection.config(text=f"{count} selected  ·  {self.change_count} changed  ·  BIN {m.original[i]:.1f}° → Draft {m.cells[i]:.1f}°  ·  {note}")
+            return
+        if getattr(m,"file_lambda",False):
+            status="Local draft · RAM OFF" if self.ws.editable(self.mode,self.phase) else "Read only"
+            self.selection.config(text=f"{count} selected  ·  {self.change_count} changed  ·  BIN {m.original[i]:.0f} → Draft {m.cells[i]:.0f} raw  ·  {status}")
             return
         if jtrace.tagged(m) and not jtrace.has_axes(m):
             self.selection.config(text=f"Row {r+1}  /  Column {k+1}  ·  {fmt(m.cells[i],m.display_dp)} {m.unit}  ·  Read only")
@@ -1439,13 +1542,16 @@ class Desktop:
         if self.ws.tune_source and not jtrace.tagged(m):
             source="Workshop variant" if self.ws.tune_source=="Imported ECU BIN" and self.features.features.source=="FILE PROFILE" else self.ws.tune_source
             if self.ws.bin_note:source=self.ws.bin_note
-            units="0.1° · Local draft" if m.indexed_ignition else "Raw draft only"
+            units="0.1° · Local draft" if m.indexed_ignition else "Raw · Local draft"
             if getattr(m,"sd_model",False):
                 units="ms · Model · Local draft"
                 source=("Protected · " if self.ws.protected else "")+"BENCH ONLY · Checksum unchecked"
             axis_label="RPM × MAP (kPa)" if m.bin_axes else "INDEX · check axes"
             self.map_sub.config(text=f"{axis_label}    /    {units}    /    {source}")
-        if hasattr(m,"kp_number"):
+        if getattr(m,"phase5_review",False):
+            self.map_sub.config(text=f"Phase 5   /   {m.phase5_kind}   /   ORI snapshot · Read only")
+            self.info.config(text=f"{m.phase5_id}  ·  Offset 0x{m.offset:X}\nRaw unsigned · Scaling / function unverified")
+        elif hasattr(m,"kp_number"):
             status="Local draft" if self.can_edit_values() else "Read only"
             if self.ws.sd_model:status+=" · Bench only"
             self.map_sub.config(text=f"KP   /   {m.kp_folder}   /   {m.kp_axes[0]} × {m.kp_axes[1]}   /   {m.unit}   /   {status}")
@@ -1555,9 +1661,9 @@ class Desktop:
                 if old!=new:self.nav.item(f"m{i}",text=new)
     def mark_map_changes(self,m):
         if self.ws.kp_binding:self.mark_kp_changes()
-        title=m.name.replace("Fuel · ","").replace("Ignition · ","").replace("Direct PW · ","").replace("Lambda target ","Target ")
+        title=map_label(m)
         if self.nav.exists(f"m{self.ws.index}"):
-            self.nav.item(f"m{self.ws.index}",text=("• " if self.active_changes else "")+title)
+            self.nav.item(f"m{self.ws.index}",text=("• " if self.active_changes and not is_live_table(m) else "")+title)
 
     def cancel_values(self):
         if self.value_job is not None:self.root.after_cancel(self.value_job)
@@ -1971,7 +2077,10 @@ class Desktop:
             cell,status=None,"Verified"
             if sim.replay:cell,status=sim.replay.position(time.monotonic(),self.prefs["trace_delay_ms"],self.prefs["trace_enabled"])
             if not sim.verify():cell,status=None,"MISMATCH"
-        elif self.ws.bin_badge=="MOD BIN":caption="J040 file · Read only · RAM OFF"
+        elif getattr(m,"file_lambda",False):
+            caption="BIN · 8-bit raw · Local draft · RAM OFF" if self.ws.editable(self.mode,self.phase) else "BIN · 8-bit raw · Read only · RAM OFF"
+        elif self.ws.bin_badge=="MOD BIN":
+            caption="J040 file · 0.1° · Local draft · RAM OFF" if self.ws.editable(self.mode,self.phase) else "J040 file · Read only · RAM OFF"
         elif getattr(m,"file_ignition",False):caption="BIN · 0.1° · Local draft · RAM OFF"
         elif m.id=="ignLive" and self.ws.raw is None:caption="Timing log · Import J040 ORI for Low / High"
         else:caption="Last observed" if getattr(m,"observed",None) else "Local ORI · raw"
@@ -2075,7 +2184,8 @@ class Desktop:
         self.focus_button.config(state="disabled" if self.ws.empty or self.prefs["active_page"]=="Logging" else "normal")
         if not hasattr(self,"edit_buttons"):return
         busy=self.phase in ("connecting","live","stopping") or bool(self.bench) or bool(self.programming) or bool(self.studio)
-        if self.ws.ram_sim or (self.mode in ("offline","hardware") and self.phase=="idle" and getattr(self.ws.active,"file_ignition",False)):
+        if self.ws.ram_sim or (self.mode in ("offline","hardware") and self.phase=="idle"
+                and self.ws.sha==jtrace.DIGEST and getattr(self.ws.active,"file_ignition",False)):
             self.sim_button.config(text="SIM ON ▾" if self.ws.ram_sim else "Sim RAM ▾")
             if not self.sim_button.winfo_manager():self.sim_button.pack(side="right",before=self.map_sub,padx=3)
         else:self.sim_button.pack_forget()
@@ -2166,10 +2276,13 @@ class Desktop:
             return
         self.refresh_menu_states()
         status="Library installed for this Windows account." if added else "Library already installed."
+        if self.collection.profile.is_file():status+="\nRNA Phase 5 MapPack installed. Reopen the ORI BIN to load its groups."
         messagebox.showinfo("Library",status+"\nChoose File → ORI Library or File → Speed Density.",parent=self.root)
 
     def choose_calibration(self,kind):
-        ids=protected_bin.SD if kind=="SD" else protected_bin.ORI
+        try:ids=self.collection.available(kind)
+        except ORI_ERRORS as exc:
+            messagebox.showerror("Library",str(exc),parent=self.root);return
         title="Speed Density" if kind=="SD" else "ORI Library"
         win=tk.Toplevel(self.root)
         win.title(PRODUCT_NAME+"  /  "+title)
@@ -2177,7 +2290,7 @@ class Desktop:
         body=frame(win,BG);body.pack(fill="both",expand=True,padx=22,pady=20)
         label(body,"HONDA   /   RNA     ·     "+str(len(ids))+" FILES",11,TEAL,BG).pack(anchor="w")
         label(body,title,22,FG,BG).pack(anchor="w",pady=(2,4))
-        label(body,"20 × 20   ·   Low / High   ·   Bench only" if kind=="SD" else "Ignition   /   Lambda   ·   Local draft",12,MUTED,BG).pack(anchor="w")
+        label(body,"20 × 20   ·   Low / High   ·   Bench only" if kind=="SD" else "Ignition / Lambda · RNA Phase 5 MapPack",12,MUTED,BG).pack(anchor="w")
         grid=frame(body,BG);grid.pack(fill="x",pady=14)
         def select(cal):
             win.destroy()
@@ -2254,8 +2367,15 @@ class Desktop:
         self.refresh_controls()
         self.canvas.focus_set()
 
+    def can_save_tuning_draft(self):
+        if not (self.ws.tune_source and self.ws.active and self.can_switch_workspace()):
+            return False
+        if self.ws.bin_badge=="MOD BIN" and jtrace.ready(self.ws) and not self.ws.sd_model and not self.ws.kp_binding:
+            return any(self.ws._can_edit_map(m,"offline","idle") for m in self.ws.maps)
+        return True
+
     def tuning_draft(self,load=False):
-        if not (self.ws.tune_source and self.ws.active and self.can_switch_workspace()) or self.ws.bin_badge=="MOD BIN" and jtrace.ready(self.ws) and not self.ws.sd_model and not self.ws.kp_binding:return
+        if not self.can_save_tuning_draft():return
         size_limit=32*1024*1024 if self.ws.kp_binding else 1024*1024
         options=dict(parent=self.root,filetypes=[("Didis tuning draft","*.dts.json")])
         if load:
@@ -2298,6 +2418,34 @@ class Desktop:
                 self.ws.saved_edits=self.ws.changes()
             self.info.config(text=("Draft opened" if load else "Draft saved")+"\n"+dest.name)
         except (OSError,ValueError,RecursionError) as e:messagebox.showerror("Tuning draft",str(e),parent=self.root)
+
+    def export_edited_bin(self):
+        title="Save edited BIN as"
+        if self.inline:
+            self.commit_inline(0,0)
+            if self.inline:return
+        if (self.phase!="idle" or not self.update_idle() or not self.can_switch_workspace()
+                or self.points.drag or self.drag or self.ori_queue):
+            messagebox.showinfo(title,"Finish editing, stop logging and disconnect before exporting.",parent=self.root)
+            return
+        ws=self.ws
+        source=self.bin_path
+        try:
+            export=bin_export.prepare(ws)
+            name=source.stem if source else ws.name
+            path=filedialog.asksaveasfilename(parent=self.root,title=title+"  /  Checksum unchecked",
+                initialfile=name+"_MOD_UNCHECKED.bin",defaultextension=".bin",
+                filetypes=[("Firmware BIN","*.bin")],confirmoverwrite=False)
+            if not path:return
+            if ws is not self.ws or self.phase!="idle" or self.update_busy:
+                raise ValueError("Workspace changed. Try again.")
+            bin_export.write_new(export,path,source)
+            self.info.config(text=f"BIN saved · {export.changed_bytes:,} bytes changed\nChecksum unchecked")
+            messagebox.showinfo(title,
+                f"{Path(path).name}\n1 MiB   /   {export.changed_bytes:,} bytes changed   /   {export.tables} table views\n"
+                "Checksum not calculated or verified. The original BIN and draft are unchanged.",parent=self.root)
+        except (ValueError,OSError,OverflowError) as exc:
+            messagebox.showerror(title,str(exc),parent=self.root)
 
     def save_bin(self,as_new=False):
         if self.ws.tune_source:return self.tuning_draft()
@@ -2442,12 +2590,20 @@ class Desktop:
                     return
                 if self.ori.reference:self.offer_matched_tune(self.ori)
         self.root.after(40,finish)
+    def open_hexdump(self):
+        if self.root.grab_current() or not self.update_idle() or self.update_busy or not self.can_switch_workspace():return
+        problem=hexdump.source_error(self.ws)
+        if problem:
+            messagebox.showinfo("Hexdump",problem,parent=self.root);return
+        try:return hexdump_ui.HexdumpWindow(self,sys.modules[__name__])
+        except (ValueError,OSError) as exc:messagebox.showerror("Hexdump",str(exc),parent=self.root)
     def shortcuts(self):
         def key(e,fn,allow_entry=False):
             if e.widget.winfo_toplevel()!=self.root:return
             if not allow_entry and isinstance(e.widget,(tk.Entry,ttk.Entry,ttk.Combobox,tk.Text)):return
             fn();return "break"
         self.root.bind("<Control-f>",lambda e:key(e,self.focus_search))
+        self.root.bind("<Control-h>",lambda e:key(e,self.open_hexdump,True))
         self.root.bind("<F1>",lambda e:key(e,self.open_tips,True))
         self.root.bind("<F11>",lambda e:key(e,self.toggle_map_focus))
         self.root.bind("<Escape>",lambda e:key(e,self.toggle_map_focus) if self.map_focus else None)
@@ -2459,7 +2615,7 @@ class Desktop:
         self.root.bind("<Control-o>",lambda e:key(e,self.open_bin_short,True))
         self.root.bind("<Control-w>",lambda e:key(e,self.close_bin,True))
         self.root.bind("<Control-s>",lambda e:key(e,self.save_bin_short,True))
-        self.root.bind("<Control-Shift-S>",lambda e:key(e,self.save_bin_short,True))
+        self.root.bind("<Control-Shift-S>",lambda e:key(e,self.export_edited_bin,True))
     def open_bin_short(self):
         if self.studio:return
         if not self.bench and not self.programming and not self.update_busy and self.phase not in ("live","connecting","stopping"):self.open_bin()
@@ -3216,7 +3372,7 @@ def main():
             app.apply_preferences(appearance.DEFAULT);root.update_idletasks()
             stage("Bench");app.open_bench();root.update();assert app.bench and not app.bench.running;app.bench.close()
             if callback_errors:raise RuntimeError(callback_errors[0])
-            result.update(pass_=True, map_count=len(app.ws.maps), canvas_items=len(app.canvas.find_all()),keyboard_edit=True,interpolate=True,theme_switch=True,record_pause=True,sd_demo=True,ribbon_tabs=True,dropdown_menus=True,programming_locked=True,modern_chrome=app.chrome.enabled,trace=True,workspace_editor=True,responsive_runtime=True,workspace_pages=True,retained_graph=True)
+            result.update(pass_=True, map_count=len(app.ws.maps), canvas_items=len(app.canvas.find_all()),keyboard_edit=True,interpolate=True,theme_switch=True,record_pause=True,sd_demo=True,ribbon_tabs=True,dropdown_menus=True,programming_locked=True,modern_chrome=app.chrome.enabled,native_caption=not bool(root.overrideredirect()),trace=True,workspace_editor=True,responsive_runtime=True,workspace_pages=True,retained_graph=True)
         except Exception as e:result.update(pass_=False,error=str(e),traceback=traceback.format_exc(),callback_errors=callback_errors[:3])
         finally:
             args.self_test.write_text(json.dumps(result),encoding="utf-8")

@@ -299,7 +299,7 @@ def axis_labels(axis, count, data):
 
 def matching_map(ws, entry):
     for i, m in enumerate(ws.maps):
-        if hasattr(m,"kp_number"):
+        if hasattr(m,"kp_number") or getattr(m,"phase5_review",False):
             continue
         if (m.offset, m.cols, m.rows) != (entry.address, entry.cols, entry.rows):
             continue

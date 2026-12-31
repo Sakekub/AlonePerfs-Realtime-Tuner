@@ -48,6 +48,7 @@ class EditorTests(unittest.TestCase):
     def test_undo_alias_and_modes(self):
         w=self.ws
         self.assertFalse(w.editable("hardware","live"))
+        self.assertTrue(w.editable("hardware","idle"))
         self.assertFalse(w.editable("offline","connecting"))
         w.edit("plus",.1,"offline","idle")
         w.choose(1)

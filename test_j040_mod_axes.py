@@ -1,4 +1,4 @@
-"""J040 comparison files use their own axes, without ORI edit privileges."""
+"""J040 modified ignition uses local axes and offline edits without ORI privileges."""
 import struct
 import tempfile
 import unittest
@@ -42,7 +42,7 @@ class J040Comparison(unittest.TestCase):
             Desktop.export_map(ui)
             csv=ui.export_csv.call_args.args[1]
             self.assertEqual((csv[0][-1],csv[-1][0]),(end,159.6))
-            self.assertFalse(w.editable("offline","idle"))
+            self.assertTrue(w.editable("offline","idle"))
             self.assertFalse(w.editable("hardware","live"))
         self.assertEqual((w.maps[0].cells[0],w.maps[1].cells[0]),(29.3,36.1))
         self.assertFalse(w.unsaved())

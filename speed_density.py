@@ -1,5 +1,6 @@
 """Local editor for exact copies of the eight supplied 20x20 model files."""
 import struct
+import hashlib
 from axis_model import strictly_ascending
 from desktop_model import Map
 
@@ -16,8 +17,26 @@ DIGESTS = {
 }
 
 
+# Fingerprints of the same known images, masking only supported data tables.
+EDITED_DIGESTS = {'37805-RNA-J040': 'c790bb67cced28ea0f410b1297ec93a485806eb927cd5b15b3f8ec61077cefa3', '37805-RNA-Y330': '8b1ad03cb7cd0339ccaee6c9a465f503ac1868af65fcafca9e25dc6c4baec251', '37805-RNA-Y710': '4142f9c5264a4d78fe28958511f102407e1e415be9c83d4d4bd6390040be9b5f', '37805-RNA-Y730': '0de8967d83548c9d472086ed5b5cb414dd85d515deff478a82eb712c79412a60', '37805-RNA-Y750': '5fbfa541375744fa483d5ce4f9d343784ea9cae1602a0e1103ee909be0da6079', '37805-RNA-Y820': 'e637733c5cafbc524c26db33506ec2a4ce81789819a0e2233b677f82c5dc4d17', '37805-RNA-Y830': '6b2f0faa57426baa421dde641c92b25c40be2b2381e52264436f92805f00402f', '37805-RNA-Y840': '59c813d09de088994f87fe9fab066d74df7dc412659640ffd31a8d9062320653'}
+
+
+def edited_digest(ws):
+    if len(ws.raw)!=1<<20 or len(ws.maps)!=8:return None
+    buf=bytearray(ws.raw)
+    for m in ws.maps:
+        if m.offset is None or m.rows!=10 or m.cols!=20:return None
+        size=400 if m.bits.startswith("16-bit") else 200 if m.bits=="8-bit" else 0
+        if not size or not 0<=m.offset<=len(buf)-size:return None
+        buf[m.offset:m.offset+size]=bytes(size)
+    for start in (0x7ed00,0x7f040):buf[start:start+800]=bytes(800)
+    return hashlib.sha256(buf).hexdigest()
+
+
 def attach(ws):
-    if not ws.maps or ws.bin_badge!="MOD BIN" or DIGESTS.get(ws.name)!=ws.sha:
+    if not ws.maps or ws.bin_badge!="MOD BIN" or ws.name not in DIGESTS:
+        return
+    if DIGESTS[ws.name]!=ws.sha and edited_digest(ws)!=EDITED_DIGESTS[ws.name]:
         return
     x=strictly_ascending(struct.unpack_from(">20H",ws.raw,0x7ec50),20)
     y=strictly_ascending([round(v*0.0133,2) for v in struct.unpack_from(">20H",ws.raw,0x7ec78)],20)

@@ -1,5 +1,5 @@
-VERSION = "0.7.37"
+VERSION = "1.0.0"
 BUILD = 0
 ATTEMPT = 0
-DRAFT = False
+DRAFT = True
 PRODUCT_NAME = "DidisTuningSuite"

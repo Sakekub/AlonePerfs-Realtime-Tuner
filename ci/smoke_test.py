@@ -51,7 +51,7 @@ with tempfile.TemporaryDirectory() as d:
     assert data["layout_shortcuts"] and data["layout_menu"] and data["dropdown_menus"]
     assert data["log_analysis"] and data["toolbar_status"] and data["collapse_explorer"] and data["map_dimensions"]
     assert data["retained_graph"] and data["graph_item_reuse"] and data["graph_measured_fps"]>10
-    assert data["sd_demo"] and data["ribbon_tabs"] and data["programming_locked"] and data["modern_chrome"] and data["trace"] and data["workspace_editor"] and data["responsive_runtime"] and data["workspace_pages"]
+    assert data["sd_demo"] and data["ribbon_tabs"] and data["programming_locked"] and data["native_caption"] and not data["modern_chrome"] and data["trace"] and data["workspace_editor"] and data["responsive_runtime"] and data["workspace_pages"]
 assert not (exe.parent/"_internal"/"ui"/"index.html").exists(),"Legacy browser asset must not be bundled"
 print("PASS x86 GUI, native window, keyboard edits, interpolation, themes, record and pause, undo, 3D, telemetry, bench dialog; no ECU contact")
 
