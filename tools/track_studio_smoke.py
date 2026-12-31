@@ -41,9 +41,26 @@ def run(reopen=False):
             root.geometry(size+"+0+0")
             pump()
             board=app.runtime_board
-            assert board.geometry_ok() and len(set(b[1] for b in board.rects.values()))==1,board.rects
+            # The compact family workspace reserves space for the datalog at
+            # the right. Runtime wraps when its actual canvas is too narrow.
+            import math
+            rects=list(board.rects.values())
+            assert set(board.rects)==set(app.metric) and len(rects)==8
+            assert board.geometry_ok(),board.rects
+            width=board.canvas.winfo_width()
+            height=board.canvas.winfo_height()
+            assert all(x>=0 and y>=0 and w>0 and h>0 and x+w<=width for x,y,w,h in rects),rects
+            assert not any(workspace_layout.overlap(a,b) for i,a in enumerate(rects) for b in rects[i+1:]),rects
+            if board.style=="Hybrid" and width>=400 and height>=73:
+                max_cols=min(len(rects),max(1,int(width/(108*board.scale))))
+                expected_rows=math.ceil(len(rects)/max_cols)
+                assert len({r[1] for r in rects})==expected_rows,rects
+            bottom=max(y+h for x,y,w,h in rects)
+            scrollregion=tuple(map(float,board.canvas.cget("scrollregion").split()))
+            assert scrollregion[3]>=bottom-1,scrollregion
+            if bottom>height:assert board.scrollbar.winfo_manager()=="place"
             assert not app.workspace_widgets["explorer"].winfo_ismapped()
-            print("PASS",size,len(board.rects),"runtime parameters on one row")
+            print("PASS",size,len(board.rects),"runtime parameters, adaptive rows",len({r[1] for r in rects}))
         panel=app.runtime_select()
         pump()
         win=root.grab_current()
