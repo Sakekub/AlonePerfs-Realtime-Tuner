@@ -64,6 +64,33 @@ class UniqueNavigationTests(unittest.TestCase):
         self.assertIn("RO",inserted["m8"].kwargs["values"][0])
         self.assertEqual(Desktop.family_indices(ui,"Ignition"),[0,1])
 
+    def test_hide_legacy_read_only_folder_without_removing_data(self):
+        w=attach_phase5()
+        hidden=w.maps[8]
+        hidden.phase5_folder="Civic FD RNA-Y340"
+        before=list(w.maps)
+        def tree(query=""):
+            ui=Mock(ws=w)
+            ui.finder.query.get.return_value=query
+            ui.nav.exists.return_value=False
+            ui.nav.get_children.return_value=()
+            Desktop.filter_maps(ui)
+            return {c.kwargs["iid"]:c for c in ui.nav.insert.call_args_list}
+        listing=tree()
+        self.assertNotIn("m8",listing)
+        self.assertNotIn("Civic FD RNA-Y340",[c.kwargs["text"] for c in listing.values()])
+        self.assertEqual(listing["phase5_group"].kwargs["text"],"RNA MapPack · 8")
+        self.assertEqual({k for k in listing if k.startswith("m")},{f"m{i}" for i in range(8)})
+        self.assertNotIn("m8",tree("Raw fixture"))
+        self.assertNotIn("m8",tree("Civic FD RNA-Y340"))
+        self.assertEqual(w.maps,before)
+        self.assertEqual(phase5.linked_maps(w,9),(8,))
+        self.assertFalse(w._can_edit_map(hidden,"offline","idle"))
+        # A native map is never hidden, even if its source label is the same.
+        w.maps[0].phase5_folder="Civic FD RNA-Y340"
+        self.assertIn("m0",tree())
+        self.assertTrue(w._can_edit_map(w.maps[0],"offline","idle"))
+
     def test_manual_exact_aliases_only(self):
         w=indexed_import(bytes(example("Y330")))
         p=import_pack(w);n=nav.Navigation(w)

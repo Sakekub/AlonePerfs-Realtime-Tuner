@@ -4,6 +4,7 @@ from tkinter import filedialog, messagebox, ttk
 from pathlib import Path
 
 import kp_import as kp
+from display_precision import axis_places,compact
 import kp_editor
 from font_style import font_spec
 
@@ -262,9 +263,10 @@ class Browser:
         data = v.raw if self.raw else v.values
         numbers = [n for n in data if n is not None]
         lo,hi = min(numbers,default=0),max(numbers,default=0)
-        decimals = 0 if self.raw else kp.display_places(m)
+        decimals = 0 if self.raw else kp.display_places(m,v.values)
         texts = [kp.display(x,decimals) for x in data]
-        xlabels,ylabels = [[kp.display(n) for n in axis] for axis in (v.x,v.y)]
+        xp,yp=axis_places(v.x_unit,v.x),axis_places(v.y_unit,v.y)
+        xlabels,ylabels = [compact(n,xp) for n in v.x],[compact(n,yp) for n in v.y]
         from tkinter.font import Font
         font = Font(root=self.win,font=font_spec(10))
         cw = max(48,max(font.measure(t) for t in set(texts+xlabels))+14)
@@ -303,7 +305,7 @@ class Browser:
         c.delete("cursor")
         c.create_rectangle(side+x*cw,(y+1)*ch,side+(x+1)*cw,(y+2)*ch,outline="white",width=2,tags="cursor")
         m = self.pack.maps[self.current]
-        self.footer.config(text=f"X  {kp.display(v.x[x])} {v.x_unit}    /    Y  {kp.display(v.y[y])} {v.y_unit}    /    Raw  {v.raw[i]}    /    Scaled  {kp.display(v.values[i],kp.display_places(m))} {m.unit}")
+        self.footer.config(text=f"X  {compact(v.x[x],axis_places(v.x_unit,v.x))} {v.x_unit}    /    Y  {compact(v.y[y],axis_places(v.y_unit,v.y))} {v.y_unit}    /    Raw  {v.raw[i]}    /    Scaled  {kp.display(v.values[i],kp.display_places(m,v.values))} {m.unit}")
 
     def open_editor(self):
         if self.link is None or self.source is not self.app.ws or self.source.sha != self.sha:

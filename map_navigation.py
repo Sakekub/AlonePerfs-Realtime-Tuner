@@ -8,6 +8,13 @@ def phase5(m):
     return bool(getattr(m,"phase5_native",False) or getattr(m,"phase5_review",False))
 
 
+def visible_in_explorer(m):
+    """Hide the legacy Civic FD RNA-Y340 review folder, not its audit records."""
+    return not (getattr(m,"phase5_review",False)
+                and not getattr(m,"phase5_native",False)
+                and getattr(m,"phase5_folder","").strip().casefold()=="civic fd rna-y340")
+
+
 class Navigation:
     def __init__(self,ws):
         self.ws=ws

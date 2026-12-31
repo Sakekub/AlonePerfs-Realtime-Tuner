@@ -9,7 +9,7 @@ import phase5_ui
 import rna_phase5
 from map_loading import MapPackNotice
 import map_navigation
-from kp_import import display as kp_label
+from display_precision import axis_text
 from rna_signals import RNA_NAMES
 import passthru
 import sys
@@ -1043,13 +1043,14 @@ class Desktop:
         groups={}
         review_groups={}
         for i,m in enumerate(self.ws.maps):
+            if not map_navigation.visible_in_explorer(m):continue
             if hasattr(m,"kp_number") or i in navigation.native:continue
             if not match_map(m,query) and not (session and navigation.native_search(i,session[2],query)):continue
             group=map_group(m)
             if map_navigation.phase5(m):
                 if "Phase5" not in groups:
                     groups["Phase5"]="phase5_group"
-                    count=sum(map_navigation.phase5(t) for t in self.ws.maps)
+                    count=sum(map_navigation.phase5(t) and map_navigation.visible_in_explorer(t) for t in self.ws.maps)
                     self.nav.insert("","end",iid="phase5_group",text=f"RNA MapPack · {count}",open=bool(query) or bool(review_root_open),tags=("group",))
                 if group not in review_groups:
                     node=review_groups[group]="phase5_folder_"+str(len(review_groups))
@@ -1346,7 +1347,7 @@ class Desktop:
             if not changed_axes:return
             axes=f"{m.x[k]} rpm   /   {m.y[r]} kPa" if self.ws.sha is None or jtrace.has_axes(m) or m.bin_axes else f"Row {r+1}   /   Column {k+1}"
             if hasattr(m,"kp_axes"):
-                axes=f"X   {kp_label(m.x[k])} {m.kp_axes[0]}   /   Y   {kp_label(m.y[r])} {m.kp_axes[1]}"
+                axes=f"X   {axis_text(m,0,m.x[k])} {m.kp_axes[0]}   /   Y   {axis_text(m,1,m.y[r])} {m.kp_axes[1]}"
             if trace:
                 xs,ys=trace_axes(self.ws)
                 axes=f"TRACE    {xs[k]:g} rpm   /   {ys[r]:g} kPa"
@@ -1589,9 +1590,8 @@ class Desktop:
             corner="kPa / rpm" if axes else "INDEX"
             if hasattr(m,"kp_axes"):
                 corner="INDEX" if m.kp_axes==("Index","Index") else f"{m.kp_axes[1][:8]} / {m.kp_axes[0][:8]}"
-            axis_label=kp_label if hasattr(m,"kp_axes") else lambda v:f"{v:g}"
-            xlabels=[axis_label(v) for v in axes[0]] if axes else [str(k+1) for k in range(m.cols)]
-            ylabels=[axis_label(v) for v in axes[1]] if axes else [str(r+1) for r in range(m.rows)]
+            xlabels=[axis_text(m,0,v) if hasattr(m,"kp_axes") else f"{v:g}" for v in axes[0]] if axes else [str(k+1) for k in range(m.cols)]
+            ylabels=[axis_text(m,1,v) if hasattr(m,"kp_axes") else f"{v:g}" for v in axes[1]] if axes else [str(r+1) for r in range(m.rows)]
             left,top,cw,ch=compact_table_geometry(scale,zoom,max(cell_font.measure(fmt(min(values,default=0),m.display_dp)),cell_font.measure(fmt(max(values,default=0),m.display_dp))),max(map(self.axis_font.measure,xlabels)),max([self.axis_font.measure(corner),*map(self.axis_font.measure,ylabels)]),cell_font.metrics("linespace"),self.axis_font.metrics("linespace"))
             if zoom==100 or self.map_focus:
                 left=max(left,round(60*scale))

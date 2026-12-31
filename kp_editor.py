@@ -4,6 +4,7 @@ import math
 import struct
 
 import kp_import as kp
+from display_precision import axis_places
 from desktop_model import Map
 
 
@@ -72,9 +73,10 @@ def make_map(entry, preview, number, folder):
     m = Map(f"kp_{number+1:04}",entry.name,bits,unit,low,high,dp,values,values[:],
             entry.address,list(preview.x),list(preview.y),"KP · Local draft")
     m.kp_number = number
-    m.kp_display_dp = kp.display_places(entry)
+    m.kp_display_dp = kp.display_places(entry,values)
     m.kp_folder = folder
     m.kp_axes = preview.x_unit,preview.y_unit
+    m.kp_axis_dp = tuple(axis_places(unit,axis) for unit,axis in zip(m.kp_axes,(m.x,m.y)))
     m.kp_step = abs(entry.factor) if not entry.inverse else 0.001
     m.kp_codec = codec
     return m

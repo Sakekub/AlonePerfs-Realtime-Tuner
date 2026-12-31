@@ -1,7 +1,9 @@
-# DidisTuningSuite 1.0.2
+# DidisTuningSuite 1.0.3
 
 Windows x86 public test release. Update through the existing in-app update feed. The setup installer retains the same application directory, shortcuts and local settings.
 
+- Table-specific display precision: compact speed/TPS limits, percentage, MAP, AFR, Lambda and voltage values; exact raw counts, existing scale formulas and draft encoding are retained.
+- Explorer cleanup: the legacy `Civic FD RNA-Y340` read-only review folder is hidden in the main explorer and search for every supported RNA; descriptor records and audit links are unchanged.
 - Calibration: separate **Live Table** group (Injector PW, Ignition Timing, Lambda Measured), with no duplicate native Ignition/Lambda map entries in RNA MapPack.
 - Import ordinary WinOLS KP files into grouped offline editor, including 8/16/32-bit formats; exact native aliases appear once in the main explorer.
 - Ctrl+O opens a full external BIN, Ctrl+S saves a draft, Ctrl+Shift+S saves a new BIN for supported, editable tables. Original files are not overwritten. Checksum correction is not included.

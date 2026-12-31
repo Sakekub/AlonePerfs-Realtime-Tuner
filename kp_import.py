@@ -1,6 +1,7 @@
 """Read unprotected WinOLS map definitions. Table bytes always come from the current BIN."""
 from dataclasses import dataclass
 from decimal import Decimal
+from display_precision import value_places
 from pathlib import Path
 import hashlib
 import math
@@ -336,15 +337,16 @@ def scale_places(entry):
                     for v in (entry.factor, entry.offset)))
 
 
-def display_places(entry):
-    # Keep scaled bytes scaled. A whole-number scale needs no fractional digits.
-    return 3 if entry.inverse else min(3, scale_places(entry))
+def display_places(entry,values=()):
+    # Display precision is independent of full editor/codec precision.
+    available=3 if entry.inverse else min(6, scale_places(entry))
+    return value_places(entry.name,entry.unit,entry.factor,entry.inverse,available,values)
 
 
 def display(value, decimals=None):
     """None selects compact axis labels. Raw values explicitly use zero."""
     if value is None:
         return "—"
-    n = 3 if decimals is None else min(3, max(0, decimals))
+    n = 3 if decimals is None else min(6, max(0, decimals))
     text = f"{value:z.{n}f}"
     return text.rstrip("0").rstrip(".") if decimals is None else text

@@ -2,7 +2,7 @@
 import tkinter as tk
 import math
 from modern_ui import RuntimeBoard, blend_color
-from kp_import import display as kp_label
+from display_precision import axis_text
 from font_style import font_spec,table_spec
 from display_config import SERIES_BY_KEY,channel_color,limits
 import workspace_layout as layout
@@ -168,8 +168,8 @@ def sections(c,m,sel):
         labels=["RPM SLICE" if n==0 else "MAP SLICE",fixed,f"{current:.{m.display_dp}f} {m.unit}",axis[0],axis[-1]]
         if hasattr(m,"kp_axes"):
             fixed_value=m.y[r] if n==0 else m.x[k]
-            labels=[f"{m.kp_axes[n]} SLICE",f"{kp_label(fixed_value)} {m.kp_axes[1-n]}",
-                    labels[2],kp_label(axis[0]),kp_label(axis[-1])]
+            labels=[f"{m.kp_axes[n]} SLICE",f"{axis_text(m,1-n,fixed_value)} {m.kp_axes[1-n]}",
+                    labels[2],axis_text(m,n,axis[0]),axis_text(m,n,axis[-1])]
         for item,text in zip(items,labels):c.itemconfigure(item,text=text)
         pts=[(x+room*(tick-axis[0])/(axis[-1]-axis[0]),y+88-80*((v-lo)/(hi-lo) if hi!=lo else .5)) for tick,v in zip(axis,values)]
         c.coords(items[-3],*[v for point in pts for v in point])

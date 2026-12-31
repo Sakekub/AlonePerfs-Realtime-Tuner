@@ -1,6 +1,6 @@
 """Interaction for the retained 3D surface, shared by all map layouts."""
 from dataclasses import dataclass
-from kp_import import display as kp_label
+from display_precision import axis_text
 from font_style import font_spec, table_spec
 
 
@@ -61,7 +61,7 @@ class SurfaceEditor:
         x,y,_=c.surface_points[key]
         title=(f"{m.x[k]} rpm   /   {m.y[r]} kPa" if a.ws.sha is None or (getattr(m,"j040",False) and getattr(m,"log_axes",None) is not None) or getattr(m,"bin_axes",False) else f"Row {r+1}   /   Column {k+1}")
         if hasattr(m,"kp_axes"):
-            title=f"X  {kp_label(m.x[k])} {m.kp_axes[0]}   /   Y  {kp_label(m.y[r])} {m.kp_axes[1]}"
+            title=f"X  {axis_text(m,0,m.x[k])} {m.kp_axes[0]}   /   Y  {axis_text(m,1,m.y[r])} {m.kp_axes[1]}"
         text=f"{value:.{m.display_dp}f} {m.unit}"
         if original is not None and original!=value:
             text=f"{original:.{m.display_dp}f}  →  {text}"

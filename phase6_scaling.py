@@ -5,6 +5,7 @@ from pathlib import Path
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.exceptions import InvalidTag
 from bundled_mappack import _KEY
+from display_precision import value_places,axis_places
 RESOURCE=Path(__file__).resolve().parent/"assets"/"catalog"/"21ad9f0c75e84b32.rsc"
 MAGIC=b"DTSMP06"
 SIZE=65536
@@ -91,6 +92,8 @@ def apply_review(m,d,cells,axes,rule):
     values,unit,dp,note=describe_z(rule["z"],cells,d["element_bits"])
     m.phase6_raw=cells[:]
     m.cells=values;m.original=values[:];m.unit=unit;m.dp=dp
+    z=rule["z"]
+    m.kp_display_dp=value_places(m.name,unit,z.get("factor"),z.get("inverse",False),dp,values)
     finite=[v for v in values if v is not None]
     m.lo=min(finite,default=0);m.hi=max(finite,default=1)
     names=["Index","Index"];notes=[note];count=0
@@ -101,6 +104,7 @@ def apply_review(m,d,cells,axes,rule):
         else:m.y=out;m.original_y=out[:]
         notes.append(detail);count+=s
     m.kp_axes=tuple(names)
+    m.kp_axis_dp=tuple(axis_places(name,axis) for name,axis in zip(names,(m.x,m.y)))
     m.phase6_note=" · ".join(notes)
     m.phase6_signed_axes=count
     m.source="Phase 6 · KP scale review · Read only"
