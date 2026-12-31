@@ -1,5 +1,6 @@
 """Interaction for the retained 3D surface, shared by all map layouts."""
 from dataclasses import dataclass
+from kp_import import display as kp_label
 from font_style import font_spec, table_spec
 
 
@@ -59,9 +60,11 @@ class SurfaceEditor:
         if key not in c.surface_points:return
         x,y,_=c.surface_points[key]
         title=(f"{m.x[k]} rpm   /   {m.y[r]} kPa" if a.ws.sha is None or (getattr(m,"j040",False) and getattr(m,"log_axes",None) is not None) or getattr(m,"bin_axes",False) else f"Row {r+1}   /   Column {k+1}")
-        text=f"{value:.{m.dp}f} {m.unit}"
+        if hasattr(m,"kp_axes"):
+            title=f"X  {kp_label(m.x[k])} {m.kp_axes[0]}   /   Y  {kp_label(m.y[r])} {m.kp_axes[1]}"
+        text=f"{value:.{m.display_dp}f} {m.unit}"
         if original is not None and original!=value:
-            text=f"{original:.{m.dp}f}  →  {text}"
+            text=f"{original:.{m.display_dp}f}  →  {text}"
         elif not a.can_edit_values():text+="   ·   Locked"
         if not getattr(c,"point_tip",None):
             c.point_tip=(
@@ -148,7 +151,7 @@ class SurfaceEditor:
         self.label(c,g.key,value,g.old)
         if a.map_geom:
             i=g.key[0]*g.table.cols+g.key[1]
-            a.canvas.itemconfigure(f"cell_{i}",text=f"{value:.{g.table.dp}f}")
+            a.canvas.itemconfigure(f"cell_{i}",text=f"{value:.{g.table.display_dp}f}")
 
     def finish(self,e):
         if e is None:return self.cancel()
@@ -160,7 +163,15 @@ class SurfaceEditor:
             a=self.app
             # At an extremum normalization can leave this vertex exactly where it started.
             g.layer.preview(g.canvas,g.key,g.vertex_y)
-            a.ws.edit("set",g.current,a.mode,a.phase)
+            try:changed=a.ws.edit("set",g.current,a.mode,a.phase)
+            except ValueError as exc:
+                from tkinter import messagebox
+                a.draw_map()
+                messagebox.showwarning("Edit",str(exc),parent=a.root)
+                return "break"
+            if not changed and hasattr(g.table,"kp_number"):
+                a.draw_map()
+                return "break"
             a.request_values()
             a.flush_values()
         else:self.app.draw_map()

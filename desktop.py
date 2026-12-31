@@ -1,6 +1,8 @@
 """DidisTuningSuite Windows desktop tuner. Native Tk window; no browser/HTTP service."""
 import studio_colors as theme_ui
 import protected_bin
+import kp_ui
+from kp_import import display as kp_label
 from rna_signals import RNA_NAMES
 import passthru
 import sys
@@ -613,6 +615,15 @@ class Desktop:
         return [i for i,m in enumerate(self.ws.maps) if m.id.startswith(("fuel","pw") if name=="Fuel" else ("ign",) if name=="Ignition" else ("lambda",))]
     def family_menu(self):
         if self.ws.empty:return
+        if hasattr(self.ws.active,"kp_number"):
+            menu=self._menu(self.cam_button)
+            pack=self.ws.kp_session[2]
+            number=self.ws.active.kp_number
+            group=next(g for g in pack.groups() if number in g.indices)
+            for i in group.indices:
+                menu.add_command(label=f"{i+1:03}  {pack.maps[i].name}",command=lambda i=i:self.open_kp_table(i))
+            menu.tk_popup(self.cam_button.winfo_rootx(),self.cam_button.winfo_rooty()+self.cam_button.winfo_height())
+            return
         name=self.prefs["active_page"]
         if name not in ("Fuel","Ignition","Lambda"):
             m=self.ws.active
@@ -707,11 +718,55 @@ class Desktop:
         menu.add_command(label="Show calibration explorer" if self.prefs.get("explorer_collapsed") else "Hide calibration explorer",command=self.toggle_explorer,state="normal" if self.prefs["sidebar"] else "disabled")
         menu.add_separator()
         options=self.family_indices(self.prefs["active_page"]) if workspace_layout.family(self.prefs["active_page"]) else range(len(self.ws.maps))
-        for i in options:menu.add_command(label=self.ws.maps[i].name,command=lambda i=i:self.choose_map_index(i))
+        for i in options:
+            if not hasattr(self.ws.maps[i],"kp_number"):
+                menu.add_command(label=self.ws.maps[i].name,command=lambda i=i:self.choose_map_index(i))
+        if kp_ui.current(self.ws):
+            menu.add_separator()
+            menu.add_command(label="Browse MapPack…",command=self.browse_kp)
         menu.tk_popup(self.root.winfo_pointerx(),self.root.winfo_pointery())
+    def open_kp_table(self,number):
+        session=kp_ui.current(self.ws)
+        if not session:return
+        binding=self.ws.kp_binding
+        if binding is None:
+            self.browse_kp(number)
+            return
+        if number not in binding.targets:
+            messagebox.showinfo("MapPack",binding.errors.get(number,"No matching table."),parent=self.root)
+            return
+        if self.inline:
+            self.commit_inline(0,0)
+            if self.inline:return
+        if not self.can_switch_workspace() or self.points.drag:return
+        target=binding.targets[number]
+        table=self.ws.maps[target]
+        if (self.prefs["active_page"]!="Tuning" or self.prefs.get("explorer_collapsed")
+                or not self.prefs.get("sidebar",True) or self.map_focus):
+            self.switch_workspace("Tuning",persist=False)
+        if not hasattr(table,"kp_number"):
+            self.choose_map_index(target)
+            self.canvas.focus_set()
+            return
+        self.end_map_drag()
+        self.ws.choose(target)
+        self.step.set(f"{table.kp_step:.10f}".rstrip("0").rstrip("."))
+        node=f"kp{number}"
+        if not self.nav.exists(node):self.finder.query.set("")
+        if self.nav.exists(node):
+            self.nav.selection_set(node)
+            self.nav.see(node)
+        self.canvas.xview_moveto(0);self.canvas.yview_moveto(0)
+        if self.view!="2D" and min(table.rows,table.cols)==1:self.set_view("2D")
+        else:self.draw_map()
+        self.canvas.focus_set()
+
     def choose_map_index(self,i):
         if not 0<=i<len(self.ws.maps):return
         m=self.ws.maps[i]
+        if hasattr(m,"kp_number"):
+            self.open_kp_table(m.kp_number)
+            return
         family="Fuel" if m.id.startswith(("fuel","pw")) else "Ignition" if m.id.startswith("ign") else "Lambda"
         self.family_choices[family]=m.id
         active=self.prefs["active_page"]
@@ -735,6 +790,8 @@ class Desktop:
         all_actions={
             "File":[
                 ("open_btn","Open BIN…",self.open_bin,"Ctrl+O"),
+                ("kp_import","Import MapPack (.kp)…",lambda:kp_ui.choose(self,sys.modules[__name__]),""),
+                ("kp_browse","Browse MapPack…",self.browse_kp,""),
                 ("import_library","Import Library ZIP…",self.import_library,""),
                 ("ori_files","ORI Library…",lambda:self.choose_calibration("ORI"),""),
                 ("sd_files","Speed Density…",lambda:self.choose_calibration("SD"),""),
@@ -821,6 +878,8 @@ class Desktop:
         for name,(menu,index) in self.menu_entries.items():
             enable=not busy and not self.update_busy
             if name in ("layout_menu","workspace_visibility"):enable=self.can_switch_workspace()
+            if name in ("kp_import","kp_browse"):
+                enable=enable and self.update_idle() and self.can_switch_workspace() and (name=="kp_import" or kp_ui.current(self.ws) is not None)
             if name=="close_bin":enable=self.can_close_bin()
             if name in ("sd_files","ori_files"):enable=enable and self.collection.path.is_file()
             if name=="find_map":enable=self.can_switch_workspace() and self.prefs["active_page"]!="Logging"
@@ -836,7 +895,7 @@ class Desktop:
             if name=="save_btn":
                 menu.entryconfigure(index,label="Save tuning draft…" if self.ws.tune_source else "Save BIN copy…")
             if name=="draft_load" or (name=="save_btn" and self.ws.tune_source):
-                enable=bool(self.ws.tune_source and self.ws.active and self.can_switch_workspace() and not (self.ws.bin_badge=="MOD BIN" and jtrace.ready(self.ws) and not self.ws.sd_model))
+                enable=bool(self.ws.tune_source and self.ws.active and self.can_switch_workspace() and not (self.ws.bin_badge=="MOD BIN" and jtrace.ready(self.ws) and not self.ws.sd_model and not self.ws.kp_binding))
             elif name=="save_btn":enable=enable and not self.ws.protected and self.ws.bin_badge=="ORI BIN" and not self.ws.tune_source
             if name=="edit_undo":enable=self.can_edit_values() and bool(self.ws.undo)
             elif name.startswith("edit_"):enable=self.can_edit()
@@ -880,11 +939,27 @@ class Desktop:
         self.finder.query.set("")
         self.place_workspace()
         self.draw_map()
+    def browse_kp(self,index=None):
+        session=kp_ui.current(self.ws)
+        if session and self.update_idle() and not self.update_busy and not self.root.grab_current():
+            return kp_ui.Browser(self,sys.modules[__name__],session[1],session[2],index)
     def filter_maps(self):
+        session=kp_ui.current(self.ws)
+        query=self.finder.query.get().strip()
+        if session and session is getattr(self,"_kp_last",None) and self.nav.exists("kp_group"):
+            if not self._kp_filtering:
+                self._kp_expanded={int(node.rsplit("_",1)[1]) for node in self.nav.get_children("kp_group")
+                                   if self.nav.item(node,"open")}
+                self._kp_root_open=self.nav.item("kp_group","open")
+        else:
+            self._kp_expanded=set()
+            self._kp_root_open=True
+        self._kp_last=session
+        self._kp_filtering=bool(query)
         self.nav.delete(*self.nav.get_children())
         groups={}
         for i,m in enumerate(self.ws.maps):
-            if not match_map(m,self.finder.query.get()):continue
+            if hasattr(m,"kp_number") or not match_map(m,self.finder.query.get()):continue
             group=map_group(m)
             if group not in groups:
                 groups[group]="group"+str(len(groups));self.nav.insert("","end",iid=groups[group],text=group,open=True,tags=("group",))
@@ -893,12 +968,31 @@ class Desktop:
             self.nav.insert(groups[group],"end",iid=f"m{i}",text=("• " if changed else "")+name,values=(m.bits.replace(" BE",""),))
         if self.nav.exists(f"m{self.ws.index}"):
             self.nav.selection_set(f"m{self.ws.index}");self.nav.see(f"m{self.ws.index}")
+        if session:
+            pack=session[2]
+            folders=pack.groups(query)
+            if folders:
+                groups["KP"]="kp_group"
+                count=sum(len(g.indices) for g in folders)
+                self.nav.insert("","end",iid="kp_group",text=f"MapPack · {len(folders)}",
+                                values=(str(count),),open=bool(query) or self._kp_root_open,tags=("group",))
+                expanded={g.key for g in folders} if query else self._kp_expanded
+                kp_ui.populate(self.nav,"kp_group",pack,folders,expanded)
+                self.mark_kp_changes()
+                if hasattr(self.ws.active,"kp_number"):
+                    node=f"kp{self.ws.active.kp_number}"
+                    if self.nav.exists(node):
+                        self.nav.selection_set(node)
+                        self.nav.see(node)
         if not groups:self.nav.insert("","end",iid="empty",text="No maps found")
     def choose_match(self):
         ids=[i for i in range(len(self.ws.maps)) if self.nav.exists(f"m{i}")]
         if ids:
             self.choose_map_index(ids[0])
             self.canvas.focus_set()
+        elif self.nav.exists("kp_group"):
+            folder=self.nav.get_children("kp_group")[0]
+            self.open_kp_table(kp_ui.map_index(self.nav.get_children(folder)[0]))
         else:self.root.bell()
         return "break"
     def clear_map_search(self):
@@ -912,6 +1006,12 @@ class Desktop:
         self.finder.entry.focus_set();self.finder.entry.select_range(0,"end")
     def select_map(self,event=None):
         selected=self.nav.selection()
+        kp_index=kp_ui.map_index(selected[0]) if selected else None
+        if kp_index is not None:
+            if kp_index!=getattr(self.ws.active,"kp_number",None):
+                if self.ws.kp_binding is None:self.nav.selection_remove(selected[0])
+                self.open_kp_table(kp_index)
+            return
         if selected and selected[0].startswith("m"):
             i=int(selected[0][1:])
             if i!=self.ws.index:
@@ -1147,9 +1247,11 @@ class Desktop:
         if state!=c.readout_state:
             changed_axes=c.readout_state is None or c.readout_state[:2]!=(r,k) or c.readout_state[3]!=trace
             c.readout_state=state
-            c.surface_value.configure(text=f"{fmt(value,m.dp)} {m.unit}".rstrip(),fg=self.prefs["trace_color"] if trace else self.map_colors.readout)
+            c.surface_value.configure(text=f"{fmt(value,m.display_dp)} {m.unit}".rstrip(),fg=self.prefs["trace_color"] if trace else self.map_colors.readout)
             if not changed_axes:return
             axes=f"{m.x[k]} rpm   /   {m.y[r]} kPa" if self.ws.sha is None or jtrace.has_axes(m) or m.bin_axes else f"Row {r+1}   /   Column {k+1}"
+            if hasattr(m,"kp_axes"):
+                axes=f"X   {kp_label(m.x[k])} {m.kp_axes[0]}   /   Y   {kp_label(m.y[r])} {m.kp_axes[1]}"
             if trace:
                 xs,ys=trace_axes(self.ws)
                 axes=f"TRACE    {xs[k]:g} rpm   /   {ys[r]:g} kPa"
@@ -1199,31 +1301,39 @@ class Desktop:
         if self.ws.sha is None and not jtrace.tagged(m):
             note=rna_tout.cell_note(m,r*m.cols+k) if self.ws.tout_cal else "Demo axes"
             inc=f"     ·     PgUp / PgDn   ±{m.page_step} {m.unit.split()[0]}" if m.page_step and self.can_edit_values() else ""
-            self.map_sub.config(text=f"SELECTED      {m.x[k]} rpm     /     {m.y[r]} kPa     /     {fmt(m.cells[r*m.cols+k],m.dp)} {m.unit}       ·       {note}{inc}")
+            self.map_sub.config(text=f"SELECTED      {m.x[k]} rpm     /     {m.y[r]} kPa     /     {fmt(m.cells[r*m.cols+k],m.display_dp)} {m.unit}       ·       {note}{inc}")
 
         self.inspector.show(m,self.ws.sel,self.ws.sha is not None)
         count=(abs(a-r)+1)*(abs(b-k)+1)
         i=r*m.cols+k
+        if hasattr(m,"kp_number"):
+            before,after=m.original[i],m.cells[i]
+            raw=m.kp_codec.raw(after)
+            raw_text=f"{m.kp_codec.raw(before)} → {raw}" if before!=after else str(raw)
+            self.selection.config(text=f"{m.bits}  ·  Raw {raw_text}  ·  BIN {fmt(before,m.display_dp)} → Draft {fmt(after,m.display_dp)} {m.unit}  ·  {count} selected  ·  {self.active_changes} changed here")
+            return
         if getattr(m,"file_ignition",False):
             sim=self.ws.ram_sim
             note=f"SIM {sim.read(m.id,i):.1f}°" if sim else "RAM OFF"
             self.selection.config(text=f"{count} selected  ·  {self.change_count} changed  ·  BIN {m.original[i]:.1f}° → Draft {m.cells[i]:.1f}°  ·  {note}")
             return
         if jtrace.tagged(m) and not jtrace.has_axes(m):
-            self.selection.config(text=f"Row {r+1}  /  Column {k+1}  ·  {fmt(m.cells[i],m.dp)} {m.unit}  ·  Read only")
+            self.selection.config(text=f"Row {r+1}  /  Column {k+1}  ·  {fmt(m.cells[i],m.display_dp)} {m.unit}  ·  Read only")
             return
         if jtrace.tagged(m):
-            self.selection.config(text=f"Selected   {m.x[k]} rpm  /  {m.y[r]:g} kPa  ·  {fmt(m.cells[i],m.dp)} {m.unit}  ·  Read only")
+            self.selection.config(text=f"Selected   {m.x[k]} rpm  /  {m.y[r]:g} kPa  ·  {fmt(m.cells[i],m.display_dp)} {m.unit}  ·  Read only")
             return
-        self.selection.config(text=f"{count} selected  ·  {self.change_count} changed  ·  Original {fmt(m.original[i],m.dp)} → {fmt(m.cells[i],m.dp)}  ·  {'Demo only' if self.ws.sha is None else 'Local draft' if self.ws.tune_source else 'Read-only source'}")
+        self.selection.config(text=f"{count} selected  ·  {self.change_count} changed  ·  Original {fmt(m.original[i],m.display_dp)} → {fmt(m.cells[i],m.display_dp)}  ·  {'Demo only' if self.ws.sha is None else 'Local draft' if self.ws.tune_source else 'Read-only source'}")
 
     def draw_surface(self,c,m,w,h,lo,hi,compact=False):
         c.configure(scrollregion=(0,0,w,h));c.xview_moveto(0);c.yview_moveto(0)
         axes=trace_axes(self.ws) if self.ws.sha is None or self.map_log.page or jtrace.has_axes(m) or m.bin_axes else None
         observed=getattr(m,"observed",None)
         if observed:lo,hi=m.lo,m.hi
+        if hasattr(m,"kp_axes"):axes=(m.x,m.y)
         mesh=SurfaceMesh([None]*len(m.cells) if observed else m.cells,m.rows,m.cols,*(axes or (None,None)))
         names=("RPM","MAP (kPa)") if axes else ("Column","Row")
+        if hasattr(m,"kp_axes"):names=m.kp_axes
         def tint(value):return heat_fill(value,lo,hi,self.map_colors.card)
         c.surface_layer=SurfaceLayer(c,mesh,w,h,self.camera(),(self.map_colors.line,self.map_colors.panel,self.map_colors.muted,self.map_colors.fg),names,font_spec(9),tint)
         if hasattr(c,"cuts"):del c.cuts
@@ -1261,7 +1371,7 @@ class Desktop:
     def surface_legend(self,c,m,lo,hi,initial=False):
         w,h=c.surface_layer.size
         full=w>=540 and h>=140 and lo!=hi
-        labels=(fmt(lo,m.dp),fmt(hi,m.dp)+" "+m.unit) if full else (f"Min {fmt(lo,m.dp)}  /  Max {fmt(hi,m.dp)}  ·  {m.unit}",)
+        labels=(fmt(lo,m.display_dp),fmt(hi,m.display_dp)+" "+m.unit) if full else (f"Min {fmt(lo,m.display_dp)}  /  Max {fmt(hi,m.display_dp)}  ·  {m.unit}",)
         if not initial:
             if len(labels)==len(c.legend):
                 for item,text in zip(c.legend,labels):c.itemconfigure(item,text=text)
@@ -1335,7 +1445,13 @@ class Desktop:
                 source=("Protected · " if self.ws.protected else "")+"BENCH ONLY · Checksum unchecked"
             axis_label="RPM × MAP (kPa)" if m.bin_axes else "INDEX · check axes"
             self.map_sub.config(text=f"{axis_label}    /    {units}    /    {source}")
-        self.info.config(text=(f"Offset  0x{m.offset:X}\n" if m.offset is not None and not jtrace.tagged(m) else "")+"No calibration transferred")
+        if hasattr(m,"kp_number"):
+            status="Local draft" if self.can_edit_values() else "Read only"
+            if self.ws.sd_model:status+=" · Bench only"
+            self.map_sub.config(text=f"KP   /   {m.kp_folder}   /   {m.kp_axes[0]} × {m.kp_axes[1]}   /   {m.unit}   /   {status}")
+            self.info.config(text=f"MapPack   /   #{m.kp_number+1:03}\n{status}")
+        else:
+            self.info.config(text=(f"Offset  0x{m.offset:X}\n" if m.offset is not None and not jtrace.tagged(m) else "")+"No calibration transferred")
         values=[v for v in m.cells if v is not None];lo=min(values,default=0);hi=max(values,default=1)
         if getattr(m,"observed",None):lo,hi=m.lo,m.hi
         self.map_limits=lo,hi
@@ -1356,22 +1472,27 @@ class Desktop:
             cell_font=sized_font(size)
             scale=float(self.root.tk.call("tk","scaling"))/(96/72)
             axes=trace_axes(self.ws) if self.ws.sha is None or self.map_log.page or jtrace.has_axes(m) or m.bin_axes else None
-            xlabels=[f"{v:g}" for v in axes[0]] if axes else [str(k+1) for k in range(m.cols)]
-            ylabels=[f"{v:g}" for v in axes[1]] if axes else [str(r+1) for r in range(m.rows)]
-            left,top,cw,ch=compact_table_geometry(scale,zoom,max(cell_font.measure(fmt(min(values,default=0),m.dp)),cell_font.measure(fmt(max(values,default=0),m.dp))),max(map(self.axis_font.measure,xlabels)),max([self.axis_font.measure("kPa / rpm"),*map(self.axis_font.measure,ylabels)]),cell_font.metrics("linespace"),self.axis_font.metrics("linespace"))
+            if hasattr(m,"kp_axes"):axes=(m.x,m.y)
+            corner="kPa / rpm" if axes else "INDEX"
+            if hasattr(m,"kp_axes"):
+                corner="INDEX" if m.kp_axes==("Index","Index") else f"{m.kp_axes[1][:8]} / {m.kp_axes[0][:8]}"
+            axis_label=kp_label if hasattr(m,"kp_axes") else lambda v:f"{v:g}"
+            xlabels=[axis_label(v) for v in axes[0]] if axes else [str(k+1) for k in range(m.cols)]
+            ylabels=[axis_label(v) for v in axes[1]] if axes else [str(r+1) for r in range(m.rows)]
+            left,top,cw,ch=compact_table_geometry(scale,zoom,max(cell_font.measure(fmt(min(values,default=0),m.display_dp)),cell_font.measure(fmt(max(values,default=0),m.display_dp))),max(map(self.axis_font.measure,xlabels)),max([self.axis_font.measure(corner),*map(self.axis_font.measure,ylabels)]),cell_font.metrics("linespace"),self.axis_font.metrics("linespace"))
             if zoom==100 or self.map_focus:
                 left=max(left,round(60*scale))
                 top=max(top,round(28*scale))
                 # Prefer a full row when the longest label and number both fit.
                 min_cell=max(round(37*scale),max(map(self.axis_font.measure,xlabels))+7,
-                             cell_font.measure(fmt(lo,m.dp))+8,cell_font.measure(fmt(hi,m.dp))+8)
+                             cell_font.measure(fmt(lo,m.display_dp))+8,cell_font.measure(fmt(hi,m.display_dp))+8)
                 cw=max(min_cell if zoom==100 else cw,(w-left-7)//m.cols)
                 capacity=self.canvasbox.winfo_height()*.53 if self.view=="Stack" else h
                 ch=max(ch,min(round(65*scale),int((capacity-top-5)//m.rows)))
 
             if self.ws.editable(self.mode,self.phase):
                 # Keep column positions fixed as values cross a digit boundary.
-                cw=max(cw,max(cell_font.measure(fmt(v,m.dp)) for v in (m.lo,m.hi))+8)
+                cw=max(cw,max(cell_font.measure(fmt(v,m.display_dp)) for v in (m.lo,m.hi))+8)
             axis_font=self.axis_font
             if self.map_log.page and self.view=="Split" and zoom==100:
                 # Keep the breakpoints in view as the log traverses the whole map.
@@ -1379,7 +1500,7 @@ class Desktop:
                 top=max(axis_font.metrics("linespace")+3,round(21*scale))
                 cw=max(1,(w-left-7)//m.cols)
                 ch=max(1,min(round(65*scale),(h-top-5)//m.rows))
-                samples=[fmt(v,m.dp) for v in (lo,hi,m.lo,m.hi) if v is not None]
+                samples=[fmt(v,m.display_dp) for v in (lo,hi,m.lo,m.hi) if v is not None]
                 while size>7 and (cell_font.metrics("linespace")>ch or max(map(cell_font.measure,samples))+4>cw):
                     size-=1
                     cell_font=sized_font(size)
@@ -1392,7 +1513,7 @@ class Desktop:
             self.map_geom=(left,top,cw,ch)
             self.resize_stack()
             c.create_rectangle(0,0,left+m.cols*cw,top,fill=self.map_colors.card,outline=self.map_colors.line)
-            c.create_text(left/2,top/2,text="kPa / rpm" if axes else "INDEX",tags="axis_corner",fill=self.map_colors.muted,font=font_spec(8))
+            c.create_text(left/2,top/2,text=corner,tags="axis_corner",fill=self.map_colors.muted,font=font_spec(8))
             c.create_rectangle(0,top,left,top+m.rows*ch,fill=self.map_colors.card,outline=self.map_colors.line)
             fill=blend_color(self.map_colors.card,self.map_colors.accent,.58)
             self.col_fill=c.create_rectangle(0,0,0,0,fill=fill,outline=self.map_colors.line,tags="axis_selection")
@@ -1406,7 +1527,7 @@ class Desktop:
                     fill=tint(v)
                     rect=c.create_rectangle(x,y,x+cw,y+ch,fill=fill,outline=self.map_colors.line if v is None else "#060c12" if HEATMAP=="Cool" else "#233540",width=1,tags=("map",))
                     dot=c.create_oval(x+3,y+3,x+8,y+8,fill=heat_ink(),outline="") if v!=m.original[i] else None
-                    label_id=c.create_text(x+cw/2,y+ch/2,text=fmt(v,m.dp),tags=f"cell_{i}",fill=self.map_colors.fg if v is None else heat_ink(),font=cell_font)
+                    label_id=c.create_text(x+cw/2,y+ch/2,text=fmt(v,m.display_dp),tags=f"cell_{i}",fill=self.map_colors.fg if v is None else heat_ink(),font=cell_font)
                     self.grid_items.append([rect,label_id,dot,fill])
             self.range_halo=c.create_rectangle(0,0,0,0,outline="#061222",width=5,tags="range")
             self.range_edge=c.create_rectangle(0,0,0,0,outline="#ffffff",width=2,tags="range")
@@ -1417,7 +1538,23 @@ class Desktop:
         if self.view in ("Split","Stack"):self.draw_preview()
         self.refresh_controls()
 
+    def mark_kp_changes(self):
+        binding=self.ws.kp_binding
+        if not binding:return
+        for number,target in binding.targets.items():
+            node=f"kp{number}"
+            if not self.nav.exists(node):continue
+            table=self.ws.maps[target]
+            mark="• " if table.cells!=table.original else ""
+            caption=f"{mark}{number+1:03}  {self.ws.kp_session[2].maps[number].name}"
+            if self.nav.item(node,"text")!=caption:self.nav.item(node,text=caption)
+        for i,m in enumerate(self.ws.maps[:binding.base]):
+            if self.nav.exists(f"m{i}") and m.offset is not None:
+                old=self.nav.item(f"m{i}","text")
+                new=("• " if m.cells!=m.original else "")+old.removeprefix("• ")
+                if old!=new:self.nav.item(f"m{i}",text=new)
     def mark_map_changes(self,m):
+        if self.ws.kp_binding:self.mark_kp_changes()
         title=m.name.replace("Fuel · ","").replace("Ignition · ","").replace("Direct PW · ","").replace("Lambda target ","Target ")
         if self.nav.exists(f"m{self.ws.index}"):
             self.nav.item(f"m{self.ws.index}",text=("• " if self.active_changes else "")+title)
@@ -1463,7 +1600,10 @@ class Desktop:
         was_changed=bool(self.active_changes)
         self.active_changes+=delta
         self.change_count+=delta
-        if was_changed!=bool(self.active_changes):self.mark_map_changes(m)
+        if self.ws.kp_binding:
+            self.change_count=len(self.ws.changes())
+            self.mark_kp_changes()
+        elif was_changed!=bool(self.active_changes):self.mark_map_changes(m)
         if self.map_geom:
             self.patch_grid(m,changed,lo,hi,rescale,translated)
             self.map_limits=limits
@@ -1501,7 +1641,7 @@ class Desktop:
                 call(path,"itemconfigure",rect,"-fill",fill)
                 item[3]=fill
             if i not in changed:continue
-            call(path,"itemconfigure",text,"-text",fmt(v,m.dp))
+            call(path,"itemconfigure",text,"-text",fmt(v,m.display_dp))
             edited=v!=m.original[i]
             if edited==(self.painted_cells[i]!=m.original[i]):continue
             if dot is None:
@@ -1641,8 +1781,12 @@ class Desktop:
         entry=tk.Entry(self.canvas,bg=self.map_colors.panel,fg=self.map_colors.fg,insertbackground=self.map_colors.fg,font=table_spec(self.prefs["cell_font"]+1),justify="center",relief="solid",bd=1)
         self.inline=entry
         self.canvas.create_window(left+(k+.5)*cw,top+(r+.5)*ch,window=entry,width=max(30,cw-4),height=max(19,ch-4),tags="inline")
+        self.inline_kp_text=None
         if initial is None:
-            entry.insert(0,fmt(self.ws.active.cells[r*self.ws.active.cols+k],self.ws.active.dp));entry.select_range(0,"end")
+            m=self.ws.active
+            text=fmt(m.cells[r*m.cols+k],m.display_dp)
+            if hasattr(m,"kp_number"):self.inline_kp_text=text
+            entry.insert(0,text);entry.select_range(0,"end")
         else:entry.insert(0,initial);entry.icursor("end")
         entry.focus_set()
         entry.bind("<Return>",lambda e:self.commit_inline(0,0));entry.bind("<Tab>",lambda e:self.commit_inline(0,1))
@@ -1657,7 +1801,11 @@ class Desktop:
         return "break"
     def commit_inline(self,dr,dc):
         if not self.inline:return "break"
-        try:self.ws.edit("set",float(self.inline.get()),self.mode,self.phase)
+        # An untouched rounded preview must never become an edit, including on Tab.
+        try:
+            text=self.inline.get()
+            if text!=getattr(self,"inline_kp_text",None):
+                self.ws.edit("set",float(text),self.mode,self.phase)
         except ValueError:
             self.inline.config(bg="#ffe2dc",fg="#912b26");self.root.bell();return "break"
         self.cancel_inline(True)
@@ -1756,7 +1904,7 @@ class Desktop:
                 rect,label,_,_=self.grid_items[i]
                 fill=heat_fill(v,m.lo,m.hi,self.map_colors.card)
                 self.canvas.itemconfigure(rect,fill=fill)
-                self.canvas.itemconfigure(label,text=fmt(v,m.dp),fill=self.map_colors.fg if v is None else heat_ink())
+                self.canvas.itemconfigure(label,text=fmt(v,m.display_dp),fill=self.map_colors.fg if v is None else heat_ink())
                 self.painted_cells[i]=v
                 if divmod(i,m.cols)==self.last_cursor:self.last_cursor=None
             self.show_selection_value()
@@ -1911,7 +2059,7 @@ class Desktop:
             fill,ink=highlight_color(base,color,1.0 if current else .48)
             self.canvas.create_rectangle(x+1,y+1,x+cw-1,y+ch-1,fill=fill,outline="#14213d" if current else fill,width=3 if current else 1,tags=("cursor","trace_fill"))
             if m.cells[i]!=m.original[i]:self.canvas.create_oval(x+4,y+4,x+8,y+8,fill=ink,outline="",tags="cursor")
-            self.canvas.create_text(x+cw/2,y+ch/2,text=fmt(v,m.dp),fill=ink,font=self.map_font,tags=("cursor",f"cell_{i}"))
+            self.canvas.create_text(x+cw/2,y+ch/2,text=fmt(v,m.display_dp),fill=ink,font=self.map_font,tags=("cursor",f"cell_{i}"))
         self.canvas.tag_raise("range")
         if self.inline:self.canvas.tag_raise("inline")
     def edit(self,op):
@@ -2107,20 +2255,21 @@ class Desktop:
         self.canvas.focus_set()
 
     def tuning_draft(self,load=False):
-        if not (self.ws.tune_source and self.ws.active and self.can_switch_workspace()) or self.ws.bin_badge=="MOD BIN" and jtrace.ready(self.ws) and not self.ws.sd_model:return
+        if not (self.ws.tune_source and self.ws.active and self.can_switch_workspace()) or self.ws.bin_badge=="MOD BIN" and jtrace.ready(self.ws) and not self.ws.sd_model and not self.ws.kp_binding:return
+        size_limit=32*1024*1024 if self.ws.kp_binding else 1024*1024
         options=dict(parent=self.root,filetypes=[("Didis tuning draft","*.dts.json")])
         if load:
             if recovery.folder().is_dir():options["initialdir"]=str(recovery.folder())
             path=filedialog.askopenfilename(**options)
         else:
             path=filedialog.asksaveasfilename(**options,defaultextension=".dts.json",
-                initialfile=self.ws.name+("_ORI" if self.ws.tune_source=="Fresh ORI" else "_ECU")+".dts.json")
+                initialfile=self.ws.name+("_KP" if self.ws.kp_binding else "_ORI" if self.ws.tune_source=="Fresh ORI" else "_ECU")+".dts.json")
         if not path:return
         try:
             dest=Path(path)
             if not dest.name.lower().endswith(".dts.json"):raise ValueError("Use the .dts.json extension")
             if load:
-                if dest.stat().st_size>1024*1024:raise ValueError("Draft is too large")
+                if dest.stat().st_size>size_limit:raise ValueError("Draft is too large")
                 doc=json.loads(dest.read_text(encoding="utf-8"))
                 if self.ws.unsaved() and not ask_dark(self.root,"Replace unsaved edits?",
                         "Loading this draft replaces your working table values.","Load draft",caption="TUNING"):return
@@ -2131,16 +2280,19 @@ class Desktop:
                 doc=self.ws.draft()
                 # Only allow replacing a draft for this same source, never a BIN.
                 if dest.exists():
-                    if dest.stat().st_size>1024*1024:raise ValueError("Choose a new filename")
+                    if dest.stat().st_size>size_limit:raise ValueError("Choose a new filename")
                     previous=json.loads(dest.read_text(encoding="utf-8"))
                     if (not isinstance(previous,dict) or any(previous.get(k)!=doc[k] for k in ("format","sha256","calibration"))
+                        or previous.get("kp_sha256")!=doc.get("kp_sha256")
                         or (previous.get("source")=="Fresh ORI")!=(doc["source"]=="Fresh ORI")):
                         raise ValueError("Choose a new filename for this source")
                 import tempfile
                 with tempfile.NamedTemporaryFile(dir=dest.parent,delete=False) as tmp:
                     temp=Path(tmp.name)
                 try:
-                    temp.write_text(json.dumps(doc,indent=2),encoding="utf-8")
+                    content=json.dumps(doc,indent=None if self.ws.kp_binding else 2,allow_nan=False).encode("utf-8")
+                    if len(content)>size_limit:raise ValueError("Draft is too large")
+                    temp.write_bytes(content)
                     temp.replace(dest)
                 finally:temp.unlink(missing_ok=True)
                 self.ws.saved_edits=self.ws.changes()
@@ -2312,6 +2464,9 @@ class Desktop:
         if self.studio:return
         if not self.bench and not self.programming and not self.update_busy and self.phase not in ("live","connecting","stopping"):self.open_bin()
     def save_bin_short(self):
+        if self.inline:
+            self.commit_inline(0,0)
+            if self.inline:return
         if self.ws.tune_source:return self.tuning_draft()
         if self.studio:return
         if not self.bench and not self.programming and self.phase not in ("live","connecting","stopping"):self.save_bin(True)
@@ -2785,6 +2940,8 @@ class Desktop:
         if jtrace.has_axes(m):hdr=["J040 kPa / rpm",*m.x]
         elif m.bin_axes:hdr=[self.ws.name+" kPa / rpm",*m.x]
         rows=[hdr]+[[m.y[r] if self.ws.sha is None or jtrace.has_axes(m) or m.bin_axes else r+1,*m.cells[r*m.cols:(r+1)*m.cols]] for r in range(m.rows)]
+        if hasattr(m,"kp_axes"):
+            rows=[["KP Y / X",*m.x]]+[[m.y[r],*m.cells[r*m.cols:(r+1)*m.cols]] for r in range(m.rows)]
         self.export_csv("DidisTuningSuite_"+m.id+".csv",rows)
     def export_log(self):
         if not self.log:messagebox.showinfo("Log","No recorded samples.",parent=self.root);return

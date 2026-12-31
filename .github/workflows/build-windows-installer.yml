@@ -110,7 +110,7 @@ jobs:
           python -m pip install --disable-pip-version-check "pyinstaller==6.16.0"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           @"
-          VERSION = "0.7.33"
+          VERSION = "0.7.37"
           BUILD = $env:GITHUB_RUN_NUMBER
           ATTEMPT = $env:GITHUB_RUN_ATTEMPT
           DRAFT = False
@@ -167,10 +167,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = "v0.7.33-build.$env:GITHUB_RUN_NUMBER.$env:GITHUB_RUN_ATTEMPT"
+          $tag = "v0.7.37-build.$env:GITHUB_RUN_NUMBER.$env:GITHUB_RUN_ATTEMPT"
           $installer = "release/AlonePerfs_Realtime_Tuner_v0.7_Setup_x86.exe"
-          $notes = "DidisTuningSuite 0.7.33 x86. Use File > Import Library ZIP with your private 0.7.33 archive once. RNA axes, map colors and offline Speed Density drafts. No ECU writes or bundled firmware. Unsigned test release. Save work, stop recording and disconnect before installation."
-          gh release create $tag $installer "release/SHA256SUMS.txt" --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --title "DidisTuningSuite v0.7.33 x86 (Build $env:GITHUB_RUN_NUMBER)" --notes "$notes" --prerelease --draft
+          $notes = "DidisTuningSuite 0.7.37 x86. Import grouped WinOLS KP tables into the main editor. Search by bit width, compare raw values and view up to three decimal places without losing draft precision. No ECU writes or bundled firmware. Unsigned test release. Save work, stop logging and disconnect before installing."
+          gh release create $tag $installer "release/SHA256SUMS.txt" --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --title "DidisTuningSuite v0.7.37 x86 (Build $env:GITHUB_RUN_NUMBER)" --notes "$notes" --prerelease --draft
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $preview = Join-Path $env:RUNNER_TEMP "AlonePerfs_Studio_Preview.png"
           if (Test-Path $preview) {

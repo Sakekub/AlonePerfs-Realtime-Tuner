@@ -28,7 +28,7 @@ def backup(ws):
     else:
         raise ValueError("This workspace cannot be backed up automatically.")
     data=json.dumps(doc,ensure_ascii=False,allow_nan=False).encode("utf-8")
-    if len(data)>1024*1024:
+    if len(data)>(32 if getattr(ws,"kp_binding",None) else 1)*1024*1024:
         raise ValueError("The backup exceeds the supported draft size.")
     dest=folder()
     dest.mkdir(parents=True,exist_ok=True)

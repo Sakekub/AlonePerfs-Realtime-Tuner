@@ -1,4 +1,8 @@
-# DidisTuningSuite 0.7.33
+# DidisTuningSuite 0.7.37
+
+Open a full BIN with Ctrl+O, then choose File > Import MapPack (.kp) to browse unprotected WinOLS map packs (292 or 859). The Calibration sidebar keeps the original folders. Search for 8-bit, 16-bit or 32-bit and select a table to edit a local draft. File > Browse MapPack compares raw and scaled values in the original BIN. Protected library files retain their existing table restrictions.
+
+The grid and 3D editor show up to three decimal places. The selection shows the raw value so small changes remain visible. Ctrl+S saves a draft at the original precision. Reopen the same BIN and KP before loading the draft. Editing a MapPack leaves the original files and ECU unchanged.
 
 The public installer contains no firmware or enrollment key. Use File > Import Library ZIP once with your original private 0.7.33 resource ZIP. Only the two data entries are read. The app verifies all 12 calibrations and stores an encrypted collection in assets beside the executable, bound to the current Windows account. Keep the original ZIP private. Open tables from File > ORI Library or Speed Density. Ctrl+O still opens external full BIN files.
 

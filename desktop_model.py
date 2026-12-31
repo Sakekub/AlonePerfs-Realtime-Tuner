@@ -41,8 +41,14 @@ class Map:
     def __post_init__(self):
         self.original_x=self.x[:];self.original_y=self.y[:]
     @property
+    def display_dp(self):
+        """Presentation only. Edits, clipboard and draft round trips use dp."""
+        return getattr(self,"kp_display_dp",self.dp)
+
+    @property
     def page_step(self):
         """Physical increments only where the editor knows the display unit."""
+        if hasattr(self,"kp_step") and not self.kp_codec.inverse:return self.kp_step
         if self.id in ("pwLow","pwHigh") and self.unit.split()[0]=="ms" and self.dp>=1:
             return .1
         if self.id.startswith("ign") and self.unit=="°" and self.dp>=1:
@@ -94,6 +100,7 @@ class Workspace:
     def empty(self):
         return self.raw is None and not self.maps
     def close_bin(self):
+        self.kp_session=None;self.kp_binding=None
         self.layout_sha=None;self.matching_boot=False;self.indexed_sw=False;self.bin_note="";self.protected=False
         self.raw=self.sha=self.demo_profile=self.tune_source=None
         self.maps=[];self.undo=[];self.saved_edits=[];self.ram_sim=None
@@ -101,6 +108,7 @@ class Workspace:
         self.name="No BIN open";self.table_status=""
     def demo(self,profile="Stock Honda"):
         if profile!="Stock Honda" and profile not in SD_DEMOS:raise ValueError("Unknown demo profile")
+        self.kp_session=None;self.kp_binding=None
         self.layout_sha=None;self.matching_boot=False;self.indexed_sw=False;self.bin_note="";self.protected=False
         self.raw=None;self.maps=sd_demo_maps(profile) if profile in SD_DEMOS else demo_maps()
         self.name="Demo · Honda CAN" if profile=="Stock Honda" else "Demo · "+profile;self.sha=None;self.index=0 if profile in SD_DEMOS else 2;self.undo=[];self.sel=(0,0,0,0)
@@ -175,6 +183,7 @@ class Workspace:
                 cells=[round(128/x,3) if x else None for x in raw[offset:offset+200]]
                 maps.append(mk("lambda"+str(i+1),"Lambda target "+str(i+1),offset,"8-bit",3,"λ (candidate)",cells))
         self.bin_note="";self.protected=False
+        self.kp_session=None;self.kp_binding=None
         self.layout_sha=profile;self.matching_boot=matching_boot;self.indexed_sw=indexed_sw
         self.ram_sim=None
         self.tune_source=source
@@ -205,11 +214,14 @@ class Workspace:
                          if getattr(m,"file_ignition",False)},"offline","idle")
     def _sync_sim(self,prepared):
         if self.ram_sim is not None:
-            self.ram_sim.apply({self.maps[i].id:values for i,values in prepared.items()})
+            self.ram_sim.apply({self.maps[i].id:values for i,values in prepared.items() if getattr(self.maps[i],"file_ignition",False)})
     def editable(self,mode,phase):
         return self._can_edit_map(self.active,mode,phase)
     def _can_edit_map(self,m,mode,phase):
         if m is None:return False
+        if hasattr(m,"kp_number"):
+            return bool(self.kp_binding and self.tune_source and not self.protected
+                        and mode=="offline" and phase=="idle" and not self.ram_sim)
         if getattr(m,"sd_model",False) and (mode!="offline" or phase!="idle"):return False
         if self.ram_sim is not None and (mode!="offline" or phase!="idle"):return False
         if getattr(m,"j040",False):
@@ -232,9 +244,18 @@ class Workspace:
             for i in self.selected():
                 old=before[i]
                 new=value if op=="set" else old*factor if factor is not None else old+delta
+                if (op in ("plus","minus") and delta and hasattr(m,"kp_codec")
+                        and m.kp_codec.inverse and lo<=new<=hi):
+                    codec=m.kp_codec
+                    if codec.encode(new)==codec.encode(old):
+                        n=struct.unpack(codec.fmt,codec.encode(old))[0]
+                        n+=-1 if delta*codec.factor>0 else 1
+                        if 1<=n<=codec.limits[1]:new=codec.display(n,dp)
                 after[i]=round(lo if new<lo else hi if new>hi else new,dp)
         # Holding a key at a limit must not push real edits out of the undo stack.
         if before==after:return False
+        if self.kp_binding and self.index in self.kp_binding.codecs:
+            return self.apply_many({self.index:dict(enumerate(after))},mode,phase)
         self._sync_sim({self.index:after})
         m.cells=after
         self.undo.append((self.index,before))
@@ -250,6 +271,8 @@ class Workspace:
         if not updates:return
         after=m.cells[:]
         for i,v in updates.items():after[i]=round(max(m.lo,min(m.hi,v)),m.dp)
+        if self.kp_binding and self.index in self.kp_binding.codecs:
+            return self.apply_many({self.index:dict(enumerate(after))},mode,phase)
         self._sync_sim({self.index:after})
         self.undo.append((self.index,m.cells[:]))
         if len(self.undo)>100:self.undo.pop(0)
@@ -257,6 +280,8 @@ class Workspace:
     def interpolate(self,mode="demo",phase="idle"):
         if not self.editable(mode,phase):raise ValueError("Map editing locked")
         a,b,c,d=self.bounds();m=self.active;old=m.cells[:]
+        if (a!=c and m.y[a]==m.y[c]) or (b!=d and m.x[b]==m.x[d]):
+            raise ValueError("Cannot interpolate between equal breakpoints.")
         if a==c and b==d:return
         out={}
         for r in range(a,c+1):
@@ -289,7 +314,7 @@ class Workspace:
         if self.changes():raise ValueError("Unverified edited firmware cannot be saved as BIN")
         # Copy only: exact reference bytes, no recalculated or invented checksum.
         with Path(path).open("xb") as stream:stream.write(self.raw)
-    def apply_many(self,updates,mode="demo",phase="idle"):
+    def apply_many(self,updates,mode="demo",phase="idle",*,strict_kp=False):
         """One atomic, undoable offline/demo transaction over multiple maps."""
         prepared={}
         for index,values in updates.items():
@@ -302,11 +327,14 @@ class Workspace:
                     raise ValueError("Invalid cell")
                 out[i]=round(max(m.lo,min(m.hi,v)),m.dp)
             if out!=m.cells:prepared[index]=out
-        if not prepared:return
+        if self.kp_binding and self.kp_binding.codecs and prepared:
+            prepared=self.kp_binding.expand(self,prepared,strict_kp)
+        if not prepared:return False
         self._sync_sim(prepared)
         self.undo.append(("batch",{i:self.maps[i].cells[:] for i in prepared}))
         if len(self.undo)>100:self.undo.pop(0)
         for index,out in prepared.items():self.maps[index].cells=out
+        return True
     def edit_axes(self,x,y,mode="demo",phase="idle"):
         if self.tune_source or not self.editable(mode,phase):raise ValueError("Axis editing locked")
         m=self.active;x=strictly_ascending(x,m.cols);y=strictly_ascending(y,m.rows)
@@ -350,8 +378,11 @@ class Workspace:
             if record["map"] in indexed:
                 for field in ("original","value"):
                     record[field]=round(record[field]*10)
-        return dict(format="DidisTuningSuite.tables.v1",calibration=self.name,source=self.tune_source,
-                    sha256=self.sha,changes=changes)
+        doc=dict(format="DidisTuningSuite.tables.v1",calibration=self.name,source=self.tune_source,
+                 sha256=self.sha,changes=changes)
+        if self.kp_binding and self.kp_binding.codecs:
+            doc.update(format="DidisTuningSuite.kp.v1",kp_sha256=self.kp_binding.digest)
+        return doc
 
     def restore_draft(self,doc,mode,phase):
         # Validate all records before replacing any cell. The unmodified bytes
@@ -359,7 +390,13 @@ class Workspace:
         template=self.draft()
         # A saved two-pass read reopens as an imported BIN on the next launch.
         # Keep the current provenance label, never upgrade trust from the JSON.
-        allowed=("Fresh ORI",) if self.tune_source=="Fresh ORI" else ("ECU ×2","Imported ECU BIN")
+        kp_doc=isinstance(doc,dict) and doc.get("format")=="DidisTuningSuite.kp.v1"
+        if kp_doc and (not self.kp_binding or doc.get("kp_sha256")!=self.kp_binding.digest):
+            raise ValueError("Import the same MapPack (.kp) before opening this draft.")
+        if self.kp_binding and self.kp_binding.codecs and (mode!="offline" or phase!="idle" or self.ram_sim):
+            raise ValueError("Open MapPack drafts offline with simulation stopped.")
+        template["format"]="DidisTuningSuite.kp.v1" if kp_doc else "DidisTuningSuite.tables.v1"
+        allowed=(self.tune_source,) if self.tune_source in ("Fresh ORI","MapPack BIN") else ("ECU ×2","Imported ECU BIN")
         if (not isinstance(doc,dict) or doc.get("source") not in allowed or
             any(doc.get(k)!=template[k] for k in ("format","calibration","sha256"))):
             raise ValueError("This draft belongs to a different source file or calibration")
@@ -367,6 +404,8 @@ class Workspace:
         if not isinstance(changes,list) or len(changes)>sum(len(m.cells) for m in self.maps):
             raise ValueError("Invalid changes")
         indexes={m.id:i for i,m in enumerate(self.maps) if self._can_edit_map(m,mode,phase)}
+        if not kp_doc and self.kp_binding and any(m.cells!=m.original for m in self.maps if hasattr(m,"kp_number")):
+            raise ValueError("Reopen the BIN before loading an older non-KP draft.")
         if not indexes:raise ValueError("Map editing locked")
         rows={i:dict(enumerate(self.maps[i].original)) for i in indexes.values()}
         seen=set()
@@ -374,6 +413,7 @@ class Workspace:
             if not isinstance(record,dict):raise ValueError("Invalid cell record")
             key=record.get("map")
             if type(key)!=str or key not in indexes:raise ValueError("Unknown table")
+            if key.startswith("kp_") and not kp_doc:raise ValueError("Missing KP draft identity")
             j=indexes[key];m=self.maps[j]
             r,c,v=(record.get(k) for k in ("row","column","value"))
             original=record.get("original")
@@ -388,5 +428,5 @@ class Workspace:
             if original!=m.original[index] or (j,index) in seen:
                 raise ValueError("Conflicting cell record")
             seen.add((j,index));rows[j][index]=float(v) if m.dp else int(v)
-        self.apply_many(rows,mode,phase)
+        self.apply_many(rows,mode,phase,strict_kp=kp_doc)
         self.saved_edits=self.changes()

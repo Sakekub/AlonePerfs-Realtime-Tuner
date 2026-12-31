@@ -2,6 +2,7 @@
 import tkinter as tk
 from app_brand import mark
 from build_info import PRODUCT_NAME
+from kp_import import display as kp_label
 from font_style import font_spec, table_spec, new_font
 from modern_ui import FlatButton, blend_color, rounded
 
@@ -149,8 +150,10 @@ class CellInspector(tk.Canvas):
             r0,c0,r,k=selection
             v=m.cells[r*m.cols+k]
             coords=(("Row",r+1),("Column",k+1)) if reference and not ((getattr(m,"j040",False) and getattr(m,"log_axes",None) is not None) or getattr(m,"bin_axes",False)) else (("RPM",m.x[k]),("MAP",str(m.y[r])+" kPa"))
+            if hasattr(m,"kp_axes"):
+                coords=(("X",f"{kp_label(m.x[k])} {m.kp_axes[0]}"),("Y",f"{kp_label(m.y[r])} {m.kp_axes[1]}"))
             n=(1+abs(r0-r))*(1+abs(c0-k))
-            self.payload=(coords,("—" if v is None else f"{v:.{m.dp}f}"),m.unit,n)
+            self.payload=(coords,("—" if v is None else f"{v:.{m.display_dp}f}"),m.unit,n)
         if self.payload==old or not self.winfo_ismapped():return
         if (old and self.payload and old[0]==self.payload[0] and old[2:]==self.payload[2:]
                 and getattr(self,"value_item",None)):
