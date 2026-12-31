@@ -5,7 +5,7 @@ from zipfile import ZipFile, BadZipFile
 from datetime import datetime, timezone
 import sqlite3
 import re
-import struct
+from rna_axes import LAYOUTS as INDEXED_LAYOUTS
 import zlib
 
 import flash_preflight as f
@@ -67,19 +67,16 @@ def application_sw(raw,*,allow_unknown=False):
     return name
 
 
-# Descriptor positions only. Map data and axes are read from the selected file.
-INDEXED_LAYOUTS={
-    "37805-RNA-Y330":(0xc738,0xbe88),
-    "37805-RNA-Y730":(0xc7a8,0xbef8),
-}
-
-
-def open_candidate(root,raw,label):
+def open_candidate(root,raw,label,*,protected=False):
     """Read application SW first, compare only its own reference, then select tables."""
     raw=bytes(raw)
     name=application_sw(raw,allow_unknown=True)
     if rna_tout.identify(raw):raise ValueError("Open this locked example in the simulation workspace.")
     profile=CATALOG.get(name)
+    if protected:
+        from speed_density import DIGESTS
+        if not profile or f.sha(raw) not in (profile,DIGESTS.get(name)):
+            raise ValueError("Protected file is not in the supplied calibration set.")
     if profile is None:
         ws=Workspace.file_info(name,raw,f.sha(raw),None,"No matching ORI for this SW. No tables loaded.")
         ws.bin_note="No reference for this SW"
@@ -129,6 +126,13 @@ def open_candidate(root,raw,label):
             ws=Workspace.file_info(name,raw,digest,profile,str(exc))
     else:
         ws=Workspace.file_info(name,raw,digest,profile,"No table definitions for this SW. File information only.")
+    from speed_density import attach
+    attach(ws)
+    if protected:
+        # Keep the decrypted image out of ORI copy, comparison and project storage.
+        ws.protected=True
+        ws.bin_note="Protected · "+note
+        return None,ws
     ws.bin_note=note
     return review,ws
 
@@ -145,20 +149,7 @@ def indexed_import(raw):
     if raw[:f.APPLICATION_START] in (bytes(f.APPLICATION_START),b"\xff"*f.APPLICATION_START):
         raise ValueError(f"{name} · Incomplete or padded boot area. Select a full BIN.")
     profile=CATALOG[name]
-    _,ign,lam=DEFS[profile]
-    timing,fuel=INDEXED_LAYOUTS[name]
-    # Cross-check both ignition and all six lambda descriptors. Editing the
-    # cell values or axis breakpoints does not change the layout pointers.
-    positions=(timing,timing+20,*(fuel+d for d in (0,20,40,60,84,104)))
-    values=(*ign,*(lam+200*i for i in range(6)))
-    x_a,x_b=ign[0]-60,ign[1]-40
-    y=ign[0]-20
-    for i,(pos,start) in enumerate(zip(positions,values)):
-        header,xp,yp,table=struct.unpack_from(">8sIII",raw,pos)
-        expected=bytes.fromhex("14660a6666000000" if i<2 else "14660a6603000000")
-        if (header!=expected or xp!=(x_a if i in (0,3,5,6) else x_b)
-                or yp!=y or table!=start):
-            raise ValueError(f"{name} · Table layout differs. Use ECU → ORI / Compare to inspect this file.")
+    # Workspace checks all eight descriptor pointers before loading cells.
     ws=Workspace()
     ws._load_tables(raw,digest,profile,"Imported ECU BIN",matching_boot=False,indexed_sw=True)
     return ws

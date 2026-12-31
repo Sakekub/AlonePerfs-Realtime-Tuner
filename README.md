@@ -1,4 +1,8 @@
-# DidisTuningSuite 0.7.26
+# DidisTuningSuite 0.7.33
+
+The public installer contains no firmware or enrollment key. Use File > Import Library ZIP once with your original private 0.7.33 resource ZIP. Only the two data entries are read. The app verifies all 12 calibrations and stores an encrypted collection in assets beside the executable, bound to the current Windows account. Keep the original ZIP private. Open tables from File > ORI Library or Speed Density. Ctrl+O still opens external full BIN files.
+
+Uniform numeric maps use the palette midpoint. Empty samples keep the dark background. Read-only J040 comparison maps use the file’s RPM and MAP axes after descriptor validation. Invalid axis sequences use indices without a trace.
 
 Windows x86 public test release. This update keeps the existing startup and in-app update process. The Thai Tips guide and DTC preview use local examples. No activation server is required by this public build.
 
@@ -9,7 +13,7 @@ File groups map, edit audit and axis exports. ECU groups ORI comparison, firmwar
 
 Open a full 1 MiB BIN with Ctrl+O. The application reads the SW number from the calibration area, then compares the exact local original for that SW or falls back to its catalog SHA-256. ORI BIN denotes an exact match. MOD BIN denotes any difference, including potential corruption. NO ORI appears when an application SW can be read but has no reference. Unsaved edits and saved drafts never change this file badge.
 
-Y330 and Y730 use the selected BIN for indexed edits. J040 edits and offline RAM simulation require the exact original. Modified J040 tables are read only and require the expected descriptors and axes. The file information view remains available for unsupported layouts. The badge does not establish flash readiness.
+RNA Y330, Y710, Y730, Y750, Y820, Y830 and Y840 read 20 RPM and 10 absolute MAP breakpoints per table from the selected file. Each table uses its own descriptor. Pressure uses 0.0133 kPa per count. Unordered breakpoints retain index labels. J040 edits and offline RAM simulation require the exact original. Modified J040 tables are read only and require the expected descriptors and axes. The file information view remains available for unsupported layouts. The badge does not establish flash readiness.
 
 ## J040 offline RAM simulation
 
@@ -73,7 +77,7 @@ Press **P** in a live log under the tuning table to freeze or resume the display
 
 **Fuel Log** pairs the split table and surface with RPM, absolute MAP, Lambda and AFR. **Ignition Log** shows RPM, absolute MAP and ignition timing. Both keep the same recorded sample when changing tabs or cams. Click or drag in a plot, step with the wheel or arrow keys, zoom with Ctrl + wheel, or choose Live to resume. The trace highlights the nearest in-range RPM and MAP breakpoints. Editing still operates on the separate selection.
 
-Missing channels display a dash. A raw BIN needs reviewed axes from **Link axes** before tracing. The display binding applies to the open table only and makes no changes to the file. See [axis definition](AXIS_DEFINITION.md). Closing the BIN shows the application logo and ECU status.
+Missing channels display a dash. A BIN without automatic axis data needs reviewed axes from **Link axes** before tracing. The display binding applies to the open table only and makes no changes to the file. See [axis definition](AXIS_DEFINITION.md). Closing the BIN shows the application logo and ECU status.
 
 Native Windows x86 Honda calibration workbench and read-only J2534 logger. This is an unsigned bench prerelease. The application and shortcuts use DidisTuningSuite. The executable name, installation directory and updater remain unchanged. See [Thai instructions](README_TH.txt).
 
@@ -109,7 +113,7 @@ Open Logging and use Open CSV or Import ZIP for compatible CSV recordings. To re
 
 An exact match on F3 or Read Software ID automatically prompts for an explicit source. Cancel preserves the current workspace. **Start from ORI** uses the verified local reference. **Open BIN / variant** compares an independently supplied image and shows differences before **Use ECU BIN** opens it. Read / Compare returns to the separate comparison and isolated bench workflow. No automatic full read or fallback. A failed read discards any stale result. A refusal never triggers another read strategy.
 
-The Tuning workspace uses the selected bytes, labels their provenance and keeps the base file immutable. Only Y330 and Y730 have provisional Ignition A/B and Lambda 1–6 table offsets. The indexed ignition editor uses 0.1° per count (290 displays as 29.0°). PgUp and PgDn change the selection by 0.1°. Indexed Lambda drafts retain raw counts. The v1 draft file keeps integer ignition counts for backward compatibility. Unmapped profiles or different boot areas open without editable tables. Ctrl+S saves a local .dts.json change list, independent of logging and unable to program the ECU. Open the same source first to restore from File → Open tuning draft. Validate the layout independently for modified firmware.
+The Tuning workspace uses the selected bytes, labels their provenance and keeps the base file immutable. The seven supported RNA Y profiles include Ignition A/B and Lambda 1–6. The indexed ignition editor uses 0.1° per count (290 displays as 29.0°). PgUp and PgDn change the selection by 0.1°. Indexed Lambda drafts retain raw counts. The v1 draft file keeps integer ignition counts for backward compatibility. Unmapped profiles or different boot areas open without editable tables. Ctrl+S saves a local .dts.json change list, independent of logging and unable to program the ECU. Open the same source first to restore from File → Open tuning draft. Validate the layout independently for modified firmware.
 
 ## File features
 

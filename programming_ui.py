@@ -62,7 +62,7 @@ class ProgrammingWindow:
         self.buttons["report"]=d.button(row,"Save report JSON",self.save_report);self.buttons["report"].pack(side="left",padx=6)
         d.button(row,"Close",self.close).pack(side="right")
         d.label(row,"File offsets only · no physical programming/recovery",9,d.RED,d.BG).pack(side="right",padx=8)
-        if app.ws.raw:
+        if app.ws.raw and not app.ws.protected:
             try:self.set_reference(app.ws.raw)
             except ValueError:pass
         self.refresh()

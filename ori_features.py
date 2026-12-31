@@ -106,6 +106,8 @@ def profile(digest):
 
 def from_workspace(ws):
     if ws.empty:return Features("")
+    if any(getattr(m,"sd_model",False) for m in ws.maps):
+        return Features("SD MODEL",("speed_density_direct_pw","ignition","lambda"))
     if getattr(ws.active,"j040",False):
         if ws.raw is None:return Features("J040 LIVE")
         return Features("J040 ORI" if ws.bin_badge=="ORI BIN" else "J040 MOD",("ignition","lambda"))

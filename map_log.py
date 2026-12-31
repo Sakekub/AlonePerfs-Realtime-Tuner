@@ -240,8 +240,8 @@ class MapLog(tk.Frame):
 
     def link_axes(self):
         a=self.app;m=a.ws.active
-        if getattr(m,"j040",False):
-            messagebox.showinfo("J040","The J040 RPM / MAP display axes are already linked.",parent=a.root)
+        if getattr(m,"j040",False) or getattr(m,"bin_axes",False):
+            messagebox.showinfo("Axes","RPM and MAP axes are already linked to this table." if trace_axes(a.ws) else "Invalid BIN axes. Using row and column numbers only.",parent=a.root)
             return
         if not m or a.ws.raw is None:return
         path=filedialog.askopenfilename(parent=a.root,title="Reviewed RPM / MAP definition for "+m.name,filetypes=[("Axis definition","*.json")])
@@ -338,7 +338,7 @@ class MapLog(tk.Frame):
         self.has_log=bool(self.app.log)
         state="normal" if self.has_log else "disabled"
         if self.record_btn.cget("state")!=state:self.record_btn.config(state=state)
-        if self.app.ws.sha is not None:
+        if self.app.ws.sha is not None and not getattr(self.app.ws.active,"bin_axes",False):
             if not self.bind_btn.winfo_manager():self.bind_btn.pack(side="right",padx=2)
         else:self.bind_btn.pack_forget()
 

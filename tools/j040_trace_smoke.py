@@ -169,6 +169,20 @@ with tempfile.TemporaryDirectory() as d,patch.dict(os.environ,{"LOCALAPPDATA":d}
             app.keyboard_undo()
             wait_for(lambda:not app.ws.unsaved() and app.canvas.itemcget("cell_0","text")=="29.3")
             print("ASCII SW Ctrl+O PASS",cal)
+        from test_rna_axes import fixture
+        for cal in ("Y330","Y730"):
+            candidate.write_bytes(fixture(cal))
+            with patch("desktop.filedialog.askopenfilename",return_value=str(candidate)),patch("desktop.messagebox.showerror",side_effect=AssertionError):
+                app.open_bin()
+            app.set_view("2D")
+            for idx,first in enumerate((500,550,550,500,550,500,500,550)):
+                app.choose_map_index(idx)
+                wait_for(lambda:app.canvas.itemcget("axis_corner","text")=="kPa / rpm")
+                horizontal=[app.canvas.itemcget(k,"text") for k in app.canvas.find_withtag("axis_rpm")]
+                vertical=[app.canvas.itemcget(k,"text") for k in app.canvas.find_withtag("axis_load")]
+                assert len(horizontal)==20 and horizontal[0]==str(first)
+                assert len(vertical)==10 and vertical[-1]=="133"
+            print("RNA RPM and MAP headers PASS",cal)
         # Switch identity without changing the filename, table count or window size.
         import ori_library as lib
         sw="37805-RNA-Y330"

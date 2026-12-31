@@ -1,5 +1,6 @@
 """DidisTuningSuite Windows desktop tuner. Native Tk window; no browser/HTTP service."""
 import studio_colors as theme_ui
+import protected_bin
 from rna_signals import RNA_NAMES
 import passthru
 import sys
@@ -96,6 +97,16 @@ def button(parent,text,command,primary=False):
     return FlatButton(parent,text,command,ACCENT if primary else CARD,"#ffffff" if primary else FG,
                       theme_ui.HOVER if primary else LINE,MUTED,FONT,max(9,11+FONT_DELTA),primary)
 def frame(parent,bg=None,**kw):return tk.Frame(parent,bg=bg or PANEL,**kw)
+def heat_fill(value,lo,hi,empty):
+    """Use the same midpoint as a flat 3D surface. Missing samples stay blank."""
+    if value is None:return empty
+    return hex_color((value-lo)/(hi-lo) if hi>lo else .5)
+
+
+def heat_ink():
+    return "#f5fbff" if HEATMAP=="Cool" else "#101825"
+
+
 def hex_color(t):
     return _heat_color(HEATMAP,round(t,12))
 
@@ -122,6 +133,7 @@ class Desktop:
         self.root.title(f"{PRODUCT_NAME}  ·  {VERSION}")
         self.root.configure(bg=BG);self.root.geometry(f"{min(1700,max(1150,root.winfo_screenwidth()-40))}x{min(950,max(690,root.winfo_screenheight()-80))}");self.root.minsize(1150,690)
         self.jtrace=jtrace.Tracker()
+        self.collection=protected_bin.Collection(appearance.program_directory())
         self.ws=Workspace();self.session=Session();self.mode="demo" if simulation else "offline"
         self.ori_root=appearance.user_data_dir()/"workshop"
         self.ori=Review()
@@ -723,6 +735,9 @@ class Desktop:
         all_actions={
             "File":[
                 ("open_btn","Open BIN…",self.open_bin,"Ctrl+O"),
+                ("import_library","Import Library ZIP…",self.import_library,""),
+                ("ori_files","ORI Library…",lambda:self.choose_calibration("ORI"),""),
+                ("sd_files","Speed Density…",lambda:self.choose_calibration("SD"),""),
                 ("draft_load","Open tuning draft…",lambda: self.tuning_draft(True),""),
                 ("demo_btn","Demo profile…",self.choose_demo,""),
                 ("save_btn","Save BIN copy…",self.save_bin,"Ctrl+S"),
@@ -807,6 +822,7 @@ class Desktop:
             enable=not busy and not self.update_busy
             if name in ("layout_menu","workspace_visibility"):enable=self.can_switch_workspace()
             if name=="close_bin":enable=self.can_close_bin()
+            if name in ("sd_files","ori_files"):enable=enable and self.collection.path.is_file()
             if name=="find_map":enable=self.can_switch_workspace() and self.prefs["active_page"]!="Logging"
             if name in ("log_analysis","can_parameters"):enable=not self.bench and not self.programming and not self.update_busy
             if name=="dtc_preview":enable=self.can_open_dtc()
@@ -820,8 +836,8 @@ class Desktop:
             if name=="save_btn":
                 menu.entryconfigure(index,label="Save tuning draft…" if self.ws.tune_source else "Save BIN copy…")
             if name=="draft_load" or (name=="save_btn" and self.ws.tune_source):
-                enable=bool(self.ws.tune_source and self.ws.active and self.can_switch_workspace() and not (self.ws.bin_badge=="MOD BIN" and jtrace.ready(self.ws)))
-            elif name=="save_btn":enable=enable and self.ws.bin_badge=="ORI BIN" and not self.ws.tune_source
+                enable=bool(self.ws.tune_source and self.ws.active and self.can_switch_workspace() and not (self.ws.bin_badge=="MOD BIN" and jtrace.ready(self.ws) and not self.ws.sd_model))
+            elif name=="save_btn":enable=enable and not self.ws.protected and self.ws.bin_badge=="ORI BIN" and not self.ws.tune_source
             if name=="edit_undo":enable=self.can_edit_values() and bool(self.ws.undo)
             elif name.startswith("edit_"):enable=self.can_edit()
             if name=="edit_axes" and self.ws.tune_source:enable=False
@@ -1133,7 +1149,7 @@ class Desktop:
             c.readout_state=state
             c.surface_value.configure(text=f"{fmt(value,m.dp)} {m.unit}".rstrip(),fg=self.prefs["trace_color"] if trace else self.map_colors.readout)
             if not changed_axes:return
-            axes=f"{m.x[k]} rpm   /   {m.y[r]} kPa" if self.ws.sha is None or jtrace.tagged(m) else f"Row {r+1}   /   Column {k+1}"
+            axes=f"{m.x[k]} rpm   /   {m.y[r]} kPa" if self.ws.sha is None or jtrace.has_axes(m) or m.bin_axes else f"Row {r+1}   /   Column {k+1}"
             if trace:
                 xs,ys=trace_axes(self.ws)
                 axes=f"TRACE    {xs[k]:g} rpm   /   {ys[r]:g} kPa"
@@ -1193,6 +1209,9 @@ class Desktop:
             note=f"SIM {sim.read(m.id,i):.1f}°" if sim else "RAM OFF"
             self.selection.config(text=f"{count} selected  ·  {self.change_count} changed  ·  BIN {m.original[i]:.1f}° → Draft {m.cells[i]:.1f}°  ·  {note}")
             return
+        if jtrace.tagged(m) and not jtrace.has_axes(m):
+            self.selection.config(text=f"Row {r+1}  /  Column {k+1}  ·  {fmt(m.cells[i],m.dp)} {m.unit}  ·  Read only")
+            return
         if jtrace.tagged(m):
             self.selection.config(text=f"Selected   {m.x[k]} rpm  /  {m.y[r]:g} kPa  ·  {fmt(m.cells[i],m.dp)} {m.unit}  ·  Read only")
             return
@@ -1200,12 +1219,12 @@ class Desktop:
 
     def draw_surface(self,c,m,w,h,lo,hi,compact=False):
         c.configure(scrollregion=(0,0,w,h));c.xview_moveto(0);c.yview_moveto(0)
-        axes=trace_axes(self.ws) if self.ws.sha is None or self.map_log.page or jtrace.tagged(m) else None
+        axes=trace_axes(self.ws) if self.ws.sha is None or self.map_log.page or jtrace.has_axes(m) or m.bin_axes else None
         observed=getattr(m,"observed",None)
         if observed:lo,hi=m.lo,m.hi
         mesh=SurfaceMesh([None]*len(m.cells) if observed else m.cells,m.rows,m.cols,*(axes or (None,None)))
         names=("RPM","MAP (kPa)") if axes else ("Column","Row")
-        def tint(value):return hex_color((value-lo)/(hi-lo)) if hi>lo else hex_color(.5)
+        def tint(value):return heat_fill(value,lo,hi,self.map_colors.card)
         c.surface_layer=SurfaceLayer(c,mesh,w,h,self.camera(),(self.map_colors.line,self.map_colors.panel,self.map_colors.muted,self.map_colors.fg),names,font_spec(9),tint)
         if hasattr(c,"cuts"):del c.cuts
         c.surface_map=m
@@ -1305,12 +1324,17 @@ class Desktop:
         name=m.name.split(" · ")[-1];self.cam_button.config(text=name+" ▾" if len(name)<16 else "Table ▾")
         self.map_size.config(text=f"{m.cols} × {m.rows} · {m.bits}")
         self.map_sub.config(text=f"{m.cols*m.rows} cells  ·  {m.unit}   /   {'DEMO — axes / scaling not validated' if self.ws.sha is None else 'READ ONLY — axes unverified'}")
-        if jtrace.tagged(m):self.map_sub.config(text="J040   /   RPM × MAP   /   Read only")
+        if jtrace.tagged(m):self.map_sub.config(text="J040   /   RPM × MAP   /   Read only" if jtrace.has_axes(m) else "J040   /   INDEX · check BIN axes   /   Read only")
+        elif m.bin_axes:self.map_sub.config(text="RPM × MAP (kPa)   /   BIN   /   Read only")
         if self.ws.tune_source and not jtrace.tagged(m):
             source="Workshop variant" if self.ws.tune_source=="Imported ECU BIN" and self.features.features.source=="FILE PROFILE" else self.ws.tune_source
             if self.ws.bin_note:source=self.ws.bin_note
             units="0.1° · Local draft" if m.indexed_ignition else "Raw draft only"
-            self.map_sub.config(text=f"{source}    /    {self.ws.name}    /    {self.ws.sha[:10]}    ·    {units}    ·    Axes unverified")
+            if getattr(m,"sd_model",False):
+                units="ms · Model · Local draft"
+                source=("Protected · " if self.ws.protected else "")+"BENCH ONLY · Checksum unchecked"
+            axis_label="RPM × MAP (kPa)" if m.bin_axes else "INDEX · check axes"
+            self.map_sub.config(text=f"{axis_label}    /    {units}    /    {source}")
         self.info.config(text=(f"Offset  0x{m.offset:X}\n" if m.offset is not None and not jtrace.tagged(m) else "")+"No calibration transferred")
         values=[v for v in m.cells if v is not None];lo=min(values,default=0);hi=max(values,default=1)
         if getattr(m,"observed",None):lo,hi=m.lo,m.hi
@@ -1319,7 +1343,7 @@ class Desktop:
         self.active_changes=sum(x!=y for x,y in zip(m.cells,m.original))
         self.change_count=len(self.ws.changes())
         self.undo_available=bool(self.ws.undo)
-        def tint(v):return self.map_colors.card if v is None or lo==hi else hex_color((v-lo)/(hi-lo))
+        def tint(v):return heat_fill(v,lo,hi,self.map_colors.card)
         if self.view=="3D":
             self.draw_surface(c,m,w,h,lo,hi)
         else:
@@ -1331,7 +1355,7 @@ class Desktop:
                 return self.table_fonts[pt]
             cell_font=sized_font(size)
             scale=float(self.root.tk.call("tk","scaling"))/(96/72)
-            axes=trace_axes(self.ws) if self.ws.sha is None or self.map_log.page or jtrace.tagged(m) else None
+            axes=trace_axes(self.ws) if self.ws.sha is None or self.map_log.page or jtrace.has_axes(m) or m.bin_axes else None
             xlabels=[f"{v:g}" for v in axes[0]] if axes else [str(k+1) for k in range(m.cols)]
             ylabels=[f"{v:g}" for v in axes[1]] if axes else [str(r+1) for r in range(m.rows)]
             left,top,cw,ch=compact_table_geometry(scale,zoom,max(cell_font.measure(fmt(min(values,default=0),m.dp)),cell_font.measure(fmt(max(values,default=0),m.dp))),max(map(self.axis_font.measure,xlabels)),max([self.axis_font.measure("kPa / rpm"),*map(self.axis_font.measure,ylabels)]),cell_font.metrics("linespace"),self.axis_font.metrics("linespace"))
@@ -1368,21 +1392,21 @@ class Desktop:
             self.map_geom=(left,top,cw,ch)
             self.resize_stack()
             c.create_rectangle(0,0,left+m.cols*cw,top,fill=self.map_colors.card,outline=self.map_colors.line)
-            c.create_text(left/2,top/2,text="kPa / rpm" if axes else "INDEX",fill=self.map_colors.muted,font=font_spec(8))
+            c.create_text(left/2,top/2,text="kPa / rpm" if axes else "INDEX",tags="axis_corner",fill=self.map_colors.muted,font=font_spec(8))
             c.create_rectangle(0,top,left,top+m.rows*ch,fill=self.map_colors.card,outline=self.map_colors.line)
             fill=blend_color(self.map_colors.card,self.map_colors.accent,.58)
             self.col_fill=c.create_rectangle(0,0,0,0,fill=fill,outline=self.map_colors.line,tags="axis_selection")
             self.row_fill=c.create_rectangle(0,0,0,0,fill=fill,outline=self.map_colors.line,tags="axis_selection")
             for k in range(m.cols):
-                c.create_text(left+(k+.5)*cw,top/2,text=xlabels[k],fill=self.map_colors.fg,font=axis_font)
+                c.create_text(left+(k+.5)*cw,top/2,text=xlabels[k],tags="axis_rpm",fill=self.map_colors.fg,font=axis_font)
             for r in range(m.rows):
-                c.create_text(left*.5,top+(r+.5)*ch,text=ylabels[r],fill=self.map_colors.fg,font=axis_font)
+                c.create_text(left*.5,top+(r+.5)*ch,text=ylabels[r],tags="axis_load",fill=self.map_colors.fg,font=axis_font)
                 for k in range(m.cols):
                     i=r*m.cols+k;v=m.cells[i];x=left+k*cw;y=top+r*ch
                     fill=tint(v)
-                    rect=c.create_rectangle(x,y,x+cw,y+ch,fill=fill,outline=self.map_colors.line if lo==hi or v is None else "#060c12" if HEATMAP=="Cool" else "#233540",width=1,tags=("map",))
-                    dot=c.create_oval(x+3,y+3,x+8,y+8,fill="#151d24",outline="") if v!=m.original[i] else None
-                    label_id=c.create_text(x+cw/2,y+ch/2,text=fmt(v,m.dp),tags=f"cell_{i}",fill=self.map_colors.fg if lo==hi or v is None or HEATMAP=="Cool" else "#101825",font=cell_font)
+                    rect=c.create_rectangle(x,y,x+cw,y+ch,fill=fill,outline=self.map_colors.line if v is None else "#060c12" if HEATMAP=="Cool" else "#233540",width=1,tags=("map",))
+                    dot=c.create_oval(x+3,y+3,x+8,y+8,fill=heat_ink(),outline="") if v!=m.original[i] else None
+                    label_id=c.create_text(x+cw/2,y+ch/2,text=fmt(v,m.dp),tags=f"cell_{i}",fill=self.map_colors.fg if v is None else heat_ink(),font=cell_font)
                     self.grid_items.append([rect,label_id,dot,fill])
             self.range_halo=c.create_rectangle(0,0,0,0,outline="#061222",width=5,tags="range")
             self.range_edge=c.create_rectangle(0,0,0,0,outline="#ffffff",width=2,tags="range")
@@ -1451,7 +1475,7 @@ class Desktop:
         else:self.inspector.show(m,self.ws.sel,self.ws.sha is not None)
         c=self.points.canvas()
         if c is not None and getattr(c,"surface_map",None) is m and c.surface_layer:
-            def tint(value):return hex_color((value-lo)/(hi-lo)) if hi>lo else hex_color(.5)
+            def tint(value):return heat_fill(value,lo,hi,self.map_colors.card)
             c.surface_layer.update_values(c,m,changed,limits,tint,translated)
             c.delete("vertex_hover")
             c.hover_key=None
@@ -1466,20 +1490,16 @@ class Desktop:
         c=self.canvas
         call,path=c.tk.call,c._w
         left,top,cw,ch=self.map_geom
-        flat_changed=(lo==hi)!=(self.map_limits[0]==self.map_limits[1])
         # Group new edit markers into one stacking operation, even on Ctrl+A.
         added=False
         for i in (range(len(m.cells)) if rescale else changed):
             item=self.grid_items[i]
             rect,text,dot,old_fill=item
             v=m.cells[i]
-            fill=old_fill if translated else self.map_colors.card if lo==hi else hex_color((v-lo)/(hi-lo))
+            fill=old_fill if translated else heat_fill(v,lo,hi,self.map_colors.card)
             if fill!=old_fill:
                 call(path,"itemconfigure",rect,"-fill",fill)
                 item[3]=fill
-            if flat_changed:
-                call(path,"itemconfigure",rect,"-outline",self.map_colors.line if lo==hi else "#060c12" if HEATMAP=="Cool" else "#233540")
-                call(path,"itemconfigure",text,"-fill",self.map_colors.fg if lo==hi or HEATMAP=="Cool" else "#101825")
             if i not in changed:continue
             call(path,"itemconfigure",text,"-text",fmt(v,m.dp))
             edited=v!=m.original[i]
@@ -1487,7 +1507,7 @@ class Desktop:
             if dot is None:
                 r,k=divmod(i,m.cols)
                 x,y=left+k*cw,top+r*ch
-                item[2]=c.create_oval(x+3,y+3,x+8,y+8,fill="#151d24",outline="",tags="edit_dot")
+                item[2]=c.create_oval(x+3,y+3,x+8,y+8,fill=heat_ink(),outline="",tags="edit_dot")
                 added=True
             else:call(path,"itemconfigure",dot,"-state","normal" if edited else "hidden")
         if added:
@@ -1734,9 +1754,9 @@ class Desktop:
             for i,v in enumerate(m.cells):
                 if v==self.painted_cells[i]:continue
                 rect,label,_,_=self.grid_items[i]
-                fill=hex_color((v-m.lo)/(m.hi-m.lo)) if v is not None else self.map_colors.card
+                fill=heat_fill(v,m.lo,m.hi,self.map_colors.card)
                 self.canvas.itemconfigure(rect,fill=fill)
-                self.canvas.itemconfigure(label,text=fmt(v,m.dp),fill=self.map_colors.fg if HEATMAP=="Cool" or v is None else "#101825")
+                self.canvas.itemconfigure(label,text=fmt(v,m.dp),fill=self.map_colors.fg if v is None else heat_ink())
                 self.painted_cells[i]=v
                 if divmod(i,m.cols)==self.last_cursor:self.last_cursor=None
             self.show_selection_value()
@@ -1794,7 +1814,7 @@ class Desktop:
         except (ValueError,OSError,csv.Error) as exc:messagebox.showerror("Offline RAM",str(exc),parent=self.root)
     def j040_cursor(self):
         m=self.ws.active
-        cell,status=self.jtrace.position(time.monotonic(),self.prefs["trace_delay_ms"],self.prefs["trace_enabled"])
+        cell,status=self.jtrace.position(time.monotonic(),self.prefs["trace_delay_ms"],self.prefs["trace_enabled"],m.log_axes)
         if self.ws.ram_sim and getattr(m,"file_ignition",False):
             sim=self.ws.ram_sim
             row,col=self.ws.sel[:2]
@@ -1887,7 +1907,7 @@ class Desktop:
             g=self.points.drag
             if g and not g.browse and (rr,kk)==g.key:v=g.current
             x=a+kk*cw;y=b+rr*ch;current=(rr,kk)==(r,k)
-            base=self.map_colors.card if v is None or lo==hi else hex_color((v-lo)/(hi-lo))
+            base=heat_fill(v,lo,hi,self.map_colors.card)
             fill,ink=highlight_color(base,color,1.0 if current else .48)
             self.canvas.create_rectangle(x+1,y+1,x+cw-1,y+ch-1,fill=fill,outline="#14213d" if current else fill,width=3 if current else 1,tags=("cursor","trace_fill"))
             if m.cells[i]!=m.original[i]:self.canvas.create_oval(x+4,y+4,x+8,y+8,fill=ink,outline="",tags="cursor")
@@ -1987,17 +2007,69 @@ class Desktop:
         self.ws=restored
         self.refresh_workspace();self.choose_map_index(restored.index);self.refresh_controls()
 
-    def open_bin(self):
-        path=filedialog.askopenfilename(parent=self.root,filetypes=[("Firmware BIN","*.bin"),("All files","*.*")])
+    def import_library(self):
+        path=filedialog.askopenfilename(parent=self.root,title="Select the original private resource ZIP",
+                                        filetypes=[("DidisTuningSuite library","*.zip")])
         if not path:return
         try:
-            p=Path(path)
-            if p.stat().st_size!=1048576:raise ValueError("Expected a full 1 MiB BIN (1,048,576 bytes).")
-            raw=p.read_bytes()
-            # Inspect first. Do not replace a draft on invalid input or cancellation.
+            added=self.collection.import_zip(path)
+        except ORI_ERRORS as exc:
+            messagebox.showerror("Library",str(exc),parent=self.root)
+            return
+        self.refresh_menu_states()
+        status="Library installed for this Windows account." if added else "Library already installed."
+        messagebox.showinfo("Library",status+"\nChoose File → ORI Library or File → Speed Density.",parent=self.root)
+
+    def choose_calibration(self,kind):
+        ids=protected_bin.SD if kind=="SD" else protected_bin.ORI
+        title="Speed Density" if kind=="SD" else "ORI Library"
+        win=tk.Toplevel(self.root)
+        win.title(PRODUCT_NAME+"  /  "+title)
+        win.withdraw();win.transient(self.root);win.configure(bg=BG)
+        body=frame(win,BG);body.pack(fill="both",expand=True,padx=22,pady=20)
+        label(body,"HONDA   /   RNA     ·     "+str(len(ids))+" FILES",11,TEAL,BG).pack(anchor="w")
+        label(body,title,22,FG,BG).pack(anchor="w",pady=(2,4))
+        label(body,"20 × 20   ·   Low / High   ·   Bench only" if kind=="SD" else "Ignition   /   Lambda   ·   Local draft",12,MUTED,BG).pack(anchor="w")
+        grid=frame(body,BG);grid.pack(fill="x",pady=14)
+        def select(cal):
+            win.destroy()
+            self.open_bin(bundled=(kind,cal))
+        for i,cal in enumerate(ids):
+            b=button(grid,"   37805-RNA-"+cal+"   ",lambda value=cal:select(value))
+            b.grid(row=i//2,column=i%2,padx=(0,10) if i%2==0 else 0,pady=4,sticky="ew")
+            if not i:first=b
+        bar=frame(body,BG);bar.pack(fill="x")
+        label(bar,"Protected    /    RAM & Flash locked",10,MUTED,BG).pack(side="left")
+        button(bar,"Close",win.destroy).pack(side="right")
+        win.bind("<Escape>",lambda e:win.destroy())
+        win.update_idletasks()
+        x=self.root.winfo_rootx()+(self.root.winfo_width()-win.winfo_reqwidth())//2
+        y=self.root.winfo_rooty()+(self.root.winfo_height()-win.winfo_reqheight())//2
+        win.geometry(f"+{max(0,x)}+{max(0,y)}")
+        win.deiconify();win.grab_set();first.focus_set()
+        titlebar_theme(win,self.prefs)
+
+    def open_bin(self,*,bundled=None):
+        try:
+            protected=bundled is not None
+            if protected:
+                kind,cal=bundled
+                raw=self.collection.read(kind,cal)
+                p=None
+                label_name=kind+" · "+cal
+            else:
+                path=filedialog.askopenfilename(parent=self.root,filetypes=[("Firmware BIN","*.bin")])
+                if not path:return
+                p=Path(path)
+                if p.suffix.lower()!=".bin":raise ValueError("Select a firmware BIN file (.bin).")
+                if p.stat().st_size!=1048576:raise ValueError("Expected a full 1 MiB BIN (1,048,576 bytes).")
+                raw=p.read_bytes()
+                label_name=p.name
+            # Authenticate before replacing any open workspace or draft.
             try:
-                review,opened=open_candidate(self.ori_root,raw,p.name)
+                review,opened=open_candidate(self.ori_root,raw,label_name,protected=protected)
             except ValueError:
+                if protected:raise
                 demo=rna_tout.identify(raw)
                 if not demo:raise
                 self.reset_demo(demo)
@@ -2006,9 +2078,11 @@ class Desktop:
             self.mode="offline";self.phase="idle";self._clear_data()
             self.ori=review or Review(status=opened.bin_note)
             if opened.maps and opened.active.id=="ign0":self.family_choices["Ignition"]="ign0"
+            if opened.sd_model:self.family_choices["Fuel"]="pwLow"
             self.enter_tuning(opened,self.ori)
             self.bin_path=p
-            if opened.maps and opened.active.id=="ign0":self.switch_workspace("Ignition",persist=False)
+            if opened.sd_model:self.switch_workspace("Fuel",persist=False)
+            elif opened.maps and opened.active.id=="ign0":self.switch_workspace("Ignition",persist=False)
         except ORI_ERRORS as e:messagebox.showerror("BIN",str(e),parent=self.root)
     def enter_tuning(self,workspace,review=None):
         # The new source is a local snapshot. Keep the active logger and its recording.
@@ -2022,7 +2096,7 @@ class Desktop:
         self.tune_review=review or self.ori
         self.bin_path=None
         if jtrace.ready(self.ws):self.family_choices["Ignition"]="ignA"
-        self.step.set("0.1" if jtrace.ready(self.ws) or getattr(self.ws.active,"indexed_ignition",False) else "1")
+        self.step.set("0.001" if getattr(self.ws.active,"sd_model",False) else "0.1" if jtrace.ready(self.ws) or getattr(self.ws.active,"indexed_ignition",False) else "1")
         self.trace_cells.clear()
         self.trace_key=None
         self.canvas.xview_moveto(0)
@@ -2033,7 +2107,7 @@ class Desktop:
         self.canvas.focus_set()
 
     def tuning_draft(self,load=False):
-        if not (self.ws.tune_source and self.ws.active and self.can_switch_workspace()) or self.ws.bin_badge=="MOD BIN" and jtrace.ready(self.ws):return
+        if not (self.ws.tune_source and self.ws.active and self.can_switch_workspace()) or self.ws.bin_badge=="MOD BIN" and jtrace.ready(self.ws) and not self.ws.sd_model:return
         options=dict(parent=self.root,filetypes=[("Didis tuning draft","*.dts.json")])
         if load:
             if recovery.folder().is_dir():options["initialdir"]=str(recovery.folder())
@@ -2075,7 +2149,7 @@ class Desktop:
 
     def save_bin(self,as_new=False):
         if self.ws.tune_source:return self.tuning_draft()
-        if self.ws.bin_badge!="ORI BIN":return
+        if self.ws.protected or self.ws.bin_badge!="ORI BIN":return
         # Saving a reference copy is not writing an edited calibration.
         path=filedialog.asksaveasfilename(parent=self.root,defaultextension=".bin",initialfile=self.ws.name+"_REFERENCE_COPY.bin",filetypes=[("Firmware BIN","*.bin")])
         if not path:return
@@ -2708,8 +2782,9 @@ class Desktop:
         m=self.ws.active
         if not m:return
         hdr=["demo_kPa_abs",*m.x] if self.ws.sha is None else ["row",*range(1,m.cols+1)]
-        if jtrace.tagged(m):hdr=["J040 kPa / rpm",*m.x]
-        rows=[hdr]+[[m.y[r] if self.ws.sha is None or jtrace.tagged(m) else r+1,*m.cells[r*m.cols:(r+1)*m.cols]] for r in range(m.rows)]
+        if jtrace.has_axes(m):hdr=["J040 kPa / rpm",*m.x]
+        elif m.bin_axes:hdr=[self.ws.name+" kPa / rpm",*m.x]
+        rows=[hdr]+[[m.y[r] if self.ws.sha is None or jtrace.has_axes(m) or m.bin_axes else r+1,*m.cells[r*m.cols:(r+1)*m.cols]] for r in range(m.rows)]
         self.export_csv("DidisTuningSuite_"+m.id+".csv",rows)
     def export_log(self):
         if not self.log:messagebox.showinfo("Log","No recorded samples.",parent=self.root);return
@@ -2995,6 +3070,10 @@ def main():
     root=boot.root
     try:
         app=Desktop(root,simulation=not args.bench_probe,auto_updates=not args.bench_probe,boot=boot)
+        if not args.bench_probe:
+            try:app.collection.prepare()
+            except ORI_ERRORS as exc:
+                messagebox.showwarning("Calibration library","Could not initialize protected resources. Extract the complete ZIP into a writable folder.\n"+str(exc),parent=root)
         boot.finish(app,(lambda:root.after(100,app.open_bench)) if args.bench_probe else None)
     except Exception as exc:
         if boot.window.winfo_exists():boot.window.destroy()

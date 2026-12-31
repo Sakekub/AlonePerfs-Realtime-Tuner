@@ -148,7 +148,7 @@ class CellInspector(tk.Canvas):
         else:
             r0,c0,r,k=selection
             v=m.cells[r*m.cols+k]
-            coords=(("Row",r+1),("Column",k+1)) if reference and not getattr(m,"j040",False) else (("RPM",m.x[k]),("MAP",str(m.y[r])+" kPa"))
+            coords=(("Row",r+1),("Column",k+1)) if reference and not ((getattr(m,"j040",False) and getattr(m,"log_axes",None) is not None) or getattr(m,"bin_axes",False)) else (("RPM",m.x[k]),("MAP",str(m.y[r])+" kPa"))
             n=(1+abs(r0-r))*(1+abs(c0-k))
             self.payload=(coords,("—" if v is None else f"{v:.{m.dp}f}"),m.unit,n)
         if self.payload==old or not self.winfo_ismapped():return

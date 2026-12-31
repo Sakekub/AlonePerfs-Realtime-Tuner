@@ -2,6 +2,7 @@
 from collections import deque
 import math
 import struct
+from rna_axes import decode_axes
 
 from honda_channels import j040_matches
 from map_log import trace_cell
@@ -18,6 +19,10 @@ OBSERVED=(("fuelLive","Fuel · Injector PW","ms",3,"injector_pw",0,12),
 
 def tagged(m):
     return getattr(m,"j040",False)
+
+
+def has_axes(m):
+    return tagged(m) and getattr(m,"log_axes",None) is not None
 
 
 def bind(m):
@@ -67,24 +72,34 @@ def _tables(raw,result,modified):
     for i,desc in enumerate((0xc7a8,0xc7bc,0xbef8,0xbf0c,0xbf20,0xbf34,0xbf4c,0xbf60)):
         header,x,y,start=struct.unpack_from(">8sIII",raw,desc)
         ign=i<2
-        if modified:
-            expected_x=0x13d98 if i in (0,3,5,6) else 0x13f64
-            expected_start=(0x13dd4,0x13f8c)[i] if ign else 0x12a9e+200*(i-2)
-            if (x,y,start)!=(expected_x,0x13dc0,expected_start):
-                raise ValueError("J040 map layout differs. File information only.")
-        if (header!=bytes.fromhex("14660a6666000000" if ign else "14660a6603000000")
-            or struct.unpack_from(">20H",raw,x)!=RPM or struct.unpack_from(">10H",raw,y)!=PB):
-            raise ValueError("Unexpected J040 reference layout")
+        name=("Ignition Low","Ignition High")[i] if ign else f"Lambda {i-1}"
+        expected_x=0x13d98 if i in (0,3,5,6) else 0x13f64
+        expected_start=(0x13dd4,0x13f8c)[i] if ign else 0x12a9e+200*(i-2)
+        if (x,y,start)!=(expected_x,0x13dc0,expected_start):
+            raise ValueError(f"J040 · {name} · Table or axis pointer differs. File information only.")
+        if header!=bytes.fromhex("14660a6666000000" if ign else "14660a6603000000"):
+            raise ValueError(f"J040 · {name} · Unsupported table header. File information only.")
+        pair=decode_axes(raw,x,y)
+        if not modified and pair!=AXES:
+            raise ValueError(f"Unexpected J040 reference axes for {name}")
         if ign:
             m=ignition(i,struct.unpack_from(">200H",raw,start),start)
-            if modified:
-                m.file_ignition=False
-                result.append(m)
-            else:result.insert(i+1,m)
+            if not modified:
+                result.insert(i+1,m)
+                continue
+            m.file_ignition=False
         else:
             cells=list(struct.unpack_from(">200B",raw,start))
-            result.append(bind(Map("lambda"+str(i-1),("Lambda · BIN " if modified else "Lambda · ORI ")+str(i-1),
-                                   "8-bit","raw",0,255,0,cells,cells[:],start)))
+            m=bind(Map("lambda"+str(i-1),("Lambda · BIN " if modified else "Lambda · ORI ")+str(i-1),
+                       "8-bit","raw",0,255,0,cells,cells[:],start))
+        if modified:
+            # Keep the J040 read-only guard even when axes cannot be plotted.
+            m.log_axes=pair
+            m.bin_axes=pair is not None
+            m.x,m.y=map(list,pair if pair else (range(1,21),range(1,11)))
+            m.original_x,m.original_y=m.x[:],m.y[:]
+            m.source="BIN · RPM / MAP" if pair else "INDEX · check BIN axes"
+        result.append(m)
     return result
 
 
@@ -165,7 +180,8 @@ class Tracker:
                 m.cells[i]=m.original[i]=value
                 self.dirty.add(m.id)
 
-    def position(self,now,delay_ms,enabled):
+    def position(self,now,delay_ms,enabled,axes=AXES):
+        if axes is None:return None,"INDEX · check BIN axes"
         if not self.active:return None,"Disconnected"
         if not enabled:return None,"Trace off"
         if not self.samples or now-self.samples[-1][0]>.4 or not self.samples[-1][1]:
@@ -176,7 +192,7 @@ class Tracker:
             if t>target:continue
             if not pair or target-t>.4:break
             rpm,p=pair
-            cell=trace_cell(AXES,rpm,p)
+            cell=trace_cell(axes,rpm,p)
             state="TRACE" if cell is not None else "Outside grid"
             return cell,f"{state}   {rpm:.0f} rpm  /  {p:g} kPa"
         return None,"Waiting for trace"

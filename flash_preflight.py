@@ -32,7 +32,7 @@ PROFILES={
 def sha(data):return hashlib.sha256(data).hexdigest()
 def read_bin(path):
     p=Path(path)
-    if p.stat().st_size!=ROM_SIZE:raise ValueError("Expected full 1 MiB BIN. Partial/RWD files are not accepted.")
+    if p.stat().st_size!=ROM_SIZE:raise ValueError("Expected full 1 MiB BIN. Partial files are not accepted.")
     raw=p.read_bytes()
     if len(raw)!=ROM_SIZE:raise ValueError("BIN size changed during reading")
     return raw

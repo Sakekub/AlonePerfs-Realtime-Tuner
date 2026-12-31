@@ -8,3 +8,8 @@ release/
 *.rom
 *.log
 /Settings/
+*.rsc
+*.dkey
+*.dbin
+*.kp
+*.zip

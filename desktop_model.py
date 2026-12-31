@@ -1,6 +1,7 @@
 """Native Tuner workspace. Pure offline editing and exact-hash map viewer."""
 import hashlib, math, struct, json
 import rna_tout
+import rna_axes
 from pathlib import Path
 from dataclasses import dataclass, field
 from bench_probe import PROFILE_HASHES
@@ -11,13 +12,13 @@ LOAD = [20,30,40,50,60,70,80,90,100,110]
 Y730_HASH = "dfd3fa0cce5abc5f0071198fb54e939137e3ad854202446a9dea242b81017447"
 DEFS = {
  "d87f81df8002704c36f5ce7843cc7fff51ae5d56dbcf005dbf98a9522c25cde1": ("37805-RNA-J040", (),None),
- "49bf3554bc81c14809deb3e71674638caf8de17cf583225bf1656ff78844a0f2": ("37805-RNA-Y710", (),None),
- "1b4dbe14d13adcafd8cce5a7cfe6697a8905a7d26fca9efa76b60dbff579052f": ("37805-RNA-Y750", (),None),
- "0ea31014cfd7589bc7e4d6911370f93abd87a07491ce742af959ed16fa449720": ("37805-RNA-Y820", (),None),
- "07c1fd9873152b8fa6a145c3e2489a5a1a50c3896dd698a4ed999f4837fe8886": ("37805-RNA-Y830", (),None),
- "6e2e14f610e6390d9101fc8e095d6d401951ccf8e3da68d13cb6985bd4a11ac5": ("37805-RNA-Y840", (),None),
- PROFILE_HASHES["RNA-Y330"]: ("37805-RNA-Y330", (81044,81484), 76126),
- Y730_HASH: ("37805-RNA-Y730", (81364,81804),76446),
+ "49bf3554bc81c14809deb3e71674638caf8de17cf583225bf1656ff78844a0f2": rna_axes.table_profile("37805-RNA-Y710"),
+ "1b4dbe14d13adcafd8cce5a7cfe6697a8905a7d26fca9efa76b60dbff579052f": rna_axes.table_profile("37805-RNA-Y750"),
+ "0ea31014cfd7589bc7e4d6911370f93abd87a07491ce742af959ed16fa449720": rna_axes.table_profile("37805-RNA-Y820"),
+ "07c1fd9873152b8fa6a145c3e2489a5a1a50c3896dd698a4ed999f4837fe8886": rna_axes.table_profile("37805-RNA-Y830"),
+ "6e2e14f610e6390d9101fc8e095d6d401951ccf8e3da68d13cb6985bd4a11ac5": rna_axes.table_profile("37805-RNA-Y840"),
+ PROFILE_HASHES["RNA-Y330"]: rna_axes.table_profile("37805-RNA-Y330"),
+ Y730_HASH: rna_axes.table_profile("37805-RNA-Y730"),
  PROFILE_HASHES["RB7-Z530"]: ("37805-RB7-Z530", (),None),
 }
 @dataclass
@@ -36,6 +37,7 @@ class Map:
     y:list=field(default_factory=lambda:LOAD[:])
     source:str="Sample axes / simulation"
     indexed_ignition:bool=False
+    bin_axes:bool=False
     def __post_init__(self):
         self.original_x=self.x[:];self.original_y=self.y[:]
     @property
@@ -92,14 +94,14 @@ class Workspace:
     def empty(self):
         return self.raw is None and not self.maps
     def close_bin(self):
-        self.layout_sha=None;self.matching_boot=False;self.indexed_sw=False;self.bin_note=""
+        self.layout_sha=None;self.matching_boot=False;self.indexed_sw=False;self.bin_note="";self.protected=False
         self.raw=self.sha=self.demo_profile=self.tune_source=None
         self.maps=[];self.undo=[];self.saved_edits=[];self.ram_sim=None
         self.index=0;self.sel=(0,0,0,0)
         self.name="No BIN open";self.table_status=""
     def demo(self,profile="Stock Honda"):
         if profile!="Stock Honda" and profile not in SD_DEMOS:raise ValueError("Unknown demo profile")
-        self.layout_sha=None;self.matching_boot=False;self.indexed_sw=False;self.bin_note=""
+        self.layout_sha=None;self.matching_boot=False;self.indexed_sw=False;self.bin_note="";self.protected=False
         self.raw=None;self.maps=sd_demo_maps(profile) if profile in SD_DEMOS else demo_maps()
         self.name="Demo · Honda CAN" if profile=="Stock Honda" else "Demo · "+profile;self.sha=None;self.index=0 if profile in SD_DEMOS else 2;self.undo=[];self.sel=(0,0,0,0)
         self.tune_source=None;self.saved_edits=[];self.ram_sim=None
@@ -141,12 +143,20 @@ class Workspace:
             maps=j040_trace.maps(raw)
             source=source or "Fresh ORI"
         if not matching_boot and not indexed_sw:ign,lam=(),None
-        def mk(id,name,offset,bits,dp,unit,cells):
-            item=Map(id,name,bits,unit,0,255 if bits=="8-bit" else 65535,dp,cells,cells[:],offset)
-            if source:
+        axes={}
+        if ign and name in rna_axes.LAYOUTS:
+            try:axes=rna_axes.read_axes(raw,name)
+            except ValueError:
+                if indexed_sw:raise
+                # Unverified descriptors never provide physical coordinates.
+                axes={}
+        def mk(id,title,offset,bits,dp,unit,cells):
+            item=Map(id,title,bits,unit,0,255 if bits=="8-bit" else 65535,dp,cells,cells[:],offset)
+            if source or name in rna_axes.LAYOUTS:
                 item.x=list(range(1,21));item.original_x=item.x[:]
                 item.y=list(range(1,11));item.original_y=item.y[:]
-                item.source=source+" / raw indexes"
+                item.source=(source or "Reference")+" / raw indexes"
+                rna_axes.bind(item,axes)
             return item
         for i,offset in enumerate(ign):
             words=struct.unpack_from(">200H",raw,offset)
@@ -164,7 +174,7 @@ class Workspace:
                     continue
                 cells=[round(128/x,3) if x else None for x in raw[offset:offset+200]]
                 maps.append(mk("lambda"+str(i+1),"Lambda target "+str(i+1),offset,"8-bit",3,"λ (candidate)",cells))
-        self.bin_note=""
+        self.bin_note="";self.protected=False
         self.layout_sha=profile;self.matching_boot=matching_boot;self.indexed_sw=indexed_sw
         self.ram_sim=None
         self.tune_source=source
@@ -200,6 +210,7 @@ class Workspace:
         return self._can_edit_map(self.active,mode,phase)
     def _can_edit_map(self,m,mode,phase):
         if m is None:return False
+        if getattr(m,"sd_model",False) and (mode!="offline" or phase!="idle"):return False
         if self.ram_sim is not None and (mode!="offline" or phase!="idle"):return False
         if getattr(m,"j040",False):
             from j040_trace import DIGEST
@@ -271,6 +282,7 @@ class Workspace:
         self._apply({(a+r)*self.active.cols+b+k:v for r,row in enumerate(vals) for k,v in enumerate(row)},mode,phase)
         self.select(a,b,a+h-1,b+w-1)
     def save_bin_copy(self,path):
+        if self.protected:raise ValueError("Protected source. Only draft edits can be saved.")
         if self.raw is not None and self.bin_badge!="ORI BIN":raise ValueError("Only a verified original can be copied as an ORI.")
         if self.tune_source:raise ValueError("Use Save tuning draft. No firmware export from this workspace.")
         if self.raw is None or self.sha is None:raise ValueError("Simulation has no firmware BIN. Export the edit audit instead.")
@@ -320,6 +332,10 @@ class Workspace:
             for m in self.maps for name,old,new in (("rpm",m.original_x,m.x),("map",m.original_y,m.y))
             for i,(a,b) in enumerate(zip(old,new)) if a!=b)
         return changes
+
+    @property
+    def sd_model(self):
+        return any(getattr(m,"sd_model",False) for m in self.maps)
 
     def unsaved(self):
         return self.saved_edits!=self.changes()
