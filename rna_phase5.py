@@ -24,16 +24,21 @@ def validate_catalog(raw):
 
 @lru_cache(maxsize=1)
 def catalog():
+    import bundled_mappack
+    if bundled_mappack.RESOURCE.is_file():
+        # Released applications always have the verified definitions, without
+        # needing a private firmware library or a local account credential.
+        return validate_catalog(bundled_mappack.load())
     from appearance import program_directory
     from protected_bin import Collection
     collection=Collection(program_directory())
     if collection.profile.exists():
         raw=collection.read_profile()
     elif CATALOG_PATH.is_file():
-        # Private portable source kit only; no catalog bundled with the public installer.
+        # Compatibility with older private source kits.
         raw=CATALOG_PATH.read_bytes()
     else:
-        raise ValueError("Import the private Library ZIP to enable RNA Phase 5 MapPack.")
+        raise ValueError("MapPack resource missing. Update or reinstall DidisTuningSuite.")
     return validate_catalog(raw)
 
 def span(raw, offset, size):
@@ -103,7 +108,7 @@ def attach(ws):
     """Attach the audit snapshot only on the exact matching original; atomically."""
     if getattr(ws,"phase5_profile",None) is not None:return True
     ws.phase5_status=""
-    if ws.raw is None or ws.sha!=ws.layout_sha or len(ws.raw)!=1<<20:return False
+    if ws.raw is None or ws.name not in SUPPORTED_SW or ws.sha!=ws.layout_sha or len(ws.raw)!=1<<20:return False
     try:
         p=catalog().get(ws.name)
         if p is None or p["sha256"]!=ws.sha or p["size"]!=len(ws.raw) or digest(ws.raw)!=p["sha256"]:

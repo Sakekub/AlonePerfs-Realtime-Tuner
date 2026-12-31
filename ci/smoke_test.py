@@ -40,7 +40,8 @@ with tempfile.TemporaryDirectory() as d:
     assert out.is_file(),"No native GUI test report"
     data=json.loads(out.read_text(encoding="utf-8"));print(data)
     assert result.returncode==0 and data["pass_"] and data["native_window"] and not data["hardware_contacted"]
-    assert data["splash"]
+    assert data["splash"] and data["mappack_catalog"]
+    assert (exe.parent/"_internal"/"assets"/"catalog"/"7d51b18c4e9a2f60.rsc").is_file()
     art=exe.parent/"_internal"/"assets"/"branding"
     check_executable_icon(exe,art/"DidisTuningSuite.ico")
     assert all((art/f"mark-{n}.png").is_file() for n in (32,40,96))

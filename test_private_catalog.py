@@ -40,7 +40,7 @@ class PrivateCatalogTests(unittest.TestCase):
             self.assertNotIn(self.catalog,self.coll.profile.read_bytes())
             self.assertFalse(self.coll.import_zip(self.zip(new,self.catalog)))
             with self.assertRaises(ValueError):self.coll.import_zip(self.zip(old,None))
-        with patch("appearance.program_directory",return_value=self.root/"app"),patch.object(lib,"Collection",return_value=self.coll):
+        with patch("appearance.program_directory",return_value=self.root/"app"),patch.object(lib,"Collection",return_value=self.coll),patch("bundled_mappack.RESOURCE",self.root/"missing.rsc"):
             phase5.catalog.cache_clear();self.assertEqual(phase5.catalog(),{})
     def test_invalid_catalog_never_updates(self):
         new=lib.PAYLOAD_HEADER+b"expanded fixture"

@@ -38,7 +38,6 @@ class Phase5Tests(unittest.TestCase):
             self.assertTrue(p5.attach(w))
         return w,p
 
-    @unittest.skipUnless(p5.CATALOG_PATH.is_file(),"Private catalog not shipped in public installer")
     def test_catalog_inventory_without_firmware(self):
         profiles=p5.catalog()
         self.assertEqual(len(profiles),8)
@@ -48,7 +47,8 @@ class Phase5Tests(unittest.TestCase):
         self.assertEqual(sum(bool(d["native_map"]) for p in profiles.values() for d in p["descriptors"]),64)
         for d in profiles.values():
             for m in d["descriptors"]+d["raw_views"]:p5.locked(m)
-        raw=p5.CATALOG_PATH.read_bytes()
+        import bundled_mappack
+        raw=bundled_mappack.load()
         self.assertNotIn(b"raw_data_hex",raw)
         self.assertNotIn(b"raw_u16",raw)
 

@@ -7,6 +7,7 @@ import hexdump
 import hexdump_ui
 import phase5_ui
 import rna_phase5
+from map_loading import MapPackNotice
 import map_navigation
 from kp_import import display as kp_label
 from rna_signals import RNA_NAMES
@@ -61,7 +62,7 @@ from surface_edit import SurfaceEditor
 from map_surface import SurfaceMesh,SurfaceLayer,highlight_color,screen_step
 from tkinter import font as tkfont
 from programming_ui import ProgrammingWindow
-from ori_library import Review, open_candidate, ERRORS as ORI_ERRORS
+from ori_library import Review, open_candidate, verified_name, ERRORS as ORI_ERRORS
 import ori_features
 from feature_ui import FeatureStrip
 from ori_ui import OriWindow
@@ -1018,7 +1019,7 @@ class Desktop:
         if self.root.grab_current() or not self.update_idle() or self.update_busy or not self.can_switch_workspace():return
         if not getattr(self.ws,"phase5_profile",None):
             messagebox.showinfo("RNA Phase 5 MapPack",getattr(self.ws,"phase5_status","") or
-                                "Import the private Library ZIP, then reopen the exact ORI BIN. Existing native MOD / SD tables are unchanged.",
+                                "Open a verified supported ORI BIN. Existing native MOD / SD tables are unchanged.",
                                 parent=self.root)
             return
         return phase5_ui.AuditWindow(self,sys.modules[__name__])
@@ -2276,7 +2277,12 @@ class Desktop:
             return
         self.refresh_menu_states()
         status="Library installed for this Windows account." if added else "Library already installed."
-        if self.collection.profile.is_file():status+="\nRNA Phase 5 MapPack installed. Reopen the ORI BIN to load its groups."
+        if self.collection.profile.is_file():
+            if rna_phase5.attach(self.ws):
+                self.refresh_workspace();self.refresh_controls()
+                status+="\nRNA MapPack loaded into the current ORI."
+            else:
+                status+="\nRNA MapPack loads automatically when opening an exact supported ORI."
         messagebox.showinfo("Library",status+"\nChoose File → ORI Library or File → Speed Density.",parent=self.root)
 
     def choose_calibration(self,kind):
@@ -2311,6 +2317,7 @@ class Desktop:
         titlebar_theme(win,self.prefs)
 
     def open_bin(self,*,bundled=None):
+        notice=None
         try:
             protected=bundled is not None
             if protected:
@@ -2326,6 +2333,18 @@ class Desktop:
                 if p.stat().st_size!=1048576:raise ValueError("Expected a full 1 MiB BIN (1,048,576 bytes).")
                 raw=p.read_bytes()
                 label_name=p.name
+            # The map loader announces only an exact supported ORI with an
+            # authenticated bundled catalog, never an unknown/modified BIN.
+            try:
+                name=verified_name(raw)
+                found=name in rna_phase5.SUPPORTED_SW and name in rna_phase5.catalog()
+            except (ValueError,OSError,KeyError,TypeError):
+                found=False
+            if found:
+                previous=getattr(self,"_mappack_notice",None)
+                if previous is not None:previous.close()
+                notice=MapPackNotice(self.root,name,self.runtime_board_palette)
+                self._mappack_notice=notice
             # Authenticate before replacing any open workspace or draft.
             try:
                 review,opened=open_candidate(self.ori_root,raw,label_name,protected=protected)
@@ -2344,7 +2363,17 @@ class Desktop:
             self.bin_path=p
             if opened.sd_model:self.switch_workspace("Fuel",persist=False)
             elif opened.maps and opened.active.id=="ign0":self.switch_workspace("Ignition",persist=False)
+            if opened.phase5_profile:
+                # Reveal the existing grouped explorer, without saving a new
+                # global workspace preference or requiring another menu action.
+                self.prefs["explorer_collapsed"]=False
+                self.place_workspace();self.draw_map()
+                if notice:
+                    notice.complete(opened.name,sum(bool(getattr(m,"phase5_review",False) or getattr(m,"phase5_native",False)) for m in opened.maps))
+                    notice=None
         except ORI_ERRORS as e:messagebox.showerror("BIN",str(e),parent=self.root)
+        finally:
+            if notice:notice.close()
     def enter_tuning(self,workspace,review=None):
         # The new source is a local snapshot. Keep the active logger and its recording.
         self.cancel_inline()
@@ -3370,6 +3399,15 @@ def main():
             app.open_workspace_editor();root.update_idletasks()
             editor=next(w for w in root.winfo_children() if isinstance(w,tk.Toplevel) and "Workspace Editor" in w.title());editor.destroy()
             app.apply_preferences(appearance.DEFAULT);root.update_idletasks()
+            stage("MapPack resource")
+            profiles=rna_phase5.catalog()
+            assert set(profiles)==set(rna_phase5.SUPPORTED_SW) and sum(len(p["entries"]) for p in profiles.values())==1248
+            notice=MapPackNotice(root,"37805-RNA-Y330",app.runtime_board_palette)
+            assert notice.title.cget("text")=="MAPPACK FOUND"
+            notice.complete("37805-RNA-Y330",123)
+            assert notice.title.cget("text")=="MAPPACK READY"
+            notice.close()
+            result["mappack_catalog"]=True
             stage("Bench");app.open_bench();root.update();assert app.bench and not app.bench.running;app.bench.close()
             if callback_errors:raise RuntimeError(callback_errors[0])
             result.update(pass_=True, map_count=len(app.ws.maps), canvas_items=len(app.canvas.find_all()),keyboard_edit=True,interpolate=True,theme_switch=True,record_pause=True,sd_demo=True,ribbon_tabs=True,dropdown_menus=True,programming_locked=True,modern_chrome=app.chrome.enabled,native_caption=not bool(root.overrideredirect()),trace=True,workspace_editor=True,responsive_runtime=True,workspace_pages=True,retained_graph=True)
