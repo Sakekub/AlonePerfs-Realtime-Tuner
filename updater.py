@@ -109,3 +109,37 @@ def launch_install(installer):
     subprocess.Popen([str(helper),"--parent",str(os.getpid()),"--installer",str(installer),
                       "--sha256",digest,"--appdir",str(exe.parent)],cwd=installer.parent,
                       creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0),env={**os.environ,"PYINSTALLER_RESET_ENVIRONMENT":"1"})
+
+# Preview 23 uses a separate installer. Never feed its x64 package to the v1 helper.
+PREVIEW_TAG = "didis-v2.0.0-preview.23"
+PREVIEW_FILE = "DidisTuningSuite_2.0.0-preview.23_Setup_x64.exe"
+PREVIEW_SHA = "1c7309cf27c0becc7a512d0b06085429da44efefbd5c1ae222085af6330c871b"
+
+def preview_supported():
+    arch = os.environ.get("PROCESSOR_ARCHITEW6432") or os.environ.get("PROCESSOR_ARCHITECTURE", "")
+    return os.name == "nt" and arch.upper() == "AMD64" and sys.getwindowsversion().major >= 10
+
+def download_preview(progress=None):
+    release = _json("/releases/tags/" + PREVIEW_TAG)
+    assets = [a for a in release.get("assets", []) if a.get("name") == PREVIEW_FILE]
+    if (release.get("draft") is not False or release.get("prerelease") is not True or
+        release.get("tag_name") != PREVIEW_TAG or len(assets) != 1 or
+        assets[0].get("state") != "uploaded" or assets[0].get("digest") != "sha256:" + PREVIEW_SHA):
+        raise ValueError("Preview 23 is unavailable or its SHA-256 has changed.")
+    folder = Path(tempfile.mkdtemp(prefix="Didis-preview23-"))
+    try:
+        target = folder / PREVIEW_FILE
+        _asset(assets[0], PREVIEW_TAG, target, LIMIT, progress)
+        if sha256_file(target) != PREVIEW_SHA:
+            raise ValueError("Preview 23 checksum mismatch.")
+        return target
+    except Exception:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise
+
+def launch_preview(target):
+    if not preview_supported() or target.name != PREVIEW_FILE or sha256_file(target) != PREVIEW_SHA:
+        raise ValueError("Preview 23 needs Windows x64 and the original verified installer.")
+    # Use the interactive installer. Keep v1 untouched and isolated from v2.
+    return subprocess.Popen([str(target)], cwd=target.parent,
+                            env={**os.environ, "PYINSTALLER_RESET_ENVIRONMENT":"1"})
