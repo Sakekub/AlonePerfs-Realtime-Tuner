@@ -1,0 +1,157 @@
+name: DidisTuningSuite 2.0 Preview 24
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'desktop/preview24/**'
+      - '.github/workflows/desktop-preview24.yml'
+permissions:
+  contents: read
+env:
+  TAG: didis-v2.0.0-preview.24
+  EXE: DidisTuningSuite_2.0.0-preview.24_Setup_x64.exe
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Assemble the allowlisted x64 payload
+        run: |
+          set -euo pipefail
+          python3 desktop/preview24/assemble.py build24
+          test -z "$(find build24/publish -type f \( -iname '*.dtskey' -o -iname '*.key' -o -iname '*.bin' -o -iname '*.dpapi' -o -iname '*.kp' \) -print -quit)"
+          cd build24/release
+          sha256sum -c "$EXE.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: preview24
+          path: |
+            build24/release/DidisTuningSuite_2.0.0-preview.24_Setup_x64.exe
+            build24/release/DidisTuningSuite_2.0.0-preview.24_Setup_x64.exe.sha256
+          retention-days: 3
+          if-no-files-found: error
+  test:
+    needs: package
+    runs-on: windows-2022
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: preview24
+          path: setup
+      - name: Test per-user installer and desktop on Windows
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $exe = Resolve-Path "setup/$env:EXE"
+          $root = "$env:LOCALAPPDATA\Programs\AlonePerfs\DidisTuningSuite 2"
+          if (Test-Path $root) { throw "Need clean test profile" }
+          $old = "DidisTuningSuite_2.0.0-preview.23_Setup_x64.exe"
+          curl.exe -fsSL --retry 3 "https://github.com/$env:GITHUB_REPOSITORY/releases/download/didis-v2.0.0-preview.23/$old" -o $old
+          if ($LASTEXITCODE -ne 0 -or (Get-FileHash $old).Hash -ne '1c7309cf27c0becc7a512d0b06085429da44efefbd5c1ae222085af6330c871b') { throw "Preview 23 verification failed" }
+          $prev = Start-Process (Resolve-Path $old) -ArgumentList '/S' -Wait -PassThru
+          if ($prev.ExitCode -ne 0 -or !(Test-Path "$root/app/DidisTuningSuite.exe")) { throw "Previous install failed" }
+          Write-Host "Installed verified Preview 23"
+          foreach ($i in 1..2) {
+            $p = Start-Process $exe -ArgumentList '/S' -Wait -PassThru
+            if ($p.ExitCode -ne 0) { throw "Setup failed" }
+            foreach ($line in Get-Content desktop/preview24/payload.sha256) {
+              $hash,$name = $line -split '  ',2
+              if ((Get-FileHash -LiteralPath "$root/app/$name").Hash -ne $hash) { throw "Mismatch $name" }
+            }
+            if (Get-ChildItem "$root/app" -Recurse -File -Include *.dtskey,*.key,*.dpapi,*.bin) { throw "Unexpected private file" }
+            Write-Host "Preview 24 upgrade/reinstall $i verified"
+          }
+          $proc = Start-Process "$root/app/DidisTuningSuite.exe" -PassThru
+          try {
+            for ($i=0; $i -lt 60; $i++) {
+              Start-Sleep 1
+              $proc.Refresh()
+              if ($proc.HasExited) { throw "Unexpected exit" }
+              if ($i -gt 7 -and $proc.MainWindowTitle -like '*Preview 24*') { break }
+            }
+            Write-Host $proc.MainWindowTitle
+            if ($proc.MainWindowTitle -notlike '*Preview 24*') { throw 'Desktop did not start' }
+          } finally {
+            if (!$proc.HasExited) { $null = $proc.CloseMainWindow(); if (!$proc.WaitForExit(10000)) { $proc.Kill() } }
+          }
+          $u = Start-Process "$root/app/Uninstall.exe" -ArgumentList '/S' -Wait -PassThru
+          if ($u.ExitCode -ne 0 -or (Test-Path "$root/app/DidisTuningSuite.exe")) { throw "Uninstall failed" }
+  release:
+    needs: test
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    timeout-minutes: 6
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: preview24
+      - name: Publish verified x64 preview and check public feed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          sha256sum -c "$EXE.sha256"
+          hash=$(sha256sum "$EXE" | cut -d' ' -f1)
+          notes="Windows x64 preview, per-user installation alongside version 1. Save your work, stop logging and disconnect the ECU before setup. Matching RNA calibrations display SPEED DENSITY AVAILABLE. The SD library is encrypted. Unlocking it requires a separate owner key, which is excluded from this release. Source BIN and SD edits stay separate. Unsigned test build. No ECU writes. Future v2 updates are under Settings → Check for updates."
+          gh release create "$TAG" "$EXE" "$EXE.sha256" --prerelease --draft --target "$GITHUB_SHA" --title "DidisTuningSuite 2.0 Preview 24 · Windows x64" --notes "$notes"
+          gh release download "$TAG" -D check -p "$EXE" -p "$EXE.sha256"
+          cmp "$EXE" "check/$EXE"
+          cmp "$EXE.sha256" "check/$EXE.sha256"
+          gh release view "$TAG" --json assets | jq -e --arg name "$EXE" --arg sha "sha256:$hash" 'any(.assets[]; .name==$name and .digest==$sha and .state=="uploaded")'
+          gh release view "$TAG" --json assets | jq -e --arg n "$EXE" '([.assets[].name]|sort)==([$n,($n+".sha256")]|sort)'
+          gh release edit "$TAG" --draft=false --prerelease
+          for delay in 1 4 10 20 30; do
+            sleep "$delay"
+            if curl -fsSL "https://api.github.com/repos/$GH_REPO/releases?per_page=50" | jq -e --arg tag "$TAG" --arg name "$EXE" --arg sha "sha256:$hash" 'any(.[]; .tag_name==$tag and .prerelease and (.draft|not) and any(.assets[]; .name==$name and .digest==$sha and .state=="uploaded"))'; then
+              curl -fsSL --retry 3 "https://github.com/$GH_REPO/releases/download/$TAG/$EXE" -o check/public.exe
+              cmp "$EXE" check/public.exe
+              echo "Verified public release $TAG $hash"
+              exit 0
+            fi
+          done
+          exit 1
+  updater:
+    needs: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Verify update discovery and download with the shipped Preview 23 client
+        run: |
+          set -euo pipefail
+          echo '5b9938ce6901cc34f0a2fcc5320bde56cbd40721e9797c65be754890370d3691  desktop/preview23/desktop.zip' | sha256sum -c -
+          mkdir probe
+          unzip -p desktop/preview23/desktop.zip Core.dll > probe/Core.dll
+          cd probe
+          cat > Probe.csproj <<'EOF'
+          <Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework><OutputType>Exe</OutputType><ImplicitUsings>enable</ImplicitUsings><NuGetAudit>false</NuGetAudit></PropertyGroup><ItemGroup><Reference Include="Core"><HintPath>Core.dll</HintPath></Reference></ItemGroup></Project>
+          EOF
+          cat > Program.cs <<'EOF'
+          using Didis;
+          if(DesktopUpdates.Current!="2.0.0-preview.23")throw new Exception("Wrong client");
+          using var limit=new CancellationTokenSource(TimeSpan.FromMinutes(3));
+          var item=await DesktopUpdates.Check(limit.Token);
+          if(item?.Version!="2.0.0-preview.24")throw new Exception("Update not found");
+          var path=await DesktopUpdates.Download(item,"updates",new Progress<int>(),limit.Token);
+          Console.WriteLine($"Preview 23 updater verified {path} {item.Size} bytes SHA256 {item.Hash}");
+          EOF
+          dotnet build -c Release
+          for delay in 0 10 30 60; do
+            sleep "$delay"
+            if dotnet bin/Release/net10.0/Probe.dll; then exit 0; fi
+          done
+          exit 1
