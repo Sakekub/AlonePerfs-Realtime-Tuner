@@ -1,0 +1,105 @@
+name: DidisTuningSuite 2.0 Preview 23
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'desktop/preview23/**'
+      - '.github/workflows/desktop-preview23.yml'
+permissions:
+  contents: read
+env:
+  TAG: didis-v2.0.0-preview.23
+  EXE: DidisTuningSuite_2.0.0-preview.23_Setup_x64.exe
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 desktop/preview23/assemble.py build23
+      - uses: actions/upload-artifact@v4
+        with:
+          name: preview23
+          path: build23/release/*
+          retention-days: 3
+          if-no-files-found: error
+  test:
+    needs: package
+    runs-on: windows-2022
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: preview23
+          path: setup
+      - name: Test per-user installer and desktop on Windows
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $exe = Resolve-Path "setup/$env:EXE"
+          $root = "$env:LOCALAPPDATA\Programs\AlonePerfs\DidisTuningSuite 2"
+          if (Test-Path $root) { throw "Need clean test profile" }
+          foreach ($i in 1..2) {
+            $p = Start-Process $exe -ArgumentList '/S' -Wait -PassThru
+            if ($p.ExitCode -ne 0) { throw "Setup failed" }
+            foreach ($line in Get-Content desktop/preview23/payload.sha256) {
+              $hash,$name = $line -split '  ',2
+              if ((Get-FileHash -LiteralPath "$root/app/$name").Hash -ne $hash) { throw "Mismatch $name" }
+            }
+            Write-Host "Installation $i verified"
+          }
+          $proc = Start-Process "$root/app/DidisTuningSuite.exe" -PassThru
+          try {
+            for ($i=0; $i -lt 60; $i++) {
+              Start-Sleep 1
+              $proc.Refresh()
+              if ($proc.HasExited) { throw "Unexpected exit" }
+              if ($i -gt 7 -and $proc.MainWindowTitle -like '*Preview 23*') { break }
+            }
+            Write-Host $proc.MainWindowTitle
+            if ($proc.MainWindowTitle -notlike '*Preview 23*') { throw 'Desktop did not start' }
+          } finally {
+            if (!$proc.HasExited) { $null = $proc.CloseMainWindow(); if (!$proc.WaitForExit(10000)) { $proc.Kill() } }
+          }
+          $u = Start-Process "$root/app/Uninstall.exe" -ArgumentList '/S' -Wait -PassThru
+          if ($u.ExitCode -ne 0 -or (Test-Path "$root/app/DidisTuningSuite.exe")) { throw "Uninstall failed" }
+  release:
+    needs: test
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    timeout-minutes: 6
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: preview23
+      - name: Publish verified x64 preview and check public feed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          sha256sum -c "$EXE.sha256"
+          hash=$(sha256sum "$EXE" | cut -d' ' -f1)
+          notes="Windows x64 preview, per-user installation alongside version 1. Save your work, stop logging and disconnect the ECU before setup. Use your own BIN or Private Library ZIP. No private firmware, KP or Garage data is included. Unsigned test build. No ECU writes. Future v2 updates are under Settings → Check for updates."
+          gh release create "$TAG" "$EXE" "$EXE.sha256" --prerelease --draft --target "$GITHUB_SHA" --title "DidisTuningSuite 2.0 Preview 23 · Windows x64" --notes "$notes"
+          gh release download "$TAG" -D check -p "$EXE" -p "$EXE.sha256"
+          cmp "$EXE" "check/$EXE"
+          cmp "$EXE.sha256" "check/$EXE.sha256"
+          gh release view "$TAG" --json assets | jq -e --arg name "$EXE" --arg sha "sha256:$hash" 'any(.assets[]; .name==$name and .digest==$sha and .state=="uploaded")'
+          gh release edit "$TAG" --draft=false --prerelease
+          for delay in 1 4 10 20 30; do
+            sleep "$delay"
+            if curl -fsSL "https://api.github.com/repos/$GH_REPO/releases?per_page=50" | jq -e --arg tag "$TAG" --arg name "$EXE" --arg sha "sha256:$hash" 'any(.[]; .tag_name==$tag and .prerelease and (.draft|not) and any(.assets[]; .name==$name and .digest==$sha and .state=="uploaded"))'; then
+              curl -fsSL --retry 3 "https://github.com/$GH_REPO/releases/download/$TAG/$EXE" -o check/public.exe
+              cmp "$EXE" check/public.exe
+              echo "Verified public release $TAG $hash"
+              exit 0
+            fi
+          done
+          exit 1
