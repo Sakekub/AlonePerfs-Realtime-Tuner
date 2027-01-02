@@ -1,4 +1,4 @@
-"""Check the live Preview 23 download from the actual v1 dialog. Do not execute it."""
+"""Check the live Preview 30 download from the actual v1 dialog. Do not execute it."""
 import sys, time, shutil
 from unittest.mock import patch
 from pathlib import Path
@@ -15,7 +15,7 @@ def click():
     app.open_update_settings()
     root.update()
     window=root.grab_current()
-    btn=next(w for w in window.winfo_children() if getattr(w,'_text','')=='Install Preview 23 (x64)')
+    btn=next(w for w in window.winfo_children() if getattr(w,'_text','')=='Install Preview 30 (x64)')
     assert btn.winfo_viewable()
     btn.invoke()
 
@@ -32,6 +32,6 @@ with patch.object(desktop.messagebox,'askyesno',return_value=True),patch.object(
     launch.assert_called_once()
     p=launch.call_args.args[0]
     assert updater.sha256_file(p)==updater.PREVIEW_SHA
-    print('PASS Preview 23 via Settings > Updates, cancellation and actual verified download',updater.PREVIEW_SHA)
+    print('PASS Preview 30 via Settings > Updates, cancellation and actual verified download',updater.PREVIEW_SHA)
     shutil.rmtree(p.parent)
 root.destroy()

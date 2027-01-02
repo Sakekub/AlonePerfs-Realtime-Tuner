@@ -11,8 +11,8 @@ if __name__=="__main__":
     filename=updater.installer_name(updater.current_key())
     local=Path("release")/filename
     assert not DRAFT and local.is_file()
-    # This release retains the 1.0.3 feed and download logic. Check discovery and an anonymous download.
-    with patch.object(updater,"current_key",return_value=(1,0,3,53,1)):
+    # This release retains the 1.0.5 feed and download logic. Check discovery and an anonymous download.
+    with patch.object(updater,"current_key",return_value=(1,0,5,54,1)):
         for pause in (0,5,10,15,20):
             time.sleep(pause)
             try:

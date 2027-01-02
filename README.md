@@ -1,4 +1,13 @@
-# DidisTuningSuite 1.0.3
+# DidisTuningSuite
+
+## Windows downloads
+
+- [2.0 Preview 30 for Windows x64](https://github.com/Sakekub/AlonePerfs-Realtime-Tuner/releases/tag/didis-v2.0.0-preview.30) also appears under **Settings → Check for updates** on Preview 23 or later. It adds a 15×15 Throttle Plate view, protected RB7 originals, read-only U920 Paddle TCM review and Service Mode. For protected resources, request a service code from the owner. Existing Preview 29 keys require re-entry on each use.
+- **1.x Setup** users can update to **1.0.6**, restart and choose **Settings → Updates → Install Preview 30 (x64)** on a supported Windows x64 PC. The two applications install separately. The 1.x installer verifies Preview 30 against the published SHA-256 before launch.
+
+Save your work, stop logging and disconnect the ECU before installing. Both are unsigned test releases. ECU writes are disabled. Online program activation is not enabled.
+
+## 1.x features
 
 Windows x86 public test release. Update through the existing in-app update feed. The setup installer retains the same application directory, shortcuts and local settings.
 

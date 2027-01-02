@@ -2750,30 +2750,30 @@ class Desktop:
         label(win,"DIDIS 2.0   /   WINDOWS x64",12,TEAL,BG).pack(anchor="w",padx=18,pady=(8,3))
         def preview():
             win.destroy()
-            self.get_preview23()
+            self.get_preview30()
         if updater.preview_supported():
-            button(win,"Install Preview 23 (x64)",preview,True).pack(fill="x",padx=18,pady=4)
+            button(win,"Install Preview 30 (x64)",preview,True).pack(fill="x",padx=18,pady=4)
             label(win,"Separate installation. Keeps version 1 and its settings.",10,MUTED,BG).pack(anchor="w",padx=18,pady=(0,10))
         else:
-            label(win,"Preview 23 requires Windows 10 or 11 x64.",10,MUTED,BG).pack(anchor="w",padx=18,pady=(0,10))
+            label(win,"Preview 30 requires Windows 10 or 11 x64.",10,MUTED,BG).pack(anchor="w",padx=18,pady=(0,10))
         actions=frame(win,BG);actions.pack(fill="x",padx=18,pady=(4,14))
         button(actions,"Save settings",save).pack(side="left")
         button(actions,"Install downloaded update" if self.pending_update else "Check & install",lambda:save(True),True).pack(side="right")
-    def get_preview23(self):
+    def get_preview30(self):
         if DRAFT or self.update_busy or not updater.preview_supported():return
         if not self.update_idle() or self.pending_update or self.ws.ram_sim:
-            messagebox.showinfo("Preview 23","Finish any pending v1 update, stop logging or simulation and disconnect the ECU first.",parent=self.root)
+            messagebox.showinfo("Preview 30","Finish any pending v1 update, stop logging or simulation and disconnect the ECU first.",parent=self.root)
             return
-        if not messagebox.askyesno("DidisTuningSuite 2.0 Preview 23",
-            "Download and open the unsigned Windows x64 setup from GitHub (about 71 MiB)?\n\n"
+        if not messagebox.askyesno("DidisTuningSuite 2.0 Preview 30",
+            "Download and open the unsigned Windows x64 setup from GitHub (about 75 MiB)?\n\n"
             "Version 1 stays installed. Save work first. Private files and drafts are not migrated. "
-            "Use your own BIN or Library ZIP in version 2.",parent=self.root):return
+            "Open your BIN in version 2. Protected resources require a Service Key.",parent=self.root):return
         self.update_manual=True;self.update_busy=True;self.update_pct=0;self.refresh_controls()
-        self.set_update_text("Downloading Preview 23…")
+        self.set_update_text("Downloading Preview 30…")
         def work():
             try:
                 def progress(n,total):self.update_pct=int(n*100/total)
-                self.updates.put(("preview23",updater.download_preview(progress)))
+                self.updates.put(("preview30",updater.download_preview(progress)))
             except Exception as e:self.updates.put(("error",str(e)))
         threading.Thread(target=work,daemon=True).start()
         self.root.after(100,self.poll_update)
@@ -2818,15 +2818,15 @@ class Desktop:
         if kind=="error":
             self.set_update_text("Update check failed · retry in Settings")
             if self.update_manual:messagebox.showerror("Updates",value,parent=self.root)
-        elif kind=="preview23":
+        elif kind=="preview30":
             try:
                 if not self.update_safe_restart() or self.ws.ram_sim:
                     raise RuntimeError("Close dialogs, finish editing and disconnect the ECU, then retry.")
                 updater.launch_preview(value)
-                self.set_update_text("Preview 23 setup opened")
+                self.set_update_text("Preview 30 setup opened")
             except Exception as e:
-                self.set_update_text("Preview 23 setup paused")
-                messagebox.showerror("Preview 23",str(e),parent=self.root)
+                self.set_update_text("Preview 30 setup paused")
+                messagebox.showerror("Preview 30",str(e),parent=self.root)
         elif kind=="current":
             self.set_update_text("Up to date")
             if self.update_manual:messagebox.showinfo("Updates","No newer release found.",parent=self.root)

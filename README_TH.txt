@@ -1,7 +1,13 @@
-DidisTuningSuite 1.0.3 — Windows x86
+DidisTuningSuite 1.0.6 — Windows x86
+• บันทึกงาน หยุดบันทึก Log และตัดการเชื่อมต่อ ECU ก่อนอัปเดต
+• หลังอัปเดตให้เปิดโปรแกรมใหม่แล้วไปที่ Settings → Updates → Install Preview 30 (x64)
+  ตัวติดตั้ง 2.0 แยกจาก 1.x และตรวจ SHA-256 ก่อนเปิด รองรับ Windows x64
+• ถ้าใช้ Preview 23 หรือใหม่กว่าอยู่แล้ว ให้เลือก Settings → Check for updates ในรุ่น 2.0
+
+ฟังก์ชันของ 1.x
 • ปรับทศนิยมตามชนิดตารางและแกน โดยไม่แก้ข้อมูลดิบ สูตร หรือความละเอียดของ Draft/BIN
 
-ใหม่ในรุ่นนี้
+รายการปรับปรุงเดิม
 • เอาหมวด Civic FD RNA-Y340 ที่เป็นตาราง RO ออกจาก Explorer และผลค้นหาทุก RNA ที่รองรับ โดยเก็บข้อมูลและลิงก์ตรวจสอบเดิมไว้
 • RNA Phase 6: แกน Signed 397 จุด, ตัวคูณตาม KP, AFR 481800/raw และ Lambda 128/raw (candidate); สูตรที่ขัดกันแสดง RAW/คำเตือน ไม่เลือกเอง
 • เปิด ORI BIN ตรงรุ่นแล้วโหลด MapPack อัตโนมัติ มี MAPPACK FOUND / LOADING และแสดงกลุ่มตารางทันที ไม่ต้อง Import ZIP หรือเปิด MapPack เพิ่ม
